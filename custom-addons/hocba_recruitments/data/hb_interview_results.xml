@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+<data noupdate="1">
+
+    <!-- ══════════════════════════════════════════════════════════════════
+         Sheet 7.5 — Kết quả phỏng vấn
+         Cập nhật attendance_status, interview_result, offer_content,
+         start_date, offer_note, candidate_confirmed lên hồ sơ ứng viên.
+
+         noupdate="1" (đổi 2026-08-07): trước đây cố ý áp lại mỗi lần nâng cấp
+         để reset dữ liệu demo. Không dùng được nữa vì từ khi có luật tự chuyển
+         bước, ghi lại `interview_result='pass'` lúc nâng cấp sẽ kích hoạt
+         "Kết quả PV Pass → Gửi Offer" ⇒ mỗi lần `-u` là 10 ứng viên seed tự
+         nhảy bước kèm ghi chú chatter, và kết quả tester vừa chỉnh tay bị đè.
+         Muốn dựng lại dữ liệu demo thì cài mới / seed lại DB.
+         ══════════════════════════════════════════════════════════════════ -->
+
+    <record id="hb_cv_001" model="hr.applicant">
+        <field name="attendance_status">present</field>
+        <field name="interview_result">fail</field>
+    </record>
+
+    <record id="hb_cv_002" model="hr.applicant">
+        <field name="attendance_status">present</field>
+        <field name="interview_result">pass</field>
+        <field name="offer_content">8tr lương cứng
+-85% tháng thứ 1, 100% tháng thứ 2</field>
+    </record>
+
+    <record id="hb_cv_003" model="hr.applicant">
+        <field name="attendance_status">present</field>
+        <field name="interview_result">pass</field>
+    </record>
+
+    <record id="hb_cv_004" model="hr.applicant">
+        <field name="attendance_status">present</field>
+        <field name="interview_result">pass</field>
+    </record>
+
+    <record id="hb_cv_005" model="hr.applicant">
+        <field name="attendance_status">present</field>
+        <field name="interview_result">pass</field>
+        <field name="offer_content">8,5tr lương cứng
+-85% tháng thứ 1, 100% tháng thứ 2</field>
+    </record>
+
+    <record id="hb_cv_006" model="hr.applicant">
+        <field name="attendance_status">present</field>
+        <field name="interview_result">pass</field>
+        <field name="offer_content">9tr lương cứng
+-85% tháng thứ 1, 100% tháng thứ 2</field>
+    </record>
+
+    <record id="hb_cv_007" model="hr.applicant">
+        <field name="attendance_status">present</field>
+        <field name="interview_result">fail</field>
+    </record>
+
+    <record id="hb_cv_008" model="hr.applicant">
+        <field name="attendance_status">absent</field>
+        <field name="interview_result">fail</field>
+    </record>
+
+    <record id="hb_cv_009" model="hr.applicant">
+        <field name="attendance_status">present</field>
+        <field name="interview_result">pass</field>
+    </record>
+
+    <record id="hb_cv_010" model="hr.applicant">
+        <field name="attendance_status">absent</field>
+        <field name="interview_result">fail</field>
+    </record>
+
+</data>
+</odoo>

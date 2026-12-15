@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <data>
+        <!-- Tài sản: danh sách phẳng "ai đang giữ gì" (F-006 rút gọn) -->
+        <record id="hr_employee_asset_form" model="ir.ui.view">
+            <field name="name">hr.employee.asset.form</field>
+            <field name="model">hr.employee.asset</field>
+            <field name="arch" type="xml">
+                <form>
+                    <sheet>
+                        <group>
+                            <field name="employee_id"/>
+                            <field name="asset_type_id"/>
+                            <field name="asset_code"/>
+                            <field name="grant_date"/>
+                            <field name="condition_in"/>
+                        </group>
+                    </sheet>
+                </form>
+            </field>
+        </record>
+
+        <record id="hr_employee_asset_list" model="ir.ui.view">
+            <field name="name">hr.employee.asset.list</field>
+            <field name="model">hr.employee.asset</field>
+            <field name="arch" type="xml">
+                <list>
+                    <field name="asset_code"/>
+                    <field name="asset_type_id"/>
+                    <field name="employee_id"/>
+                    <field name="grant_date"/>
+                    <field name="condition_in" optional="show"/>
+                </list>
+            </field>
+        </record>
+
+        <record id="hr_employee_asset_search" model="ir.ui.view">
+            <field name="name">hr.employee.asset.search</field>
+            <field name="model">hr.employee.asset</field>
+            <field name="arch" type="xml">
+                <search>
+                    <field name="asset_code"/>
+                    <field name="employee_id"/>
+                    <field name="asset_type_id"/>
+                    <group>
+                        <filter name="group_employee" string="Nhân viên" context="{'group_by': 'employee_id'}"/>
+                        <filter name="group_type" string="Loại tài sản" context="{'group_by': 'asset_type_id'}"/>
+                    </group>
+                </search>
+            </field>
+        </record>
+
+        <!-- Loại tài sản -->
+        <record id="hocba_asset_type_list" model="ir.ui.view">
+            <field name="name">hocba.asset.type.list</field>
+            <field name="model">hocba.asset.type</field>
+            <field name="arch" type="xml">
+                <list editable="bottom">
+                    <field name="sequence" widget="handle"/>
+                    <field name="name"/>
+                    <field name="code"/>
+                    <field name="x_is_default"/>
+                    <field name="active"/>
+                </list>
+            </field>
+        </record>
+
+        <!-- Actions + menu trong app Employees gốc -->
+        <record id="hr_employee_asset_action" model="ir.actions.act_window">
+            <field name="name">Tài sản nhân viên</field>
+            <field name="res_model">hr.employee.asset</field>
+            <field name="view_mode">list,form</field>
+            <field name="search_view_id" ref="hr_employee_asset_search"/>
+        </record>
+        <record id="hocba_asset_type_action" model="ir.actions.act_window">
+            <field name="name">Loại tài sản</field>
+            <field name="res_model">hocba.asset.type</field>
+            <field name="view_mode">list</field>
+        </record>
+
+        <menuitem id="menu_hocba_employees_root" name="Học Bá"
+                  parent="hr.menu_hr_root" sequence="50"/>
+        <menuitem id="menu_hr_employee_asset" name="Tài sản nhân viên"
+                  parent="menu_hocba_employees_root" action="hr_employee_asset_action" sequence="10"/>
+        <menuitem id="menu_hocba_asset_type" name="Loại tài sản"
+                  parent="menu_hocba_employees_root" action="hocba_asset_type_action" sequence="20"/>
+    </data>
+</odoo>

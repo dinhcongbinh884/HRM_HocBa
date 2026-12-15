@@ -1,0 +1,189 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+<data noupdate="1">
+
+    <!-- ══════════════════════════════════════════════════════════════════
+         Sheet 7.7 — Mail mẫu tuyển dụng (4 templates)
+         model: hr.applicant
+         Odoo 17+: dùng {{ expr }} (inline_template / Jinja2 chuẩn)
+
+         noupdate="1": HR sửa/thêm mail mẫu ngay trong app (tab "Mail mẫu
+         tuyển dụng") ⇒ DB là nguồn sự thật. Thiếu cờ này thì mỗi lần
+         `-u hocba_recruitments` là 4 mẫu bị trả về nội dung seed, xoá sạch
+         chỉnh sửa của cả nhóm. Cài mới vẫn tạo đủ 4 mẫu như thường.
+         ══════════════════════════════════════════════════════════════════ -->
+
+    <!-- ── Template 1: Thư mời tham gia phỏng vấn ── -->
+    <record id="email_template_interview_invite" model="mail.template">
+        <field name="name">Thư mời phỏng vấn - Học Bá</field>
+        <field name="model_id" ref="hr_recruitment.model_hr_applicant"/>
+        <field name="subject">[HỌC BÁ EDUCATION] - THƯ MỜI THAM GIA PHỎNG VẤN VỊ TRÍ {{ object.job_id.name if object.job_id else '' }}</field>
+        <field name="email_to">{{ object.email_from or '' }}</field>
+        <field name="body_html" type="html">
+<div style="font-family: Arial, sans-serif; font-size: 14px; line-height: 1.8; color: #333333;">
+    <p>Thân gửi bạn <strong>{{ object.partner_name or '' }}</strong>,</p>
+    <p>
+        Lời đầu tiên, cảm ơn bạn đã quan tâm và ứng tuyển vào vị trí
+        <strong>{{ object.job_id.name if object.job_id else '' }}</strong>
+        tại Học Bá Education. Sau khi xem xét hồ sơ, chúng tôi nhận thấy bạn có những phẩm chất phù hợp
+        với vị trí và rất mong muốn được trao đổi thêm với bạn về công việc trong buổi phỏng vấn.
+    </p>
+    <p><strong>Thông tin buổi phỏng vấn như sau:</strong></p>
+    <ul>
+        <li><strong>Thời gian:</strong> {{ object.interview_time or '[giờ]' }}, {{ object.interview_date.strftime('%d/%m/%Y') if object.interview_date else 'ngày .../.../...' }}</li>
+        <li><strong>Hình thức:</strong> Trực tiếp tại văn phòng</li>
+        <li><strong>Địa chỉ:</strong> Tầng 2, toà IP3, Imperial 360 Giải Phóng, Thanh Xuân, Hà Nội</li>
+        <li><strong>Thông tin liên hệ:</strong> 0356960580 _ Ms.Ngọc Anh</li>
+    </ul>
+    <p><em>Lưu ý: Nếu có bất kỳ trở ngại nào về thời gian, vui lòng thông báo để chúng tôi linh hoạt sắp xếp.</em></p>
+    <p>Rất vui khi có cơ hội gặp gỡ và trao đổi thêm với bạn về công việc!</p>
+    <p>Trân trọng,</p>
+    <hr style="border: none; border-top: 1px solid #cccccc; margin: 16px 0;"/>
+    <p style="color: #555555;">
+        <strong>Bộ phận Tuyển Dụng Tiếng Trung Học Bá</strong><br/>
+        Email: <a href="mailto:hocbahcns@gmail.com">hocbahcns@gmail.com</a><br/>
+        Hotline: +8498 429 01 68 / 0356 960 580<br/>
+        Address: 360 Giải Phóng, Thanh Xuân, Hà Nội
+    </p>
+</div>
+        </field>
+    </record>
+
+    <!-- ── Template 2: Thông báo kết quả phỏng vấn (không đạt) ── -->
+    <record id="email_template_interview_result" model="mail.template">
+        <field name="name">Thông báo kết quả phỏng vấn - Học Bá</field>
+        <field name="model_id" ref="hr_recruitment.model_hr_applicant"/>
+        <field name="subject">[HỌC BÁ EDUCATION] - THÔNG BÁO KẾT QUẢ PHỎNG VẤN VỊ TRÍ {{ object.job_id.name if object.job_id else '' }}</field>
+        <field name="email_to">{{ object.email_from or '' }}</field>
+        <field name="body_html" type="html">
+<div style="font-family: Arial, sans-serif; font-size: 14px; line-height: 1.8; color: #333333;">
+    <p>Thân gửi bạn <strong>{{ object.partner_name or '' }}</strong>,</p>
+    <p>
+        Cảm ơn bạn đã dành thời gian tham gia buổi phỏng vấn cho vị trí
+        <strong>{{ object.job_id.name if object.job_id else '' }}</strong>
+        tại Học Bá Education trong thời gian vừa qua. Chúng tôi rất trân trọng sự quan tâm và những chia sẻ
+        của bạn về kinh nghiệm làm việc cũng như định hướng công việc.
+    </p>
+    <p>
+        Sau khi xem xét kỹ lưỡng nhiều yếu tố, chúng tôi nhận thấy rằng bạn chưa thực sự phù hợp với yêu cầu
+        của vị trí này. Vì vậy, rất tiếc khi phải thông báo rằng chúng tôi không thể tiếp tục đồng hành cùng
+        bạn trong lần tuyển dụng này. Mặc dù vậy, chúng tôi tin rằng với năng lực và kinh nghiệm của mình,
+        bạn sẽ sớm tìm được vị trí phù hợp hơn.
+    </p>
+    <p>Một lần nữa, cảm ơn bạn và chúc bạn sớm tìm được công việc như mong muốn và đạt được nhiều thành công trong sự nghiệp.</p>
+    <p>Trân trọng,</p>
+    <hr style="border: none; border-top: 1px solid #cccccc; margin: 16px 0;"/>
+    <p style="color: #555555;">
+        <strong>Bộ phận Tuyển Dụng Tiếng Trung Học Bá</strong><br/>
+        Email: <a href="mailto:hocbahcns@gmail.com">hocbahcns@gmail.com</a><br/>
+        Hotline: +8498 429 01 68 / 0356 960 580<br/>
+        Address: 360 Giải Phóng, Thanh Xuân, Hà Nội
+    </p>
+</div>
+        </field>
+    </record>
+
+    <!-- ── Template 3: Thư mời nhận việc ── -->
+    <record id="email_template_job_offer" model="mail.template">
+        <field name="name">Thư mời nhận việc - Học Bá</field>
+        <field name="model_id" ref="hr_recruitment.model_hr_applicant"/>
+        <field name="subject">[HỌC BÁ EDUCATION] - THƯ MỜI NHẬN VIỆC VỊ TRÍ {{ object.job_id.name if object.job_id else '' }} - FULLTIME</field>
+        <field name="email_to">{{ object.email_from or '' }}</field>
+        <field name="body_html" type="html">
+<div style="font-family: Arial, sans-serif; font-size: 14px; line-height: 1.8; color: #333333;">
+    <p>Thân gửi bạn <strong>{{ object.partner_name or '' }}</strong>,</p>
+    <p><strong>Chúc mừng bạn đã vượt qua vòng tuyển dụng!</strong></p>
+    <p>
+        Học Bá trân trọng mời bạn tham gia làm việc với vị trí
+        <strong>{{ object.job_id.name if object.job_id else '' }}</strong>.
+        Chúng tôi mong muốn được đồng hành cùng bạn trên hành trình phát triển sắp tới!
+    </p>
+    <p><strong>Thông tin nhận việc:</strong></p>
+    <ul>
+        <li><strong>Thời gian nhận việc:</strong> 9h00, Thứ ...., ngày ......</li>
+        <li><strong>Địa điểm làm việc:</strong> Tầng 2, Tòa IP3, Imperial Giải Phóng, 360 Giải Phóng, Phương Liệt, Thanh Xuân, Hà Nội</li>
+        <li><strong>Thời gian làm việc:</strong> Ca sáng (8h30 – 12h) | Ca chiều (13h30 – 18h)</li>
+        <li><strong>Liên hệ:</strong> Ms. Ngọc Anh – 0356960580</li>
+    </ul>
+    <p><strong>Cơ chế thử việc:</strong></p>
+    <ul>
+        <li>Lương cứng: ............</li>
+        <li>Phụ cấp: ............</li>
+        <li>COM thử việc: 1% doanh thu</li>
+        <li>Thử việc: Tháng thứ nhất 85% lương, tháng thứ 2 100% lương</li>
+        <li>Lương chính thức từ: 8.000.000đ – 50.000.000đ (Com 1,5% – 5,2%) theo năng lực</li>
+        <li>Đóng BHXH khi vào làm việc chính thức</li>
+        <li>Review lương 6 tháng/lần vào tháng 3 và tháng 9 hàng năm</li>
+    </ul>
+    <p>Vui lòng phản hồi tin nhắn này để xác nhận lịch nhận việc.</p>
+    <p>Hẹn gặp bạn vào ngày đầu tiên tại Học Bá!</p>
+    <p>Trân trọng,</p>
+    <hr style="border: none; border-top: 1px solid #cccccc; margin: 16px 0;"/>
+    <p style="color: #555555;">
+        <strong>Bộ phận Tuyển Dụng Tiếng Trung Học Bá</strong><br/>
+        Email: <a href="mailto:hocbahcns@gmail.com">hocbahcns@gmail.com</a><br/>
+        Hotline: +8498 429 01 68 / 0356 960 580<br/>
+        Address: 360 Giải Phóng, Thanh Xuân, Hà Nội
+    </p>
+</div>
+        </field>
+    </record>
+
+    <!-- ── Template 4: Chào mừng đến với Học Bá ── -->
+    <record id="email_template_welcome" model="mail.template">
+        <field name="name">Chào mừng đến với Học Bá</field>
+        <field name="model_id" ref="hr_recruitment.model_hr_applicant"/>
+        <field name="subject">[HỌC BÁ EDUCATION] - CHÀO MỪNG BẠN ĐẾN VỚI HỌC BÁ</field>
+        <field name="email_to">{{ object.email_from or '' }}</field>
+        <field name="body_html" type="html">
+<div style="font-family: Arial, sans-serif; font-size: 14px; line-height: 1.8; color: #333333;">
+    <p><strong>Chào mừng {{ object.partner_name or 'bạn' }} đến với đại gia đình Học Bá!</strong></p>
+    <p>
+        Chúng mình rất vui khi bạn đã chính thức trở thành một phần của Học Bá Education.
+        Hy vọng rằng bạn sẽ có khoảng thời gian làm việc thật ý nghĩa, phát triển và nhiều kỷ niệm đẹp tại đây.
+    </p>
+    <p>Để ngày đầu tiên diễn ra suôn sẻ, bạn vui lòng hoàn thiện một số thông tin cần thiết:</p>
+    <ol>
+        <li>
+            <strong>Điền thông tin vào File:</strong><br/>
+            Thông tin nhân sự (vui lòng điền đầy đủ thông tin trước 12h trưa hôm nay)
+        </li>
+        <li>
+            <strong>Wifi công ty:</strong><br/>
+            Tên wifi: <em>Hoc Ba</em><br/>
+            Mật khẩu: <em>360giaiphong</em>
+        </li>
+        <li>
+            <strong>Giờ giấc làm việc tại công ty:</strong><br/>
+            Giờ check-in: Từ 8h00 – 9h30<br/>
+            <em>Ca làm việc:</em>
+            <ul>
+                <li>Sáng: 8h00 – 12h00</li>
+                <li>Chiều: 13h30 – 19h00</li>
+                <li>Tổng giờ làm trong ngày: 8 tiếng</li>
+            </ul>
+        </li>
+        <li>
+            <strong>Chấm công:</strong><br/>
+            Quy trình chấm công trên Lark Suite
+        </li>
+    </ol>
+    <p>
+        Nếu có bất kỳ câu hỏi hay khó khăn gì trong ngày đầu, bạn có thể trao đổi trực tiếp với quản lý
+        hoặc nhắn cho bộ phận Hành chính - Nhân sự để được hỗ trợ kịp thời nhé!
+    </p>
+    <p>Chúc bạn một khởi đầu thật thuận lợi và tràn đầy năng lượng! Cùng nhau tạo nên những giá trị đặc biệt tại Học Bá nhé.</p>
+    <p>Trân trọng,</p>
+    <hr style="border: none; border-top: 1px solid #cccccc; margin: 16px 0;"/>
+    <p style="color: #555555;">
+        <strong>Bộ phận HCNS _ Học Bá Education</strong><br/>
+        Email: <a href="mailto:hocbahcns@gmail.com">hocbahcns@gmail.com</a><br/>
+        Hotline: +8498 429 01 68 / 0356 960 580<br/>
+        Address: 360 Giải Phóng, Thanh Xuân, Hà Nội
+    </p>
+</div>
+        </field>
+    </record>
+
+</data>
+</odoo>

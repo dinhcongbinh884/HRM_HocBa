@@ -1,0 +1,166 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo noupdate="1">
+
+    <!-- ══ Danh sách CV ════════════════════════════════════════════════════ -->
+
+    <record id="hb_cv_001" model="hr.applicant">
+        <field name="partner_name">李群婷</field>
+        <field name="partner_phone">0948166111</field>
+        <field name="email_from">619181315@qq.com.cn</field>
+        <field name="job_id" ref="hb_job_giao_vien_tieng_trung"/>
+        <field name="date_received">2025-09-17</field>
+        <field name="ctv_tuyen_dung">anhhtn</field>
+        <field name="cv_link">李群婷 求职简历(1).pdf</field>
+        <field name="cv_filter_result">pass</field>
+        <field name="call_status">agree</field>
+        <field name="interview_date">2025-09-18</field>
+        <field name="interview_time">10h</field>
+        <field name="interviewer_name">Dunglt</field>
+        <field name="stage_id" ref="hb_stage_sourcing"/>
+    </record>
+
+    <record id="hb_cv_002" model="hr.applicant">
+        <field name="partner_name">Hán Vũ Tú Ngọc</field>
+        <field name="partner_phone">0387911223</field>
+        <field name="email_from">hvtungoc02@gmail.com</field>
+        <field name="job_id" ref="hb_job_giao_vien_tieng_trung"/>
+        <field name="date_received">2025-09-17</field>
+        <field name="ctv_tuyen_dung">anhhtn</field>
+        <field name="cv_link">CV Việt Trung_ Hán Vũ Tú Ngọc_ Nhân Viên Vận Hành Sản Phẩm.pdf</field>
+        <field name="cv_filter_result">pass</field>
+        <field name="call_status">agree</field>
+        <field name="interview_date">2025-09-19</field>
+        <field name="interview_time">10h30</field>
+        <field name="interviewer_name">Dunglt</field>
+        <field name="stage_id" ref="hb_stage_sourcing"/>
+    </record>
+
+    <record id="hb_cv_003" model="hr.applicant">
+        <field name="partner_name">Nguyễn Thị Thanh Thuý</field>
+        <field name="partner_phone">0909738198</field>
+        <field name="email_from">thuythanhnguyen21103@gmail.com</field>
+        <field name="job_id" ref="hb_job_giao_vien_tieng_trung"/>
+        <field name="date_received">2025-09-17</field>
+        <field name="ctv_tuyen_dung">anhhtn</field>
+        <field name="cv_link">Giáo viên tiếng Trung_NGUYỄN THỊ THANH THUÝ.pdf</field>
+        <field name="cv_filter_result">pass</field>
+        <field name="call_status">agree</field>
+        <field name="interview_date">2025-09-19</field>
+        <field name="interview_time">15h</field>
+        <field name="interviewer_name">Dunglt</field>
+        <field name="stage_id" ref="hb_stage_screening"/>
+    </record>
+
+    <record id="hb_cv_004" model="hr.applicant">
+        <field name="partner_name">Đỗ Thu Giang</field>
+        <field name="partner_phone">0393464445</field>
+        <field name="email_from">dothugiang2408@gmail.com</field>
+        <field name="job_id" ref="hb_job_giao_vien_tieng_trung"/>
+        <field name="date_received">2025-09-15</field>
+        <field name="ctv_tuyen_dung">anhhtn</field>
+        <field name="cv_link">z7014400524296_9b2a4f19dc6a1601f91a162891ae6417.jpg</field>
+        <field name="cv_filter_result">pass</field>
+        <field name="call_status">agree</field>
+        <field name="interview_date">2025-09-19</field>
+        <field name="interview_time">16h00</field>
+        <field name="interviewer_name">Dunglt</field>
+        <field name="stage_id" ref="hb_stage_screening"/>
+    </record>
+
+    <record id="hb_cv_005" model="hr.applicant">
+        <field name="partner_name">Lê Thu Thảo</field>
+        <field name="partner_phone">0843627236</field>
+        <field name="email_from">lethth11@gmail.com</field>
+        <field name="job_id" ref="hb_job_tro_giang"/>
+        <field name="date_received">2025-09-18</field>
+        <field name="ctv_tuyen_dung">anhhtn</field>
+        <field name="cv_link">CV_LÊ THU THẢO.pdf</field>
+        <field name="cv_filter_result">pass</field>
+        <field name="call_status">agree</field>
+        <field name="interview_date">2025-09-19</field>
+        <field name="interview_time">9h</field>
+        <field name="interviewer_name">Dunglt</field>
+        <field name="stage_id" ref="hb_stage_schedule"/>
+    </record>
+
+    <record id="hb_cv_006" model="hr.applicant">
+        <field name="partner_name">Bùi Thị Trang</field>
+        <field name="partner_phone">0329057122</field>
+        <field name="email_from">buitrang0329057122@gmail.com</field>
+        <field name="job_id" ref="hb_job_tro_giang"/>
+        <field name="date_received">2025-09-22</field>
+        <field name="ctv_tuyen_dung">anhhtn</field>
+        <field name="cv_link">Bùi Thị Trang - CV Học Thuật.pdf</field>
+        <field name="cv_filter_result">pass</field>
+        <field name="call_status">agree</field>
+        <field name="interview_date">2025-09-23</field>
+        <field name="interview_time">10h</field>
+        <field name="interviewer_name">GiangPG</field>
+        <field name="stage_id" ref="hb_stage_invite"/>
+    </record>
+
+    <record id="hb_cv_007" model="hr.applicant">
+        <field name="partner_name">Đinh Hoàng Mai Phương</field>
+        <field name="partner_phone">0931514918</field>
+        <field name="email_from">dhmpmeomeo@gmail.com</field>
+        <field name="job_id" ref="hb_job_giao_vien_tieng_trung"/>
+        <field name="date_received">2025-09-18</field>
+        <field name="ctv_tuyen_dung">anhhtn</field>
+        <field name="cv_link">CV Đinh Hoàng Mai Phương.jpg</field>
+        <field name="cv_filter_result">pass</field>
+        <field name="call_status">agree</field>
+        <field name="interview_date">2025-09-23</field>
+        <field name="interview_time">14h</field>
+        <field name="interviewer_name">Dunglt</field>
+        <field name="stage_id" ref="hb_stage_invite"/>
+    </record>
+
+    <record id="hb_cv_008" model="hr.applicant">
+        <field name="partner_name">Lâm Thị Thuy</field>
+        <field name="partner_phone">0886120997</field>
+        <field name="email_from">thuyl6037@gmail.com</field>
+        <field name="job_id" ref="hb_job_giao_vien_tieng_trung"/>
+        <field name="date_received">2025-09-17</field>
+        <field name="ctv_tuyen_dung">anhhtn</field>
+        <field name="cv_link">CV -Giáo viên tiếng trung.pdf</field>
+        <field name="cv_filter_result">pass</field>
+        <field name="call_status">agree</field>
+        <field name="interview_date">2025-09-23</field>
+        <field name="interview_time">15h</field>
+        <field name="interviewer_name">Dunglt</field>
+        <field name="stage_id" ref="hb_stage_interview"/>
+    </record>
+
+    <record id="hb_cv_009" model="hr.applicant">
+        <field name="partner_name">Lê Thuỳ Chang</field>
+        <field name="partner_phone">16601394168</field>
+        <field name="email_from">chaew16@gmail.com</field>
+        <field name="job_id" ref="hb_job_giao_vien_tieng_trung"/>
+        <field name="date_received">2025-09-18</field>
+        <field name="ctv_tuyen_dung">anhhtn</field>
+        <field name="cv_link">CV-黎垂庄.pdf</field>
+        <field name="cv_filter_result">pass</field>
+        <field name="call_status">agree</field>
+        <field name="interview_date">2025-09-23</field>
+        <field name="interview_time">16h</field>
+        <field name="interviewer_name">Dunglt</field>
+        <field name="stage_id" ref="hb_stage_interview"/>
+    </record>
+
+    <record id="hb_cv_010" model="hr.applicant">
+        <field name="partner_name">Lê Thị Ngọc Trang</field>
+        <field name="partner_phone">0907399534</field>
+        <field name="email_from">lengoctrang.epu1410@gmail.com</field>
+        <field name="job_id" ref="hb_job_giao_vien_tieng_trung"/>
+        <field name="date_received">2025-09-22</field>
+        <field name="ctv_tuyen_dung">anhhtn</field>
+        <field name="cv_link">CV LÊ THỊ NGỌC TRANG.pdf</field>
+        <field name="cv_filter_result">pass</field>
+        <field name="call_status">agree</field>
+        <field name="interview_date">2025-09-24</field>
+        <field name="interview_time">16h</field>
+        <field name="interviewer_name">Dunglt</field>
+        <field name="stage_id" ref="hb_stage_result"/>
+    </record>
+
+</odoo>
