@@ -125,6 +125,11 @@ class HocbaFinVoucher(models.Model):
         return super().create(vals_list)
 
     def write(self, vals):
+        if ('state' in vals
+                and not self.env.su
+                and not self.env.context.get('allow_voucher_state_write')):
+            raise AccessError(_(
+                'Không được sửa trực tiếp trạng thái phiếu. Hãy dùng các nút quy trình.'))
         if _LOCKED_FIELDS & set(vals):
             for rec in self:
                 if rec.state == 'posted':
@@ -142,18 +147,19 @@ class HocbaFinVoucher(models.Model):
 
     # ── Workflow actions ───────────────────────────────────────────────────
     def _check_finance_user(self):
-        """Chỉ Kế toán/BGĐ được duyệt & ghi sổ (nút UI ẩn theo group nhưng
-        method vẫn phải tự chặn — nhân viên có quyền write phiếu của mình)."""
-        if not self.env.user.has_group('hocba_finance.group_finance_user'):
+        """Chỉ Kế toán/BGĐ/Admin (hoặc hệ thống gọi qua sudo) được duyệt, ghi sổ & huỷ phiếu."""
+        if (not self.env.su
+                and not self.env.user.has_group('base.group_system')
+                and not self.env.user.has_group('hocba_finance.group_finance_user')):
             raise AccessError(_(
-                'Chỉ Kế toán / Ban giám đốc được duyệt hoặc ghi sổ phiếu.'))
+                'Chỉ Kế toán / Ban giám đốc được duyệt, ghi sổ hoặc huỷ phiếu.'))
 
     def action_approve(self):
         self._check_finance_user()
         for rec in self:
             if rec.state != 'draft':
                 raise UserError(_('Chỉ duyệt được phiếu ở trạng thái Nháp.'))
-        self.write({
+        self.with_context(allow_voucher_state_write=True).write({
             'state': 'approved',
             'approved_by': self.env.user.id,
             'approved_date': fields.Datetime.now(),
@@ -169,22 +175,24 @@ class HocbaFinVoucher(models.Model):
                     'Số dư quỹ "%s" không đủ để ghi sổ phiếu chi (hiện có: %s, cần chi: %s).'
                 ) % (rec.fund_id.name, f'{rec.fund_id.current_balance:,.0f}', f'{rec.amount:,.0f}'))
         # Số dư quỹ tự cập nhật qua compute (depends voucher_ids.state) — idempotent.
-        self.write({
+        self.with_context(allow_voucher_state_write=True).write({
             'state': 'posted',
             'posted_by': self.env.user.id,
             'posted_date': fields.Datetime.now(),
         })
 
     def action_cancel(self):
+        self._check_finance_user()
         # Huỷ được ở mọi trạng thái; nếu đang posted, số dư quỹ tự trừ lại.
-        self.write({'state': 'cancel'})
+        self.with_context(allow_voucher_state_write=True).write({'state': 'cancel'})
 
     def action_reset_draft(self):
+        self._check_finance_user()
         for rec in self:
             if rec.state == 'posted':
                 raise UserError(_(
                     'Không thể reset phiếu đã ghi sổ. Hãy Huỷ.'))
-        self.write({
+        self.with_context(allow_voucher_state_write=True).write({
             'state': 'draft',
             'approved_by': False,
             'approved_date': False,

@@ -65,7 +65,10 @@ export async function hbUpload(url, file, field = 'file') {
   fd.append(field, file);
   const res = await fetch(url, { method: 'POST', credentials: 'same-origin', body: fd });
   throwIfLoggedOut(res);
-  if (!res.ok) throw new ApiError(res.status, await safeCode(res));
+  if (!res.ok) {
+    const b = await errBody(res);
+    throw new ApiError(res.status, b.error, b.message);
+  }
   return res.json();
 }
 

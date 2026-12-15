@@ -5254,7 +5254,7 @@ class HocBaHRM(http.Controller):
         payload = request.get_json_data()
         kind = 'out' if request.httprequest.path.endswith('check-out') else 'in'
         Att = request.env['hocba.attendance'].sudo()
-        has_note = payload.get('note') is not None
+        has_note = bool((payload.get('note') or '').strip())
         try:
             if emp.x_employment_status == 'official':
                 Att._assert_check_allowed(emp, kind, has_note=has_note)

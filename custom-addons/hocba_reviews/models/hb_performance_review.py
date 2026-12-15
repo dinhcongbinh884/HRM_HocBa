@@ -418,7 +418,7 @@ class HbPerformanceReview(models.Model):
             auto = self._auto_score_for(
                 line.criteria_id.auto_source, line.max_score)
             line.auto_score = auto
-            if not line.manual_override:
+            if not line.manual_override and auto > 0:
                 line.score = auto
 
     # ------------------------------------------------------------------

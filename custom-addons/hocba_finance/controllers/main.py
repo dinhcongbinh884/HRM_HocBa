@@ -103,7 +103,8 @@ class FinanceSpaController(http.Controller):
     def api_finance_context(self, **kw):
         is_fin, is_mgr = self._flags()
         env = request.env
-        funds = env['hocba.fund'].sudo().search([('active', '=', True)])
+        funds = (env['hocba.fund'].sudo().search([('active', '=', True)])
+                 if is_fin else env['hocba.fund'])
         cats = env['hocba.fin.category'].sudo().search([('active', '=', True)])
         depts = env['hr.department'].sudo().search([])
         company = request.env.company
@@ -210,6 +211,12 @@ class FinanceSpaController(http.Controller):
     @http.route('/hocba-hrm/api/finance/summary', auth='user',
                 type='http', methods=['GET'])
     def api_finance_summary(self, **kw):
+        is_fin, _ = self._flags()
+        if not is_fin:
+            return request.make_json_response(
+                {'error': 'forbidden',
+                 'message': 'Chỉ Kế toán / Ban giám đốc được xem báo cáo tài chính.'},
+                status=403)
         Voucher = request.env['hocba.fin.voucher']
         domain = [('state', '=', 'posted')] + _month_domain(kw.get('month'))
 
