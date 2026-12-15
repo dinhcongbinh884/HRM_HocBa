@@ -83,12 +83,13 @@ class FinanceSpaController(http.Controller):
     # ── Helpers ──────────────────────────────────────────────────────────
     def _flags(self):
         user = request.env.user
-        return (user.has_group('hocba_finance.group_finance_user'),
-                user.has_group('hocba_finance.group_finance_manager'))
+        is_admin = user.has_group('base.group_system')
+        return (is_admin or user.has_group('hocba_finance.group_finance_user'),
+                is_admin or user.has_group('hocba_finance.group_finance_manager'))
 
     def _check_finance(self):
         """Chặn non-finance user truy cập CRUD config."""
-        if not request.env.user.has_group('hocba_finance.group_finance_user'):
+        if not self._flags()[0]:
             raise AccessError('Chỉ Kế toán / Ban giám đốc được cấu hình.')
 
     def _err(self, ex, code, status):

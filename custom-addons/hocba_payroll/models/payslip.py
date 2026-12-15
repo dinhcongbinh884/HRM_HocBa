@@ -686,7 +686,7 @@ class HbPayslip(models.Model):
                 if l.code in ('tong_thu_nhap', 'thuc_lanh')
             }
             rec.gross_amount = amounts.get('tong_thu_nhap', 0)
-            rec.net_amount   = amounts.get('thuc_lanh', 0)
+            rec.net_amount   = max(0.0, amounts.get('thuc_lanh', 0))
 
     @api.model_create_multi
     def create(self, vals_list):

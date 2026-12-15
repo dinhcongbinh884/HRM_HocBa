@@ -72,13 +72,13 @@ const allow = (need, me) => {
   if (need === 'manage') return !!(me && me.canManage);
   // Bảng lương toàn công ty chứa dữ liệu nhạy cảm: chỉ Admin/HR được truy cập.
   // Trưởng phòng/giáo vụ dù có canManage vẫn không được nhìn thấy menu này.
-  if (need === 'payroll') return !!(me && (me.isAdmin || me.isHrUser || me.isHrManager));
+  if (need === 'payroll') return !!(me && (me.isAdmin || me.isHrManager));
   // Phiếu lương cá nhân chỉ dành cho tài khoản cá nhân có liên kết nhân viên.
   if (need === 'payrollSelf') return !!(me && me.hasEmployee && !isRoleAccount(me) && !me.isFinance);
   if (need === 'hr') return !!(me && (me.isHrUser || me.isHrManager || me.isAdmin));
   if (need === 'admin') return !!(me && me.isAdmin);
   if (need === 'hrm') return !!(me && (me.isHrManager || me.isAdmin));
-  if (need === 'finance') return !!(me && me.isFinance);
+  if (need === 'finance') return !!(me && (me.isFinance || me.isAdmin));
   if (need === 'self') return !isRoleAccount(me);
   return true;
 };

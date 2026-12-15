@@ -147,7 +147,7 @@ def _is_payroll_admin(env):
     user = env.user
     return (
         user.has_group('base.group_system')
-        or user.has_group('hr.group_hr_user')
+        or user.has_group('hr.group_hr_manager')
     )
 
 

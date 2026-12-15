@@ -81,6 +81,26 @@ class WorkShift(models.Model):
         for rec in self:
             if rec.start and rec.end and rec.end <= rec.start:
                 raise ValidationError('Giờ kết thúc phải sau giờ bắt đầu.')
+            # Kiểm tra giới hạn OT theo Luật Lao động: tối đa 4h/ngày, 40h/tháng
+            if getattr(rec, 'shift_type', None) == 'ot' and rec.start and rec.end and rec.employee_id:
+                hours = (rec.end - rec.start).total_seconds() / 3600.0
+                if hours > 4.0:
+                    raise ValidationError('Số giờ tăng ca (OT) tối đa là 4 giờ/ngày theo Luật Lao động.')
+                month_start = rec.start.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+                next_month = (month_start.replace(day=28) + __import__('datetime').timedelta(days=4)).replace(day=1)
+                others = self.sudo().search([
+                    ('id', '!=', rec.id),
+                    ('employee_id', '=', rec.employee_id.id),
+                    ('shift_type', '=', 'ot'),
+                    ('state', 'in', ('pending', 'approved')),
+                    ('start', '>=', month_start),
+                    ('start', '<', next_month),
+                ])
+                total_month = hours + sum(
+                    (o.end - o.start).total_seconds() / 3600.0 for o in others if o.start and o.end
+                )
+                if total_month > 40.0:
+                    raise ValidationError('Tổng số giờ tăng ca (OT) trong tháng không được vượt quá 40 giờ theo Luật Lao động.')
 
     @api.model_create_multi
     def create(self, vals_list):

@@ -147,9 +147,17 @@ class HocBaReviews(http.Controller):
             result.update(frontier.ids)
         return list(result)
 
+    def _has_direct_subordinates(self):
+        emp = request.env.user.employee_id
+        if not emp:
+            return False
+        return bool(request.env['hr.employee'].sudo().search_count(
+            [('parent_id', '=', emp.id)], limit=1))
+
     def _can_manage(self):
         return bool(self._is_hr() or self._is_giaovu()
-                    or self._managed_department_ids())
+                    or self._managed_department_ids()
+                    or self._has_direct_subordinates())
 
     def _employee_domain(self):
         """Domain giới hạn nhân viên user được đánh giá.
@@ -164,6 +172,9 @@ class HocBaReviews(http.Controller):
         depts = self._managed_department_ids()
         if depts and not self._is_giaovu():
             dom.append(('department_id', 'in', depts))
+        elif not depts and not self._is_giaovu():
+            emp = request.env.user.employee_id
+            dom.append(('parent_id', '=', emp.id if emp else -1))
         return dom
 
     def _emp_in_scope(self, employee):
