@@ -1782,7 +1782,10 @@ def _account_payload(emp):
 
 
 def _is_hr(env):
-    return env.user.has_group('hr.group_hr_user')
+    """HR officer trở lên, hoặc Admin thuần (base.group_system)."""
+    return (env.su
+            or env.user.has_group('hr.group_hr_user')
+            or env.user.has_group('base.group_system'))
 
 
 def _validate_password(body):
