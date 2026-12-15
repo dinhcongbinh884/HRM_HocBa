@@ -81,6 +81,16 @@ class WorkShift(models.Model):
         for rec in self:
             if rec.start and rec.end and rec.end <= rec.start:
                 raise ValidationError('Giờ kết thúc phải sau giờ bắt đầu.')
+            # Chặn thêm/sửa ca thuộc kỳ bảng lương đã chốt (done/paid)
+            if rec.start and 'hb.payslip.batch' in self.env:
+                shift_date = rec.start.date()
+                locked = self.env['hb.payslip.batch'].sudo().search_count([
+                    ('state', 'in', ('done', 'paid')),
+                    ('date_from', '<=', shift_date),
+                    ('date_to', '>=', shift_date),
+                ], limit=1)
+                if locked:
+                    raise ValidationError('Kỳ bảng lương của ngày này đã được chốt, không thể thêm hoặc sửa chấm công.')
             # Kiểm tra giới hạn OT theo Luật Lao động: tối đa 4h/ngày, 40h/tháng
             if getattr(rec, 'shift_type', None) == 'ot' and rec.start and rec.end and rec.employee_id:
                 hours = (rec.end - rec.start).total_seconds() / 3600.0

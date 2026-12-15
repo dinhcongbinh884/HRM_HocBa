@@ -2830,7 +2830,7 @@ class PayrollAPI(http.Controller):
                 bhtn_nv = round(F * 0.01)
                 tn_tinh_thue = max(0, tn_truoc_thue - giam_tru - bhxh_nv - bhyt_nv - bhtn_nv)
                 thue_tncn = calc_pit(tn_tinh_thue)
-                thuc_lanh = round(tong_thu_nhap - bhxh_nv - bhyt_nv - bhtn_nv - thue_tncn)
+                thuc_lanh = max(0, round(tong_thu_nhap - bhxh_nv - bhyt_nv - bhtn_nv - thue_tncn))
                 bhxh_ct = round(F * 0.175)
                 bhyt_ct = round(F * 0.03)
                 bhtn_ct = round(F * 0.01)

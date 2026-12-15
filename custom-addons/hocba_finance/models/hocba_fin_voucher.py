@@ -164,6 +164,10 @@ class HocbaFinVoucher(models.Model):
         for rec in self:
             if rec.state != 'approved':
                 raise UserError(_('Chỉ ghi sổ phiếu đã duyệt.'))
+            if rec.voucher_type == 'expense' and rec.fund_id and rec.amount > rec.fund_id.current_balance:
+                raise UserError(_(
+                    'Số dư quỹ "%s" không đủ để ghi sổ phiếu chi (hiện có: %s, cần chi: %s).'
+                ) % (rec.fund_id.name, f'{rec.fund_id.current_balance:,.0f}', f'{rec.amount:,.0f}'))
         # Số dư quỹ tự cập nhật qua compute (depends voucher_ids.state) — idempotent.
         self.write({
             'state': 'posted',
