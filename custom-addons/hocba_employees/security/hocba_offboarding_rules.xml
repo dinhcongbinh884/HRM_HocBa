@@ -29,9 +29,9 @@
 
     <!-- HR user/manager: thấy tất cả -->
     <record id="hocba_rule_offboarding_hr" model="ir.rule">
-        <field name="name">Offboarding: HR xem tất cả</field>
+        <field name="name">Offboarding: HR/Admin xem tất cả</field>
         <field name="model_id" ref="model_hocba_offboarding"/>
-        <field name="groups" eval="[(4, ref('hr.group_hr_user'))]"/>
+        <field name="groups" eval="[(4, ref('hr.group_hr_user')), (4, ref('base.group_system'))]"/>
         <field name="domain_force">[(1, '=', 1)]</field>
         <field name="perm_read" eval="True"/>
         <field name="perm_write" eval="True"/>

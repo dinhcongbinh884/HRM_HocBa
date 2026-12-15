@@ -3111,6 +3111,10 @@ class HocBaHRM(http.Controller):
         return (user.has_group('hr.group_hr_user'),
                 user.has_group('hr.group_hr_manager'))
 
+    def _is_hrm_or_admin(self):
+        return (self._hr_flags()[1]
+                or request.env.user.has_group('base.group_system'))
+
     def _managed_department_ids(self, emp):
         """Phòng ban (gồm phòng con) mà emp làm trưởng phòng (manager_id)."""
         return _managed_department_ids(request.env, emp)
@@ -3605,7 +3609,7 @@ class HocBaHRM(http.Controller):
         if not SPA_ENABLED:
             return request.make_json_response({'error': 'spa_disabled'},
                                               status=410)
-        if not self._hr_flags()[1]:
+        if not self._is_hrm_or_admin():
             return request.make_json_response({'error': 'forbidden'},
                                               status=403)
         Tpl = request.env['hb.onboarding.template'].sudo()
@@ -3642,7 +3646,7 @@ class HocBaHRM(http.Controller):
     @http.route('/hocba-hrm/api/onboarding/templates/<int:tpl_id>',
                 auth='user', type='http', methods=['POST'], csrf=False)
     def api_onb_template_update(self, tpl_id, **kw):
-        if not self._hr_flags()[1]:
+        if not self._is_hrm_or_admin():
             return request.make_json_response({'error': 'forbidden'},
                                               status=403)
         tpl = request.env['hb.onboarding.template'].sudo().with_context(
@@ -3679,7 +3683,7 @@ class HocBaHRM(http.Controller):
     def api_onb_reorder(self, **kw):
         """Kéo-thả thứ tự quy trình: nhận danh sách id theo thứ tự mới
         (trên → dưới), ghi lại sequence. Thứ tự = quyền ưu tiên khi trùng."""
-        if not self._hr_flags()[1]:
+        if not self._is_hrm_or_admin():
             return request.make_json_response({'error': 'forbidden'},
                                               status=403)
         ids = request.get_json_data().get('ids') or []
@@ -3697,7 +3701,7 @@ class HocBaHRM(http.Controller):
     def api_onb_assign_pending(self, **kw):
         """Gán quy trình cho mọi NV thử việc chưa có bước (tạo template
         xong bấm 1 nút thay vì vào từng hồ sơ gán tay)."""
-        if not self._hr_flags()[1]:
+        if not self._is_hrm_or_admin():
             return request.make_json_response({'error': 'forbidden'},
                                               status=403)
         res = request.env['hb.onboarding.template'].sudo(
@@ -4196,7 +4200,8 @@ class HocBaHRM(http.Controller):
         # _offb_json tính quyền từ rec.env.user → browse dưới env user thật.
         # Scope đã khớp record rule (own/dept/parent/teacher/HR) nên đọc không
         # vướng ACL; nếu AccessError tức scope lệch rule — phải sửa scope.
-        Offu = env['hocba.offboarding']
+        # Admin thuần (base.group_system) có toàn quyền xem danh sách nghỉ việc
+        Offu = Off if env.user.has_group('base.group_system') else env['hocba.offboarding']
         return request.make_json_response({
             'isOfficer': is_officer,
             'isEmployee': bool(emp) and not is_officer,
