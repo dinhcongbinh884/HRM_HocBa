@@ -1605,6 +1605,8 @@ class HocBaTimeoff(http.Controller):
         reason = (payload.get('reason') or '').strip()
         if reason:
             vals['name'] = reason
+        if payload.get('isMakeup') or payload.get('is_makeup'):
+            vals['x_is_makeup'] = True
 
         try:
             with request.env.cr.savepoint():

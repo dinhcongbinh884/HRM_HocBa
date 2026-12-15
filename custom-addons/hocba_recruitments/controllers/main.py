@@ -573,14 +573,12 @@ class HocBaTuyenDung(http.Controller):
             return request.make_json_response({'error': 'not_found'}, status=404)
         if not self._dep_in_scope(self._applicant_dep_id(a)):
             return self._forbidden()
-        # BR-OB-02: ứng viên đã đánh "Không nhận việc" thì không có hồ sơ nào để
-        # tạo. SPA đã ẩn nút, nhưng ẩn nút chỉ là lớp mềm — gọi thẳng API vẫn vào.
-        if a.onboard_result == 'no_show':
+        # BR-OB-02: chỉ tạo hồ sơ nhân viên khi ứng viên đã xác nhận "Đã đến"
+        if a.onboard_result != 'arrived':
             return request.make_json_response({
                 'error': 'bad_request',
-                'message': 'Ứng viên này đang ghi "Không nhận việc" nên không '
-                           'tạo hồ sơ nhân viên được. Nếu người này đã đến, đổi '
-                           'ô Kết quả nhận việc thành "Đã đến" rồi tạo lại.',
+                'message': 'Chỉ tạo được hồ sơ nhân viên khi kết quả nhận việc '
+                           'của ứng viên là "Đã đến".',
             }, status=400)
         # Đã tạo rồi → trả về hồ sơ hiện có (không tạo trùng).
         if a.employee_id:

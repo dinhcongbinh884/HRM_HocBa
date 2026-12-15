@@ -145,11 +145,23 @@ class HbInterviewSlot(models.Model):
             emp = Employee.search([('user_id', '=', rec.user_id.id)], limit=1)
             rec.department_id = emp.department_id if emp else False
 
-    @api.constrains('start_datetime', 'stop_datetime')
+    @api.constrains('start_datetime', 'stop_datetime', 'user_id')
     def _check_datetime_order(self):
         for rec in self:
             if rec.stop_datetime <= rec.start_datetime:
                 raise ValidationError('Thời gian kết thúc phải sau thời gian bắt đầu.')
+            if rec.user_id and rec.start_datetime and rec.stop_datetime:
+                overlap = self.sudo().search_count([
+                    ('id', '!=', rec.id),
+                    ('user_id', '=', rec.user_id.id),
+                    ('start_datetime', '<', rec.stop_datetime),
+                    ('stop_datetime', '>', rec.start_datetime),
+                ], limit=1)
+                if overlap:
+                    raise ValidationError(
+                        'Người phỏng vấn %s đã có lịch phỏng vấn trùng khung giờ này.'
+                        % rec.user_id.name
+                    )
 
     def action_mark_available(self):
         """Trả slot về Còn trống = gỡ hết ứng viên (state tự tính lại)."""

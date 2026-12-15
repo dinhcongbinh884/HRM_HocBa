@@ -830,8 +830,10 @@ class HbPayslip(models.Model):
                     _logger.warning(
                         'Payslip %s: rule %s error — %s', slip.number, rule.code, e,
                     )
-                    warnings.append(_('Rule %(code)s lỗi: %(err)s', code=rule.code, err=str(e)))
-                    amount, qty, rate = 0.0, 1.0, 0.0
+                    raise UserError(_(
+                        'Quy tắc lương %(code)s bị lỗi công thức: %(err)s',
+                        code=rule.code, err=str(e),
+                    ))
 
                 # Update accumulated rules dict + O(1) index for _range_sum
                 localdict['rules'][rule.code] = amount
@@ -1281,6 +1283,8 @@ class HbPayslip(models.Model):
 
     def action_payslip_cancel(self):
         for rec in self:
+            if rec.state not in ('draft', 'verify'):
+                raise UserError(_('Chỉ hủy được phiếu lương ở trạng thái Nháp hoặc Chờ xác nhận.'))
             rec.state = 'cancel'
 
     def action_reset_to_draft(self, reason=None):

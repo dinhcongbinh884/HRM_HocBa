@@ -142,6 +142,8 @@ class HocbaOffboarding(models.Model):
         for rec in self:
             if rec.state != 'submitted':
                 raise ValidationError(_('Đơn không ở trạng thái chờ quản lý duyệt.'))
+            if rec.employee_id.user_id and rec.employee_id.user_id == rec.env.user:
+                raise AccessError(_('Bạn không thể tự duyệt đơn nghỉ việc của chính mình.'))
             rec._ensure_manages()
             rec.mgr_approved_by = rec.env.user
             rec.mgr_approved_date = fields.Datetime.now()

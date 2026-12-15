@@ -79,6 +79,7 @@ def _run_async_batch_compute(db_name, batch_id, slip_ids):
         try:
             CHUNK_SIZE = 50
             total_computed = 0
+            all_errors = []
 
             for i in range(0, len(slip_ids), CHUNK_SIZE):
                 chunk_ids = slip_ids[i:i + CHUNK_SIZE]
@@ -86,14 +87,22 @@ def _run_async_batch_compute(db_name, batch_id, slip_ids):
                 if slips:
                     res = slips.action_compute_batch()
                     total_computed += res.get('computed', 0)
+                    all_errors.extend(res.get('errors') or [])
 
                 batch.write({'computed_count': total_computed})
                 cr.commit()
 
-            batch.write({
-                'compute_status': 'completed',
-                'computed_count': total_computed,
-            })
+            if all_errors:
+                batch.write({
+                    'compute_status': 'failed',
+                    'computed_count': total_computed,
+                    'compute_error': '; '.join(all_errors[:10]),
+                })
+            else:
+                batch.write({
+                    'compute_status': 'completed',
+                    'computed_count': total_computed,
+                })
             cr.commit()
             _logger.info('Async batch payroll compute completed for batch %s (%s slips)', batch_id, total_computed)
         except Exception as e:
@@ -2682,6 +2691,14 @@ class PayrollAPI(http.Controller):
         Xóa batch cũ + bank file mồ côi nếu có.
         """
         try:
+            allow_seed = request.env['ir.config_parameter'].sudo().get_param(
+                'hocba_payroll.allow_dev_seed', '0')
+            if allow_seed != '1':
+                return _error_response(
+                    'Chức năng tạo dữ liệu lương mẫu đã bị khóa trên môi trường vận hành.',
+                    status=403,
+                    code='dev_seed_disabled',
+                )
             body = _get_json_body()
             month = int(body.get('month', 5))
             year = int(body.get('year', 2026))
