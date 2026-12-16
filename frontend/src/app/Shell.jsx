@@ -3,7 +3,7 @@ import { useState } from 'react';
 import Icon from '../components/Icon';
 import NotificationBell from '../components/NotificationBell';
 import ChangePasswordForm from '../components/ChangePasswordForm';
-import brandLogo from '../assets/logo1.jpg';
+import brandLogo from '../assets/hocba-logo-official.png';
 
 /* Nav theo vai trò (họp #2 — tách tài khoản quản lý ↔ cá nhân).
    need 'manage' = chỉ Admin/HR/Quản lý/Giáo vụ; không gắn need = mọi nhân viên.
