@@ -759,11 +759,30 @@ body {
 }
 
 /* Fix 2: Topbar subtitle clearly visible on red background */
+.topbar .page-crumb,
 .topbar .sub,
 .topbar .topbar-sub,
 .topbar small,
 .topbar p {
   color: rgba(255, 255, 255, 0.88) !important;
+}
+
+/* Fix 2b: Sidebar section headers (.nav-label) visible on white sidebar */
+.sidebar .nav-label {
+  color: #64748B !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.05em !important;
+  margin-top: 14px !important;
+  margin-bottom: 6px !important;
+}
+
+/* Fix 2c: Notification dropdown inside red topbar must have dark readable text */
+.topbar .hb-notif-dropdown,
+.topbar .hb-notif-dropdown * {
+  color: #111827;
+}
+.topbar .hb-notif-dropdown .btn-ghost {
+  color: #B91C1C !important;
 }
 
 /* Fix 3: Remove stray legacy orange/yellow ::before indicator on sidebar active item */
@@ -780,20 +799,26 @@ body {
   border-top: 1px solid #ECEEF2 !important;
   background: #FFFFFF !important;
 }
+.sidebar .org-card,
 .sidebar .sb-user,
-.sidebar .user-chip,
-.sidebar .sb-foot > div,
-.sidebar .sb-foot > button {
+.sidebar .user-chip {
   background: #F8FAFC !important;
   border: 1px solid #E2E8F0 !important;
   color: #111827 !important;
 }
+.sidebar .org-card .t {
+  color: #111827 !important;
+  font-weight: 700 !important;
+}
+.sidebar .org-card .s,
 .sidebar .sb-user .muted,
 .sidebar .sb-user small,
-.sidebar .sb-user span:last-child,
 .sidebar .sb-foot .muted,
 .sidebar .sb-foot small {
   color: #64748B !important;
+}
+.sidebar .org-card .icon-btn {
+  color: #475569 !important;
 }
 
 /* Fix 5: Tighter sidebar group spacing */

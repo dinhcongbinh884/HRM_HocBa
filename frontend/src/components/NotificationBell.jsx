@@ -65,14 +65,14 @@ export default function NotificationBell({ onOpenNotification }) {
         style={{ position: 'relative' }}>
         <Icon name="bell" size={20} />
         {unread > 0 && (
-          <span style={{ position: 'absolute', top: 2, right: 2, minWidth: 16, height: 16, padding: '0 4px', borderRadius: 9, background: 'var(--red-600,#dc2626)', color: '#fff', fontSize: 10, fontWeight: 700, display: 'grid', placeItems: 'center', lineHeight: 1 }}>
+          <span style={{ position: 'absolute', top: 1, right: 1, minWidth: 18, height: 18, padding: '0 4px', borderRadius: 9, background: '#FFFFFF', color: '#B91C1C', fontSize: 10.5, fontWeight: 800, display: 'grid', placeItems: 'center', lineHeight: 1, boxShadow: '0 1px 4px rgba(0,0,0,0.28)' }}>
             {unread > 99 ? '99+' : unread}
           </span>
         )}
       </button>
 
       {open && (
-        <div style={{ position: 'absolute', top: 'calc(100% + 8px)', right: 0, width: 340, maxHeight: 440, overflow: 'auto', background: '#fff', border: '1px solid var(--border)', borderRadius: 12, boxShadow: '0 12px 32px rgba(0,0,0,.14)', zIndex: 50 }}>
+        <div className="hb-notif-dropdown" style={{ position: 'absolute', top: 'calc(100% + 8px)', right: 0, width: 340, maxHeight: 440, overflow: 'auto', background: '#fff', color: '#111827', border: '1px solid var(--border)', borderRadius: 12, boxShadow: '0 12px 32px rgba(0,0,0,.14)', zIndex: 50 }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 14px', borderBottom: '1px solid var(--border)', position: 'sticky', top: 0, background: '#fff' }}>
             <strong style={{ fontSize: 14 }}>Thông báo{unread > 0 ? ` (${unread})` : ''}</strong>
             {unread > 0 && (
