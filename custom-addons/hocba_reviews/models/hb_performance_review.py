@@ -376,31 +376,39 @@ class HbPerformanceReview(models.Model):
         return valid, expiring, expired
 
     def _auto_score_for(self, source, max_score):
-        """Điểm đề xuất cho một nguồn tự động; 0 = không đủ dữ liệu, để chấm tay."""
+        """Điểm đề xuất cho một nguồn tự động; 0 = không đủ dữ liệu, để chấm tay.
+        Quy đổi tuyến tính từ thang chuẩn 1..5 sang thang max_score đã cấu hình."""
         self.ensure_one()
+        raw = 0
         if source == 'punctuality':
             if not self.metric_total_units:
                 return 0
-            return _bucket(self.metric_punctual_pct, self.PCT_TABLE)
-        if source == 'workload':
+            raw = _bucket(self.metric_punctual_pct, self.PCT_TABLE)
+        elif source == 'workload':
             if self.role_group != 'teacher':
                 return 0
             target = self._session_target()
             if not target:
                 return 0
             pct = self.metric_total_units / target * 100.0
-            return _bucket(pct, self.WORKLOAD_TABLE)
-        if source == 'cert':
+            raw = _bucket(pct, self.WORKLOAD_TABLE)
+        elif source == 'cert':
             total = (self.metric_cert_valid + self.metric_cert_expiring
                      + self.metric_cert_expired)
             if not total:
-                return 1
-            if self.metric_cert_expired:
-                return 2
-            if self.metric_cert_expiring:
-                return 3
-            return 5 if self.metric_cert_valid >= 2 else 4
-        return 0
+                raw = 1
+            elif self.metric_cert_expired:
+                raw = 2
+            elif self.metric_cert_expiring:
+                raw = 3
+            else:
+                raw = 5 if self.metric_cert_valid >= 2 else 4
+        else:
+            return 0
+
+        if raw > 0 and max_score and max_score != 5:
+            return min(float(max_score), round(raw * float(max_score) / 5.0, 2))
+        return raw
 
     def _session_target(self):
         """Chỉ tiêu buổi dạy quy đổi theo độ dài kỳ (mặc định 60 buổi/quý)."""
