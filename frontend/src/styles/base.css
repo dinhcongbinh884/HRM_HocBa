@@ -729,3 +729,213 @@ input[type="file"] {
   .card-pad { padding: 14px !important; }
   .btn { min-height: 38px; }
 }
+
+/* ==========================================================================
+   UI POLISH (5 FIXES) + EXECUTIVE REPORT TAB STYLES
+   ========================================================================== */
+body {
+  font-family: 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif !important;
+}
+
+/* Fix 1: Topbar search input readable dark text & placeholder on white pill */
+.topbar .search,
+.topbar .search-box {
+  background: #FFFFFF !important;
+  color: #111827 !important;
+}
+.topbar .search input,
+.topbar .search-box input {
+  color: #111827 !important;
+  background: transparent !important;
+}
+.topbar .search input::placeholder,
+.topbar .search-box input::placeholder {
+  color: #64748B !important;
+  opacity: 1 !important;
+}
+.topbar .search svg,
+.topbar .search-box svg {
+  color: #64748B !important;
+}
+
+/* Fix 2: Topbar subtitle clearly visible on red background */
+.topbar .sub,
+.topbar .topbar-sub,
+.topbar small,
+.topbar p {
+  color: rgba(255, 255, 255, 0.88) !important;
+}
+
+/* Fix 3: Remove stray legacy orange/yellow ::before indicator on sidebar active item */
+.sidebar .nav-item::before,
+.sidebar .nav-item.active::before,
+.sidebar button.active::before {
+  display: none !important;
+  content: none !important;
+}
+
+/* Fix 4: Clean light user profile box at bottom of white sidebar */
+.sidebar .sb-foot,
+.sidebar .sidebar-foot {
+  border-top: 1px solid #ECEEF2 !important;
+  background: #FFFFFF !important;
+}
+.sidebar .sb-user,
+.sidebar .user-chip,
+.sidebar .sb-foot > div,
+.sidebar .sb-foot > button {
+  background: #F8FAFC !important;
+  border: 1px solid #E2E8F0 !important;
+  color: #111827 !important;
+}
+.sidebar .sb-user .muted,
+.sidebar .sb-user small,
+.sidebar .sb-user span:last-child,
+.sidebar .sb-foot .muted,
+.sidebar .sb-foot small {
+  color: #64748B !important;
+}
+
+/* Fix 5: Tighter sidebar group spacing */
+.sidebar .nav-group,
+.sidebar .sb-group {
+  margin-top: 6px !important;
+  margin-bottom: 6px !important;
+}
+
+/* Executive Report Tab (HRM Analytics) */
+.hb-rpt-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 14px;
+  margin-bottom: 18px;
+}
+.hb-rpt-kpi {
+  background: #FFFFFF;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 16px 18px;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+}
+.hb-rpt-kpi-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.hb-rpt-badge {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  color: #FFFFFF;
+  font-size: 12px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.hb-rpt-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: #1E293B;
+  line-height: 1.35;
+}
+.hb-rpt-kpi-body {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 8px;
+}
+.hb-rpt-val {
+  font-size: 26px;
+  font-weight: 800;
+  color: #0F172A;
+  line-height: 1.1;
+}
+.hb-rpt-sub {
+  font-size: 11.5px;
+  color: #64748B;
+  margin-top: 4px;
+}
+.hb-rpt-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.hb-rpt-pastel-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+}
+.hb-rpt-pastel {
+  border-radius: 14px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.hb-rpt-pastel-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #334155;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hb-rpt-pastel-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+.hb-rpt-pastel-cnt {
+  font-size: 22px;
+  font-weight: 800;
+  color: #0F172A;
+}
+.hb-rpt-pastel-pct {
+  font-size: 12px;
+  font-weight: 700;
+}
+.hb-rpt-strip {
+  background: #FFFFFF;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 16px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-top: 16px;
+}
+.hb-rpt-strip-items {
+  display: flex;
+  align-items: center;
+  gap: 28px;
+  flex-wrap: wrap;
+}
+.hb-rpt-strip-item .l {
+  font-size: 11.5px;
+  color: #64748B;
+}
+.hb-rpt-strip-item .v {
+  font-size: 18px;
+  font-weight: 800;
+  color: #0F172A;
+}
+@media (max-width: 1100px) {
+  .hb-rpt-kpi-grid { grid-template-columns: repeat(2, 1fr); }
+  .hb-rpt-pastel-grid { grid-template-columns: repeat(2, 1fr); }
+}
+@media (max-width: 640px) {
+  .hb-rpt-kpi-grid { grid-template-columns: 1fr; }
+  .hb-rpt-pastel-grid { grid-template-columns: 1fr; }
+}

@@ -492,6 +492,141 @@ function PayrollTab() {
   );
 }
 
+/* ══════════ Tab Báo cáo tổng hợp (HRM Executive Report) ══════════ */
+const PASTEL_STYLES = [
+  { bg: '#ECFDF5', fg: '#059669' },
+  { bg: '#FEF2F2', fg: '#DC2626' },
+  { bg: '#FFFBEB', fg: '#D97706' },
+  { bg: '#F5F3FF', fg: '#7C3AED' },
+  { bg: '#EFF6FF', fg: '#2563EB' },
+  { bg: '#F0FDF4', fg: '#16A34A' },
+];
+
+function ExecutiveReportTab({ stats, setView }) {
+  const [extra, setExtra] = useState({ rec: null, att: null, to: null, pay: null, loading: true });
+
+  useEffect(() => {
+    let alive = true;
+    Promise.all([
+      stats.tabs?.recruitment ? fetchDashboardRecruitment().catch(() => null) : Promise.resolve(null),
+      stats.tabs?.attendance ? fetchDashboardAttendance().catch(() => null) : Promise.resolve(null),
+      stats.tabs?.timeoff ? fetchDashboardTimeoff().catch(() => null) : Promise.resolve(null),
+      stats.tabs?.payroll ? fetchDashboardPayroll().catch(() => null) : Promise.resolve(null),
+    ]).then(([rec, att, to, pay]) => {
+      if (alive) setExtra({ rec, att, to, pay, loading: false });
+    });
+    return () => { alive = false; };
+  }, [stats]);
+
+  const { kpi } = stats;
+  const latestTurnover = stats.turnoverByMonth?.length
+    ? stats.turnoverByMonth[stats.turnoverByMonth.length - 1].rate
+    : 0;
+  const openQty = extra.rec?.openByDept ? extra.rec.openByDept.reduce((s, d) => s + d.qty, 0) : 0;
+  const latestAtt = extra.att?.rateByMonth?.length
+    ? extra.att.rateByMonth[extra.att.rateByMonth.length - 1]
+    : null;
+  const onTimePct = latestAtt && latestAtt.records > 0
+    ? Math.max(0, +(100 - (latestAtt.latePct || 0)).toFixed(1))
+    : null;
+  const totalLeaves = extra.to?.byType
+    ? extra.to.byType.reduce((s, r) => s + (r.days || r.count || 0), 0)
+    : null;
+  const latestFund = extra.pay?.fundByMonth?.length
+    ? [...extra.pay.fundByMonth].reverse().find((r) => r.net > 0 || r.gross > 0) || extra.pay.fundByMonth[extra.pay.fundByMonth.length - 1]
+    : null;
+  const avgSalary = latestFund && kpi.total > 0 ? Math.round((latestFund.net || 0) / kpi.total) : 0;
+
+  const kpiCards = [
+    { num: 1, color: '#16A34A', bg: '#ECFDF5', icon: 'users', title: 'Tổng nhân sự hiện tại', val: kpi.total, sub: `${stats.byDepartment.length} phòng ban` },
+    { num: 2, color: '#2563EB', bg: '#EFF6FF', icon: 'check', title: 'Đang nhận việc (Onboard)', val: kpi.onboard, sub: 'Nhân sự mới / thử việc' },
+    { num: 3, color: '#DC2626', bg: '#FEF2F2', icon: 'logout', title: 'Tỷ lệ nghỉ việc kỳ gần nhất', val: `${latestTurnover}%`, sub: `${kpi.offboard} hồ sơ Offboard` },
+    { num: 4, color: '#D97706', bg: '#FFFBEB', icon: 'briefcase', title: 'Chỉ tiêu tuyển dụng đang mở', val: extra.rec ? openQty : '—', sub: extra.rec ? `${extra.rec.timeToHire?.totalCv || 0} CV đã nhận` : 'Chưa có quyền/dữ liệu' },
+    { num: 5, color: '#0891B2', bg: '#ECFEFF', icon: 'clock', title: 'Tỷ lệ chấm công đúng giờ', val: onTimePct !== null ? `${onTimePct}%` : '—', sub: latestAtt ? `${latestAtt.records} lượt chấm công` : 'Chưa có dữ liệu kỳ này' },
+    { num: 6, color: '#7C3AED', bg: '#F5F3FF', icon: 'calendar', title: 'Tổng ngày/đơn nghỉ phép', val: totalLeaves !== null ? totalLeaves : '—', sub: 'Dữ liệu thực từ hệ thống' },
+    { num: 7, color: '#EA580C', bg: '#FFF7ED', icon: 'wallet', title: 'Quỹ lương thực lĩnh gần nhất', val: latestFund ? fmtVnd(latestFund.net || 0) : '—', sub: avgSalary > 0 ? `TB ${fmtVnd(avgSalary)} / NV` : 'Chưa có kỳ lương' },
+    { num: 8, color: '#059669', bg: '#ECFDF5', icon: 'star', title: 'Độ tuổi & Thâm niên TB', val: `${kpi.avgAge} tuổi`, sub: `Thâm niên TB: ${kpi.avgSeniority} năm` },
+  ];
+
+  const topDepts = (stats.byDepartment || []).slice(0, 6);
+  const hasFund = extra.pay?.fundByMonth?.some((r) => r.net > 0 || r.gross > 0);
+
+  return (
+    <>
+      <div className="hb-rpt-kpi-grid">
+        {kpiCards.map((c) => (
+          <div className="hb-rpt-kpi" key={c.num}>
+            <div className="hb-rpt-kpi-top">
+              <span className="hb-rpt-badge" style={{ background: c.color }}>{c.num}</span>
+              <div className="hb-rpt-title">{c.title}</div>
+            </div>
+            <div className="hb-rpt-kpi-body">
+              <div>
+                <div className="hb-rpt-val">{c.val}</div>
+                <div className="hb-rpt-sub">{c.sub}</div>
+              </div>
+              <div className="hb-rpt-icon" style={{ background: c.bg, color: c.color }}>
+                <Icon name={c.icon} size={20} />
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div style={{ display: 'grid', gridTemplateColumns: '1.15fr 1fr', gap: 16 }}>
+        <ChartCard title="Báo cáo quỹ lương theo tháng" sub={latestFund ? `Kỳ gần nhất: ${latestFund.label}` : 'net thực lĩnh'}>
+          {extra.loading ? <LoadingState label="Đang tải quỹ lương…" /> : !hasFund ? <NoData /> : (
+            <ResponsiveContainer width="100%" height={240}>
+              <BarChart data={extra.pay.fundByMonth} margin={{ top: 12, right: 16, left: 4, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
+                <XAxis dataKey="label" fontSize={11} tickLine={false} />
+                <YAxis fontSize={11} tickLine={false} axisLine={false} tickFormatter={fmtVnd} width={58} />
+                <Tooltip formatter={(v) => [fmtVnd(v), 'Quỹ lương Net']} />
+                <Bar dataKey="net" fill="#2563EB" radius={[6, 6, 0, 0]} maxBarSize={36} isAnimationActive={false} />
+              </BarChart>
+            </ResponsiveContainer>
+          )}
+        </ChartCard>
+
+        <ChartCard title="Cơ cấu nhân sự theo phòng ban" sub={`Top ${topDepts.length} phòng ban đông nhất`}>
+          {topDepts.length === 0 ? <NoData /> : (
+            <div className="hb-rpt-pastel-grid">
+              {topDepts.map((d, i) => {
+                const st = PASTEL_STYLES[i % PASTEL_STYLES.length];
+                const pct = kpi.total > 0 ? ((d.count / kpi.total) * 100).toFixed(1) : '0.0';
+                return (
+                  <div className="hb-rpt-pastel" key={d.dep} style={{ background: st.bg }}>
+                    <div className="hb-rpt-pastel-name" title={d.dep}>{d.dep}</div>
+                    <div className="hb-rpt-pastel-row">
+                      <span className="hb-rpt-pastel-cnt">{d.count}</span>
+                      <span className="hb-rpt-pastel-pct" style={{ color: st.fg }}>{pct}%</span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </ChartCard>
+      </div>
+
+      <div className="hb-rpt-strip">
+        <div className="hb-rpt-strip-items">
+          <div className="hb-rpt-strip-item"><div className="l">Tổng nhân sự</div><div className="v">{kpi.total}</div></div>
+          <div className="hb-rpt-strip-item"><div className="l">Phòng ban</div><div className="v">{stats.byDepartment.length}</div></div>
+          <div className="hb-rpt-strip-item"><div className="l">Độ tuổi TB</div><div className="v">{kpi.avgAge}</div></div>
+          <div className="hb-rpt-strip-item"><div className="l">Thâm niên TB</div><div className="v">{kpi.avgSeniority} năm</div></div>
+          {extra.rec && <div className="hb-rpt-strip-item"><div className="l">Đang tuyển</div><div className="v">{openQty}</div></div>}
+        </div>
+        {setView && (
+          <button type="button" className="btn btn-primary" onClick={() => setView('employees')}>
+            Xem danh sách nhân sự →
+          </button>
+        )}
+      </div>
+    </>
+  );
+}
+
 /* ══════════ Trang Dashboard ══════════ */
 export default function Dashboard({ setView }) {
   const [stats, setStats] = useState(null);
@@ -512,6 +647,7 @@ export default function Dashboard({ setView }) {
 
   const TABS = [
     ['overview', 'Tổng quan', true],
+    ['report', 'Báo cáo tổng hợp', true],
     ['recruitment', 'Tuyển dụng', stats.tabs?.recruitment],
     ['attendance', 'Chấm công', stats.tabs?.attendance],
     ['timeoff', 'Nghỉ phép', stats.tabs?.timeoff],
@@ -541,6 +677,7 @@ export default function Dashboard({ setView }) {
       )}
 
       {tab === 'overview' && <OverviewTab stats={stats} certs={certs} setView={setView} />}
+      {tab === 'report' && <ExecutiveReportTab stats={stats} setView={setView} />}
       {tab === 'recruitment' && <RecruitmentTab />}
       {tab === 'attendance' && <AttendanceTab />}
       {tab === 'timeoff' && <TimeoffTab />}
