@@ -29,19 +29,31 @@ export default function RequestList({ rows, loading, error, onReload, canReview 
   );
 }
 
+const extractTime = (iso) => (iso && iso.length >= 16 ? iso.slice(11, 16) : '');
+const combineDateTime = (dateStr, timeStr) =>
+  dateStr && timeStr ? `${dateStr}T${timeStr}` : null;
+
 function RequestRow({ r, canReview, onReload }) {
-  const [ci, setCi] = useState(r.checkIn ? r.checkIn.slice(0, 16) : '');
-  const [co, setCo] = useState(r.checkOut ? r.checkOut.slice(0, 16) : '');
+  const [ci, setCi] = useState(extractTime(r.checkIn));
+  const [co, setCo] = useState(extractTime(r.checkOut));
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(null);
   const [preview, setPreview] = useState(null);
 
   async function act(approve) {
+    if (approve && ci && co && co <= ci) {
+      setErr('Giờ ra phải sau giờ vào.');
+      return;
+    }
     setBusy(true); setErr(null);
     try {
       const body = approve
-        ? { checkIn: ci || null, checkOut: co || null, reviewNote: note }
+        ? {
+            checkIn: combineDateTime(r.requestDate, ci),
+            checkOut: combineDateTime(r.requestDate, co),
+            reviewNote: note,
+          }
         : { reviewNote: note };
       await (approve ? approveRequest(r.id, body) : rejectRequest(r.id, body));
       onReload && onReload();
@@ -54,11 +66,14 @@ function RequestRow({ r, canReview, onReload }) {
   useEffect(() => {
     if (!canReview || r.state !== 'pending') return;
     let alive = true;
-    previewRequest(r.id, { checkIn: ci || null, checkOut: co || null })
+    previewRequest(r.id, {
+      checkIn: combineDateTime(r.requestDate, ci),
+      checkOut: combineDateTime(r.requestDate, co),
+    })
       .then((p) => { if (alive) setPreview(p); })
       .catch(() => { if (alive) setPreview(null); });
     return () => { alive = false; };
-  }, [ci, co, canReview, r.id, r.state]);
+  }, [ci, co, canReview, r.id, r.requestDate, r.state]);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '12px 4px', borderBottom: '1px solid var(--border)' }}>
@@ -89,10 +104,10 @@ function RequestRow({ r, canReview, onReload }) {
       {canReview && r.state === 'pending' && (
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end', paddingLeft: 54 }}>
           <label style={{ fontSize: 12 }}>Giờ vào
-            <input type="datetime-local" className="sel" value={ci} onChange={(e) => setCi(e.target.value)} />
+            <input type="time" className="sel" value={ci} onChange={(e) => setCi(e.target.value)} />
           </label>
           <label style={{ fontSize: 12 }}>Giờ ra
-            <input type="datetime-local" className="sel" value={co} onChange={(e) => setCo(e.target.value)} />
+            <input type="time" className="sel" value={co} onChange={(e) => setCo(e.target.value)} />
           </label>
           <label style={{ fontSize: 12, flex: 1, minWidth: 140 }}>Ghi chú
             <input className="sel" value={note} onChange={(e) => setNote(e.target.value)} />

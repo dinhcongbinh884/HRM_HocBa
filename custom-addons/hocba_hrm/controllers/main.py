@@ -1184,6 +1184,27 @@ def _request_apply(env, req, check_in_utc, check_out_utc):
     return rec
 
 
+def _validate_request_times(env, req_date, ci_utc, co_utc):
+    """Đảm bảo giờ vào/ra đề xuất nằm trong đúng ngày công request_date (theo
+    timezone user) và check_out > check_in — tránh lỗi duyệt xong bản ghi chấm
+    công bị tự tính lại `date` sang ngày khác rồi biến mất khỏi ngày gốc."""
+    tz = timezone(env.user.tz or 'UTC')
+    if ci_utc:
+        local_ci = utc.localize(ci_utc).astimezone(tz)
+        if req_date and local_ci.date() != req_date:
+            raise ValidationError(
+                'Giờ vào đề xuất phải nằm trong cùng ngày công (%s).'
+                % req_date.strftime('%d/%m/%Y'))
+    if co_utc:
+        local_co = utc.localize(co_utc).astimezone(tz)
+        if req_date and local_co.date() != req_date:
+            raise ValidationError(
+                'Giờ ra đề xuất phải nằm trong cùng ngày công (%s).'
+                % req_date.strftime('%d/%m/%Y'))
+    if ci_utc and co_utc and co_utc <= ci_utc:
+        raise ValidationError('Giờ ra đề xuất phải sau giờ vào đề xuất.')
+
+
 def _request_create(env, body):
     """User tạo đơn chấm công cho CHÍNH MÌNH (pin employee, chống giả mạo).
     Trả _req_row; None nếu user chưa có hồ sơ NV; ValidationError nếu thiếu lý
@@ -1211,12 +1232,16 @@ def _request_create(env, body):
         ('create_date', '<=', fields.Datetime.to_string(datetime.combine(last_of_month, time.max))),
     ])
 
+    ci_utc = _to_utc(env, body.get('checkIn'))
+    co_utc = _to_utc(env, body.get('checkOut'))
+    _validate_request_times(env, attendance.date, ci_utc, co_utc)
+
     req_vals = {
         'employee_id': emp.id,
         'request_date': attendance.date,
         'attendance_id': attendance.id,
-        'proposed_check_in': _to_utc(env, body.get('checkIn')),
-        'proposed_check_out': _to_utc(env, body.get('checkOut')),
+        'proposed_check_in': ci_utc,
+        'proposed_check_out': co_utc,
         'reason': reason,
     }
 
@@ -1256,6 +1281,7 @@ def _request_decide(env, req_id, approve, body):
     if approve:
         ci = _to_utc(env, body['checkIn']) if 'checkIn' in body else req.proposed_check_in
         co = _to_utc(env, body['checkOut']) if 'checkOut' in body else req.proposed_check_out
+        _validate_request_times(env, req.request_date, ci or None, co or None)
         _request_apply(env, req, ci or None, co or None)
         vals['state'] = 'approved'
     else:

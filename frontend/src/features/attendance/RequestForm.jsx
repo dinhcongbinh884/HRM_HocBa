@@ -5,11 +5,17 @@ import Modal from '../../components/Modal';
 import Icon from '../../components/Icon';
 import { createRequest } from '../../api/attendance';
 
+/* Helper: trích HH:MM từ chuỗi ISO local ('YYYY-MM-DDTHH:MM[:SS]') và ghép lại
+   với requestDate để người dùng không thể vô tình sửa lệch sang ngày khác. */
+const extractTime = (iso) => (iso && iso.length >= 16 ? iso.slice(11, 16) : '');
+const combineDateTime = (dateStr, timeStr) =>
+  dateStr && timeStr ? `${dateStr}T${timeStr}` : null;
+
 export default function RequestForm({ attendanceId, requestDate, checkIn, checkOut, onClose, onSaved }) {
   const [form, setForm] = useState({
     requestDate: requestDate || '',
-    checkIn: checkIn ? checkIn.slice(0, 16) : '',
-    checkOut: checkOut ? checkOut.slice(0, 16) : '',
+    checkIn: extractTime(checkIn),
+    checkOut: extractTime(checkOut),
     reason: '',
   });
   const [busy, setBusy] = useState(false);
@@ -18,13 +24,17 @@ export default function RequestForm({ attendanceId, requestDate, checkIn, checkO
   async function submit() {
     if (!attendanceId) { setErr('Đơn phải gắn với một bản ghi chấm công.'); return; }
     if (!form.reason.trim()) { setErr('Vui lòng nhập lý do.'); return; }
+    if (form.checkIn && form.checkOut && form.checkOut <= form.checkIn) {
+      setErr('Giờ ra đề xuất phải sau giờ vào đề xuất.');
+      return;
+    }
     setBusy(true); setErr(null);
     try {
       await createRequest({
         attendanceId,
         requestDate: form.requestDate,
-        checkIn: form.checkIn || null,
-        checkOut: form.checkOut || null,
+        checkIn: combineDateTime(form.requestDate, form.checkIn),
+        checkOut: combineDateTime(form.requestDate, form.checkOut),
         reason: form.reason.trim(),
       });
       onSaved && onSaved();
@@ -48,11 +58,11 @@ export default function RequestForm({ attendanceId, requestDate, checkIn, checkO
             onChange={(e) => setForm({ ...form, requestDate: e.target.value })} />
         </label>
         <label style={{ fontSize: 12.5 }}>Giờ vào đề xuất
-          <input type="datetime-local" className="sel" value={form.checkIn}
+          <input type="time" className="sel" value={form.checkIn}
             onChange={(e) => setForm({ ...form, checkIn: e.target.value })} />
         </label>
         <label style={{ fontSize: 12.5 }}>Giờ ra đề xuất
-          <input type="datetime-local" className="sel" value={form.checkOut}
+          <input type="time" className="sel" value={form.checkOut}
             onChange={(e) => setForm({ ...form, checkOut: e.target.value })} />
         </label>
         <label style={{ fontSize: 12.5 }}>Lý do

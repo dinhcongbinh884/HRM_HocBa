@@ -77,7 +77,7 @@ Helper `_to_local_dt(rec, dt)` đã có (`_dt_local`); dùng cho `checkIn`/`chec
 - `POST /hocba-hrm/api/attendance/requests` — **user tạo đơn**.
   - Body `{requestDate, attendanceId?, checkIn?, checkOut?, reason}`.
   - `employee = request.env.user.employee_id` (pin, chống giả mạo); thiếu hồ sơ → 400 `no_employee`; `reason` rỗng → 400 `rejected` ("Cần lý do").
-  - Giờ local→UTC qua `_to_utc`. `attendance_id`: nếu gửi mà bản ghi không thuộc về employee của user → 400 `rejected`. `sudo().create(...)`. Trả `_req_row`.
+  - Giờ local→UTC qua `_to_utc`. `attendance_id`: nếu gửi mà bản ghi không thuộc về employee của user → 400 `rejected`. **Ràng buộc cùng ngày (`_validate_request_times`):** `checkIn` / `checkOut` (quy về timezone user) bắt buộc cùng ngày với `requestDate`, và `checkOut > checkIn` (vi phạm → 400 `rejected`). `sudo().create(...)`. Trả `_req_row`.
 - `GET /hocba-hrm/api/attendance/requests/mine` — đơn của chính user (mọi state), sort mới nhất.
 - `GET /hocba-hrm/api/attendance/requests/pending` — **manager**: đơn `pending` trong phạm vi. `_emp_scope_domain(env)` áp lên `employee_id` (prefix như Gói 2). Non-canManage → trả `[]`.
 - `POST /hocba-hrm/api/attendance/requests/<int:req_id>/approve` — body optional `{checkIn?, checkOut?, reviewNote?}`.
@@ -95,10 +95,10 @@ Route `<int:req_id>` không đụng route literal khác. Helper `_request_create
 Thêm `createRequest(body)`, `fetchMyRequests()`, `fetchPendingRequests()`, `approveRequest(id, body)`, `rejectRequest(id, body)`.
 
 ### 3.2 Component mới
-- `RequestForm.jsx` — form tạo đơn: chọn ngày (nếu không đính kèm bản ghi), giờ vào/ra (`datetime-local`, prefill nếu sửa bản ghi), lý do. Dùng cho cả "sửa bản ghi" (truyền `attendanceId`+`requestDate` cố định) và "quên chấm công" (user chọn ngày).
+- `RequestForm.jsx` — form tạo đơn: ngày công cố định (`disabled`), giờ vào/ra dùng input **`time` (`HH:mm`)** prefill từ bản ghi và tự ghép với `requestDate` thành `YYYY-MM-DDTHH:mm` khi gửi (chặn triệt để nhập nhầm sang ngày khác), kèm lý do.
 - `RequestList.jsx` — danh sách đơn; prop `canReview`:
   - `canReview=false` (user): hiện trạng thái + ghi chú duyệt (read-only).
-  - `canReview=true` (manager): mỗi đơn cho sửa giờ đề xuất (`datetime-local`) + nút **Duyệt** / **Từ chối** (ô reviewNote) → gọi API → refetch.
+  - `canReview=true` (manager): mỗi đơn cho sửa giờ đề xuất bằng input **`time` (`HH:mm`)** ghép cố định với `requestDate` + nút **Duyệt** / **Từ chối** (ô reviewNote) → gọi API → refetch.
 
 ### 3.3 `Attendance.jsx`
 - **User**: tabs = `[['me','Chấm công của tôi'], ['requests','Đơn của tôi']]`.
