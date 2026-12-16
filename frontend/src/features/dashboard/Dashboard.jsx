@@ -77,6 +77,32 @@ function OverviewTab({ stats, certs, setView }) {
   const maxDep = Math.max(1, ...stats.byDepartment.map((d) => d.count));
   return (
     <>
+      <div className="hb-hero-banner">
+        <div>
+          <h2>Xin chào Học Bá HRM!</h2>
+          <p>Tổng quan nhanh tình hình nhân sự, nhận việc và nghỉ việc trong kỳ hiện tại.</p>
+        </div>
+        <div className="hb-hero-metrics">
+          <div className="hb-hero-pill">
+            <div className="v">{kpi.total}</div>
+            <div className="l">Nhân sự</div>
+          </div>
+          <div className="hb-hero-pill">
+            <div className="v">{kpi.onboard}</div>
+            <div className="l">Onboard</div>
+          </div>
+          <div className="hb-hero-pill">
+            <div className="v">{kpi.offboard}</div>
+            <div className="l">Offboard</div>
+          </div>
+        </div>
+        {setView && (
+          <button type="button" className="hb-hero-cta" onClick={() => setView('employees')}>
+            Xem nhân sự →
+          </button>
+        )}
+      </div>
+
       <KpiRow items={[
         ['Số nhân sự tính đến hiện tại', kpi.total],
         ['Onboard', kpi.onboard],

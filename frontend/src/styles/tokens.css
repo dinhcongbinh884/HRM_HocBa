@@ -5,48 +5,48 @@
    ============================================================ */
 
 :root {
-  /* Brand red */
-  --red-900: #5C0A17;
-  --red-800: #7A0C1E;
-  --red-700: #A50D26;
-  --red-600: #C8102E;
-  --red-500: #DC2942;
-  --red-100: #F8DADF;
-  --red-50:  #FCEEF0;
+  /* Brand red — synced with Hoc Ba Official Figma */
+  --red-900: #6B0812;
+  --red-800: #8C0D1A;
+  --red-700: #991B1B;
+  --red-600: #B91C1C;
+  --red-500: #DC2626;
+  --red-100: #FEE2E2;
+  --red-50:  #FEF2F2;
 
   /* Gold */
-  --gold-600: #C99A00;
-  --gold-500: #F2C200;
-  --gold-200: #F6E08F;
-  --gold-50:  #FCF6DF;
+  --gold-600: #D97706;
+  --gold-500: #F59E0B;
+  --gold-200: #FDE68A;
+  --gold-50:  #FFFBEB;
 
-  /* Warm neutrals */
-  --ink:      #1C1917;
-  --ink-soft: #44403C;
-  --muted:    #78716C;
-  --faint:    #A8A29E;
-  --bg:       #F5F3F0;
+  /* Clean light neutrals — Hoc Ba Official */
+  --ink:      #111827;
+  --ink-soft: #374151;
+  --muted:    #6B7280;
+  --faint:    #9CA3AF;
+  --bg:       #F7F8FA;
   --surface:  #FFFFFF;
-  --surface-2:#FAF8F5;
-  --border:   #EAE6E1;
-  --border-strong: #DDD7CF;
+  --surface-2:#F9FAFB;
+  --border:   #ECEEF2;
+  --border-strong: #DCE1E8;
 
   /* Semantic */
-  --green:    #15803D;  --green-bg: #E6F4EB;
-  --amber:    #B45309;  --amber-bg: #FAEFD8;
-  --blue:     #1D4ED8;  --blue-bg:  #E7ECFB;
-  --violet:   #6D28D9;  --violet-bg:#EFE9FB;
-  --teal:     #0F766E;  --teal-bg:  #E0F2F0;
+  --green:    #16A34A;  --green-bg: #DCFCE7;
+  --amber:    #D97706;  --amber-bg: #FEF3C7;
+  --blue:     #2563EB;  --blue-bg:  #DBEAFE;
+  --violet:   #7C3AED;  --violet-bg:#EDE9FE;
+  --teal:     #0D9488;  --teal-bg:  #CCFBF1;
 
-  --radius:    14px;
-  --radius-md: 10px;
-  --radius-sm: 8px;
-  --radius-xs: 6px;
+  --radius:    18px;
+  --radius-md: 12px;
+  --radius-sm: 10px;
+  --radius-xs: 8px;
 
-  --shadow-xs: 0 1px 2px rgba(28,25,23,.06);
-  --shadow-sm: 0 2px 6px -2px rgba(28,25,23,.10);
-  --shadow:    0 8px 24px -8px rgba(28,25,23,.16);
-  --shadow-lg: 0 24px 60px -16px rgba(28,25,23,.30);
+  --shadow-xs: 0 1px 2px rgba(17,24,39,.05);
+  --shadow-sm: 0 2px 8px -2px rgba(17,24,39,.08);
+  --shadow:    0 8px 24px -8px rgba(17,24,39,.12);
+  --shadow-lg: 0 20px 50px -12px rgba(17,24,39,.22);
 
   --sidebar-w: 248px;
   /* Bề rộng sidebar khi thu gọn: vừa đủ 1 cột icon 19px + padding hai bên. */
