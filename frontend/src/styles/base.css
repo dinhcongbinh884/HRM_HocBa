@@ -1245,3 +1245,27 @@ body {
   background: #EEF2FF !important;
   color: #3B5BDB !important;
 }
+
+
+/* Final Polish: Zero stray red ::after/border on sidebar active + cleaner Topbar search */
+.sidebar .nav-item::after,
+.sidebar .nav-item.active::after {
+  display: none !important;
+  content: none !important;
+}
+.topbar .search {
+  max-width: 340px !important;
+  border-radius: 999px !important;
+  padding: 0 14px !important;
+  height: 38px !important;
+}
+.sidebar .org-card {
+  padding: 10px 12px !important;
+  border-radius: 12px !important;
+}
+.sidebar .org-card .s {
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  font-size: 11.5px !important;
+}

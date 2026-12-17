@@ -154,10 +154,20 @@ export function Sidebar({ view, setView, me, badges, collapsed }) {
   // Đổi mật khẩu đặt ở đây (không phải trong "Hồ sơ của tôi") vì tài khoản vai
   // trò quản lý — HR/Admin/Giáo vụ — không thấy màn hồ sơ cá nhân.
   const [pwOpen, setPwOpen] = useState(false);
+  const [expanded, setExpanded] = useState({ attendance: true, payroll: false });
   const [subTab, setSubTab] = useState(() => ({
-    attendance: localStorage.getItem('hocba_att_tab') || 'lock',
+    attendance: localStorage.getItem('hocba_att_tab') || 'mgr',
     payroll: localStorage.getItem('hocba_payroll_tab') || 'batches',
   }));
+
+  const toggleGroup = (id) => {
+    if (view === id) {
+      setExpanded((prev) => ({ ...prev, [id]: !prev[id] }));
+    } else {
+      setExpanded((prev) => ({ ...prev, [id]: true }));
+      setView(id);
+    }
+  };
 
   const pickSub = (parentId, subId) => {
     setSubTab((prev) => ({ ...prev, [parentId]: subId }));
@@ -188,27 +198,33 @@ export function Sidebar({ view, setView, me, badges, collapsed }) {
             <div className="nav-label">{grp.sec}</div>
             {grp.items.map((it) => {
               const n = (badges && badges[it.id]) || 0;
-              const subs = (!collapsed && me?.canManage && view === it.id && SUB_NAV[it.id]) || null;
+              const hasSubs = !collapsed && me?.canManage && !!SUB_NAV[it.id];
+              const isOpen = hasSubs && !!expanded[it.id];
               return (
                 <div key={it.id}>
                   <button
                     className={'nav-item' + (view === it.id ? ' active' : '')}
                     /* Thu gọn thì chữ bị ẩn → dựa vào tooltip để biết mục nào. */
                     title={collapsed ? it.label : undefined}
-                    onClick={() => setView(it.id)}>
+                    onClick={() => (hasSubs ? toggleGroup(it.id) : setView(it.id))}>
                     <Icon name={it.icon} size={19} className="ico" />
-                    <span>{it.label}</span>
+                    <span style={{ flex: 1, textAlign: 'left' }}>{it.label}</span>
                     {n > 0 && (
                       <span className="nav-badge" title={`${n} việc cần xử lý`}>
                         {n > 99 ? '99+' : n}
                       </span>
                     )}
+                    {hasSubs && (
+                      <span style={{ fontSize: 11, opacity: 0.65, marginLeft: 4 }}>
+                        {isOpen ? '▾' : '▸'}
+                      </span>
+                    )}
                   </button>
-                  {subs && (
+                  {isOpen && (
                     <div className="nav-sub-list">
-                      {subs.map(([sid, slabel]) => (
+                      {SUB_NAV[it.id].map(([sid, slabel]) => (
                         <button key={sid} type="button"
-                          className={'nav-sub-item' + (subTab[it.id] === sid ? ' active' : '')}
+                          className={'nav-sub-item' + (view === it.id && subTab[it.id] === sid ? ' active' : '')}
                           onClick={() => pickSub(it.id, sid)}>
                           {slabel}
                         </button>
