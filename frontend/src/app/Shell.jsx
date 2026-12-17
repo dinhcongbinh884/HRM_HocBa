@@ -131,6 +131,22 @@ function logout() {
   window.location.href = '/web/session/logout?redirect=/hocba-hrm';
 }
 
+const SUB_NAV = {
+  attendance: [
+    ['lock', 'Xác nhận & Khóa công'],
+    ['mgr', 'Bảng chấm công tổng'],
+    ['requests', 'Đơn từ & Giải trình'],
+    ['ot', 'Lịch ca & OT'],
+  ],
+  payroll: [
+    ['batches', 'Kỳ tính lương'],
+    ['flexible', 'Lương linh hoạt & 9 khóa'],
+    ['history', 'Lịch sử lương'],
+    ['bank', 'File chi lương Bank'],
+    ['config', 'Cấu hình lương'],
+  ],
+};
+
 /* badges: { [viewId]: number } — số việc cần xử lý hiện cạnh tên mục menu
    (vd Nghỉ phép: số đơn chờ duyệt). 0 / thiếu key = không hiện. */
 export function Sidebar({ view, setView, me, badges, collapsed }) {
@@ -138,6 +154,18 @@ export function Sidebar({ view, setView, me, badges, collapsed }) {
   // Đổi mật khẩu đặt ở đây (không phải trong "Hồ sơ của tôi") vì tài khoản vai
   // trò quản lý — HR/Admin/Giáo vụ — không thấy màn hồ sơ cá nhân.
   const [pwOpen, setPwOpen] = useState(false);
+  const [subTab, setSubTab] = useState(() => ({
+    attendance: localStorage.getItem('hocba_att_tab') || 'lock',
+    payroll: localStorage.getItem('hocba_payroll_tab') || 'batches',
+  }));
+
+  const pickSub = (parentId, subId) => {
+    setSubTab((prev) => ({ ...prev, [parentId]: subId }));
+    if (parentId === 'attendance') localStorage.setItem('hocba_att_tab', subId);
+    if (parentId === 'payroll') localStorage.setItem('hocba_payroll_tab', subId);
+    setView(parentId);
+    window.dispatchEvent(new CustomEvent('hocba:subtab', { detail: { view: parentId, tab: subId } }));
+  };
   return (
     <>
     <aside className="sidebar">
@@ -160,20 +188,34 @@ export function Sidebar({ view, setView, me, badges, collapsed }) {
             <div className="nav-label">{grp.sec}</div>
             {grp.items.map((it) => {
               const n = (badges && badges[it.id]) || 0;
+              const subs = (!collapsed && me?.canManage && view === it.id && SUB_NAV[it.id]) || null;
               return (
-                <button key={it.id}
-                  className={'nav-item' + (view === it.id ? ' active' : '')}
-                  /* Thu gọn thì chữ bị ẩn → dựa vào tooltip để biết mục nào. */
-                  title={collapsed ? it.label : undefined}
-                  onClick={() => setView(it.id)}>
-                  <Icon name={it.icon} size={19} className="ico" />
-                  <span>{it.label}</span>
-                  {n > 0 && (
-                    <span className="nav-badge" title={`${n} việc cần xử lý`}>
-                      {n > 99 ? '99+' : n}
-                    </span>
+                <div key={it.id}>
+                  <button
+                    className={'nav-item' + (view === it.id ? ' active' : '')}
+                    /* Thu gọn thì chữ bị ẩn → dựa vào tooltip để biết mục nào. */
+                    title={collapsed ? it.label : undefined}
+                    onClick={() => setView(it.id)}>
+                    <Icon name={it.icon} size={19} className="ico" />
+                    <span>{it.label}</span>
+                    {n > 0 && (
+                      <span className="nav-badge" title={`${n} việc cần xử lý`}>
+                        {n > 99 ? '99+' : n}
+                      </span>
+                    )}
+                  </button>
+                  {subs && (
+                    <div className="nav-sub-list">
+                      {subs.map(([sid, slabel]) => (
+                        <button key={sid} type="button"
+                          className={'nav-sub-item' + (subTab[it.id] === sid ? ' active' : '')}
+                          onClick={() => pickSub(it.id, sid)}>
+                          {slabel}
+                        </button>
+                      ))}
+                    </div>
                   )}
-                </button>
+                </div>
               );
             })}
           </div>

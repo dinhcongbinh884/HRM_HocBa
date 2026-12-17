@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import BatchList from './BatchList';
 import BankFile from './BankFile';
 import ConfigView from './ConfigView';
@@ -19,6 +19,14 @@ export default function Payroll({ search, me }) {
   const payslipIdFromUrl = params.get('payslip_id');
 
   const [tab, setTab] = useState(() => localStorage.getItem('hocba_payroll_tab') || 'batches');
+
+  useEffect(() => {
+    const h = (e) => {
+      if (e.detail?.view === 'payroll' && e.detail?.tab) setTab(e.detail.tab);
+    };
+    window.addEventListener('hocba:subtab', h);
+    return () => window.removeEventListener('hocba:subtab', h);
+  }, []);
 
   const select = (id) => { setTab(id); localStorage.setItem('hocba_payroll_tab', id); };
 

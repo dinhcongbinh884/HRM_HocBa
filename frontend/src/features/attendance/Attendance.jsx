@@ -22,6 +22,18 @@ export default function Attendance({ search, onNavigate, onPendingCount, focus }
   const [tab, setTab] = useState(null);
   const [reqs, setReqs] = useState({ rows: null, loading: false, error: null });
 
+  // Listen to sidebar sub-menu selection
+  useEffect(() => {
+    const h = (e) => {
+      if (e.detail?.view === 'attendance' && e.detail?.tab) {
+        setTab(e.detail.tab);
+        if (e.detail.tab === 'requests' && me?.canManage) loadReqs(true);
+      }
+    };
+    window.addEventListener('hocba:subtab', h);
+    return () => window.removeEventListener('hocba:subtab', h);
+  }, [me?.canManage]);
+
   // Handle focus from notifications
   useEffect(() => {
     if (focus && focus.targetTab) {

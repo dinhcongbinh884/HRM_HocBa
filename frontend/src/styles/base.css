@@ -1190,3 +1190,44 @@ body {
 @media (max-width: 1000px) {
   .hb-lock-kpis { grid-template-columns: repeat(2, 1fr); }
 }
+
+
+/* Clean Sidebar Active Pill (remove legacy red box-shadow/text) + Indented Sub-Menu */
+.sidebar .nav-item.active {
+  background: #EEF2FF !important;
+  color: #3B5BDB !important;
+  border-left: 3px solid #3B5BDB !important;
+  box-shadow: none !important;
+}
+.sidebar .nav-item.active span {
+  color: #3B5BDB !important;
+}
+.nav-sub-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 4px 0 6px 22px;
+  padding-left: 12px;
+  border-left: 1.5px solid #E2E8F0;
+}
+.nav-sub-item {
+  text-align: left;
+  background: transparent;
+  border: none;
+  border-radius: 8px;
+  padding: 7px 10px;
+  font-size: 13px;
+  font-weight: 500;
+  color: #475569;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+.nav-sub-item:hover {
+  background: #F8FAFC;
+  color: #0F172A;
+}
+.nav-sub-item.active {
+  background: #EEF2FF;
+  color: #3B5BDB;
+  font-weight: 700;
+}
