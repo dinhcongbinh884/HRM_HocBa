@@ -1,11 +1,30 @@
-﻿import logging
+import logging
+import re
 
 from markupsafe import Markup
 
 from odoo import api, fields, models
-from odoo.exceptions import ValidationError
+from odoo.exceptions import UserError, ValidationError
 
 _logger = logging.getLogger(__name__)
+
+
+def _normalize_phone(phone):
+    """Chuẩn hóa SĐT để phát hiện trùng lặp CV & Blacklist (PRD FR-REC-011).
+
+    Bỏ mọi ký tự không phải số; quy đầu +84 / 84 (>= 10 số) về 0 để
+    `0901 234 567` và `+84901234567` khớp nhau 100%.
+    """
+    digits = re.sub(r'\D+', '', phone or '')
+    if not digits:
+        return ''
+    if digits.startswith('84') and len(digits) >= 10:
+        digits = '0' + digits[2:]
+    return digits
+
+
+def _normalize_email(email):
+    return (email or '').strip().lower()
 
 
 class HrApplicantHocBaExt(models.Model):
@@ -26,12 +45,30 @@ class HrApplicantHocBaExt(models.Model):
                                 default=fields.Date.context_today)
     ctv_tuyen_dung = fields.Char(string='CTV tuyển dụng')
     cv_link = fields.Char(string='Link CV / Tên file')
+    # ── PRD v3.0 — Lọc CV 2 lớp (HR User sơ lọc → Trưởng phòng/Giáo vụ duyệt) ─
+    hr_screen_result = fields.Selection([
+        ('pending', 'Chờ sơ lọc'),
+        ('pass',    'Đạt sơ lọc'),
+        ('fail',    'Loại sơ bộ'),
+    ], string='Sơ lọc HR', default='pending', tracking=True)
     cv_filter_result = fields.Selection([
         ('pass',          'Pass'),
         ('fail',          'Fail'),
         ('potential',     'Tiềm năng'),
         ('contact_later', 'Liên hệ sau'),
     ], string='Lọc CV', tracking=True)
+    # ── PRD v3.0 — Chuẩn hóa liên hệ (chống trùng CV) & Blacklist ────────────
+    partner_phone_norm = fields.Char(
+        string='SĐT chuẩn hóa', compute='_compute_contact_norm',
+        store=True, index=True)
+    email_norm = fields.Char(
+        string='Email chuẩn hóa', compute='_compute_contact_norm',
+        store=True, index=True)
+    is_blacklisted = fields.Boolean(
+        string='Danh sách đen (Blacklist)', default=False, index=True, tracking=True)
+    blacklist_reason = fields.Text(string='Lý do Blacklist', tracking=True)
+    blacklisted_by = fields.Many2one('res.users', string='Người gắn Blacklist', readonly=True)
+    blacklisted_at = fields.Datetime(string='Thời điểm gắn Blacklist', readonly=True)
     cv_note = fields.Text(string='Ghi chú CV')
     call_status = fields.Selection([
         ('agree',          'Đồng ý PV'),
@@ -65,6 +102,385 @@ class HrApplicantHocBaExt(models.Model):
         ('arrived', 'Đã đến'),
         ('no_show', 'Không nhận việc'),
     ], string='Kết quả nhận việc', tracking=True)
+
+    # ── PRD v3.0 — Offer Order (Trưởng phòng/Giáo vụ đề xuất → HR Manager duyệt → HR User thực thi)
+    offer_order_state = fields.Selection([
+        ('none',      'Chưa tạo'),
+        ('submitted', 'Chờ HR Manager duyệt'),
+        ('approved',  'Đã duyệt — Chuyển HR User'),
+        ('returned',  'Trả lại chỉnh sửa'),
+    ], string='Trạng thái Đề xuất Offer', default='none', index=True, tracking=True)
+    offer_order_job_title = fields.Char(string='Vị trí đề xuất (Offer Order)')
+    offer_order_level = fields.Selection([
+        ('intern',  'Thực tập sinh'),
+        ('fresher', 'Fresher (dưới 1 năm)'),
+        ('junior',  'Junior (1–3 năm)'),
+        ('mid',     'Middle (3–5 năm)'),
+        ('senior',  'Senior (5+ năm)'),
+        ('lead',    'Lead / Trưởng nhóm'),
+        ('manager', 'Manager / Trưởng phòng'),
+    ], string='Cấp bậc đề xuất')
+    offer_order_employment_type = fields.Selection([
+        ('fulltime',         'Full-time (Thử việc → Chính thức)'),
+        ('teacher_parttime', 'GV Thỉnh giảng / CTV'),
+        ('office_ctv',       'CTV / Part-time văn phòng'),
+        ('intern',           'Thực tập sinh'),
+    ], string='Loại hình nhân sự đề xuất', default='fulltime', tracking=True)
+    offer_order_salary = fields.Float(
+        string='Mức lương / Đơn giá đề xuất (VNĐ)', digits=(15, 0), tracking=True)
+    offer_order_salary_detail = fields.Text(
+        string='Chi tiết chế độ đề xuất (Phụ cấp / COM / Đơn giá ca)')
+    offer_order_probation_months = fields.Integer(
+        string='Số tháng thử việc đề xuất', default=2)
+    offer_order_start_date = fields.Date(string='Ngày mong muốn nhận việc')
+    offer_order_note = fields.Text(string='Ghi chú bàn giao / Thiết bị / Cơ sở')
+    offer_order_return_reason = fields.Text(string='Lý do trả lại Đề xuất Offer')
+    offer_order_submitted_by = fields.Many2one('res.users', string='Người gửi Offer Order')
+    offer_order_approved_by = fields.Many2one('res.users', string='Người duyệt Offer Order')
+
+    # Tách phản hồi Offer khỏi bùng ngày đi làm (PRD FR-REC-017)
+    offer_status = fields.Selection([
+        ('pending',     'Chưa gửi Offer'),
+        ('sent',        'Đã gửi Offer'),
+        ('negotiating', 'Đang thương lượng'),
+        ('accepted',    'Đồng ý Offer'),
+        ('declined',    'Từ chối Offer'),
+        ('withdrawn',   'Công ty thu hồi'),
+    ], string='Phản hồi Offer', tracking=True)
+    offer_decline_reason = fields.Text(string='Lý do từ chối / thu hồi Offer')
+
+    # Kết quả thử việc đồng bộ ngược từ hocba_employees (PRD FR-REC-021)
+    probation_result = fields.Selection([
+        ('in_progress', 'Đang thử việc'),
+        ('passed',      'Đạt thử việc'),
+        ('failed',      'Rớt thử việc / Nghỉ sớm'),
+    ], string='Kết quả thử việc', tracking=True)
+
+    # ── Cấu hình vận hành PRD v3.0 ──────────────────────────────────────────
+
+    CV_ROUTING_MODES = ('hr_first', 'direct_to_manager')
+    OFFER_ORDER_APPROVAL_MODES = ('over_budget_only', 'always')
+
+    @api.model
+    def _hb_cv_routing_mode(self):
+        mode = self.env['ir.config_parameter'].sudo().get_param(
+            'hocba_recruitments.cv_routing_mode', 'hr_first')
+        return mode if mode in self.CV_ROUTING_MODES else 'hr_first'
+
+    @api.model
+    def _hb_offer_order_approval_mode(self):
+        mode = self.env['ir.config_parameter'].sudo().get_param(
+            'hocba_recruitments.offer_order_approval_mode', 'over_budget_only')
+        return mode if mode in self.OFFER_ORDER_APPROVAL_MODES else 'over_budget_only'
+
+    @api.model
+    def _hb_allow_hr_proxy(self):
+        raw = self.env['ir.config_parameter'].sudo().get_param(
+            'hocba_recruitments.allow_hr_proxy', '0')
+        return str(raw).strip().lower() not in ('0', 'false', 'no', 'off')
+
+    # ── Chuẩn hóa SĐT/Email & Phát hiện trùng lặp / Blacklist ───────────────
+
+    @api.depends('partner_phone', 'email_from')
+    def _compute_contact_norm(self):
+        for a in self:
+            a.partner_phone_norm = _normalize_phone(a.partner_phone) or False
+            a.email_norm = _normalize_email(a.email_from) or False
+
+    @api.model
+    def _hb_duplicate_map(self, applicants):
+        """Gom thông tin trùng lặp & Blacklist cho tập ứng viên trong 1 query duy nhất.
+
+        Trả về `{app_id: {'duplicateCount': int, 'matchedBlacklist': bool, 'blacklistReason': str}}`.
+        Không chạy search từng dòng để giữ p95 < 500ms trên danh sách lớn.
+        """
+        if not applicants:
+            return {}
+        phones = {a.partner_phone_norm for a in applicants if a.partner_phone_norm}
+        emails = {a.email_norm for a in applicants if a.email_norm}
+        if not phones and not emails:
+            return {a.id: {'duplicateCount': 0, 'matchedBlacklist': bool(a.is_blacklisted),
+                           'blacklistReason': a.blacklist_reason or ''}
+                    for a in applicants}
+        dom = []
+        if phones and emails:
+            dom = ['|', ('partner_phone_norm', 'in', list(phones)),
+                   ('email_norm', 'in', list(emails))]
+        elif phones:
+            dom = [('partner_phone_norm', 'in', list(phones))]
+        else:
+            dom = [('email_norm', 'in', list(emails))]
+
+        matches = self.sudo().with_context(active_test=False).search_read(
+            dom, ['id', 'partner_phone_norm', 'email_norm',
+                  'is_blacklisted', 'blacklist_reason'])
+        by_phone, by_email = {}, {}
+        for m in matches:
+            if m['partner_phone_norm']:
+                by_phone.setdefault(m['partner_phone_norm'], []).append(m)
+            if m['email_norm']:
+                by_email.setdefault(m['email_norm'], []).append(m)
+
+        out = {}
+        for a in applicants:
+            seen = {}
+            if a.partner_phone_norm:
+                for m in by_phone.get(a.partner_phone_norm, ()):
+                    if m['id'] != a.id:
+                        seen[m['id']] = m
+            if a.email_norm:
+                for m in by_email.get(a.email_norm, ()):
+                    if m['id'] != a.id:
+                        seen[m['id']] = m
+            bl = bool(a.is_blacklisted)
+            bl_reason = a.blacklist_reason or ''
+            if not bl:
+                for m in seen.values():
+                    if m['is_blacklisted']:
+                        bl = True
+                        bl_reason = m['blacklist_reason'] or ''
+                        break
+            out[a.id] = {
+                'duplicateCount': len(seen),
+                'matchedBlacklist': bl,
+                'blacklistReason': bl_reason,
+            }
+        return out
+
+    def _hb_previous_applications(self):
+        """Chi tiết các hồ sơ trùng SĐT/Email trước đó (dùng cho drawer chi tiết)."""
+        self.ensure_one()
+        clauses = []
+        if self.partner_phone_norm:
+            clauses.append(('partner_phone_norm', '=', self.partner_phone_norm))
+        if self.email_norm:
+            clauses.append(('email_norm', '=', self.email_norm))
+        if not clauses:
+            return []
+        dom = [('id', '!=', self.id)]
+        if len(clauses) == 2:
+            dom += ['|', clauses[0], clauses[1]]
+        else:
+            dom += clauses
+        others = self.sudo().with_context(active_test=False).search(
+            dom, order='date_received desc, id desc', limit=20)
+        return [{
+            'id': o.id,
+            'name': o.partner_name or '',
+            'jobName': o.job_id.name or '',
+            'dateReceived': (o.date_received.isoformat() if o.date_received
+                             else (o.create_date.date().isoformat() if o.create_date else None)),
+            'stage': o.stage_id.name or '',
+            'cvResult': o.cv_filter_result or '',
+            'interviewResult': o.interview_result or '',
+            'isBlacklisted': bool(o.is_blacklisted),
+            'blacklistReason': o.blacklist_reason or '',
+        } for o in others]
+
+    # ── Người nhận chuông theo vai trò 3 cấp (PRD v3.0) ─────────────────────
+
+    def _hb_hr_manager_users(self):
+        Users = self.env['res.users'].sudo()
+        grp = self.env.ref('hr.group_hr_manager', raise_if_not_found=False)
+        if not grp:
+            return Users.browse()
+        return Users.search([('all_group_ids', 'in', [grp.id]), ('active', '=', True)])
+
+    def _hb_hr_user_users(self):
+        Users = self.env['res.users'].sudo()
+        gids = [g.id for g in (
+            self.env.ref('hr_recruitment.group_hr_recruitment_user', raise_if_not_found=False),
+            self.env.ref('hr.group_hr_user', raise_if_not_found=False),
+        ) if g]
+        if not gids:
+            return Users.browse()
+        return Users.search([('all_group_ids', 'in', gids), ('active', '=', True)])
+
+    def _hb_is_teaching_applicant(self):
+        self.ensure_one()
+        dept = self.sudo().department_id or self.sudo().job_id.department_id
+        txt = ' '.join(filter(None, [
+            dept.name if dept else '',
+            getattr(dept, 'x_function_desc', '') or '',
+            self.sudo().job_id.name or '',
+        ])).lower()
+        return bool(
+            self.sudo().job_id.x_teaching_level
+            or (self.sudo().job_id.x_required_sessions_per_week or 0) > 0
+            or self.offer_order_employment_type == 'teacher_parttime'
+            or any(k in txt for k in ('giảng viên', 'giáo viên', 'trợ giảng', 'đào tạo', 'học thuật'))
+        )
+
+    def _hb_line_manager_users(self):
+        """Trưởng phòng (+ Giáo vụ nếu thuộc khối Giảng viên). Fallback HR Manager nếu trống."""
+        self.ensure_one()
+        Users = self.env['res.users'].sudo()
+        users = Users.browse()
+        dept = self.sudo().department_id or self.sudo().job_id.department_id
+        if dept and dept.manager_id and dept.manager_id.user_id and dept.manager_id.user_id.active:
+            users |= dept.manager_id.user_id.sudo()
+        if self._hb_is_teaching_applicant():
+            grp_gv = self.env.ref('hocba_employees.group_hocba_giaovu', raise_if_not_found=False)
+            if grp_gv:
+                users |= Users.search([('all_group_ids', 'in', [grp_gv.id]), ('active', '=', True)])
+        if not users:
+            users = self._hb_hr_manager_users()
+        return users
+
+    def _hb_probation_fail_recipients(self):
+        self.ensure_one()
+        return self._hb_hr_user_users() | self._hb_hr_manager_users() | self._hb_line_manager_users()
+
+    def _hb_notify(self, users, kind, level, title, body, target_tab='cv', dedup_suffix=None):
+        """Gửi chuông qua hocba_notify, luôn tự loại bỏ người vừa thao tác."""
+        self.ensure_one()
+        targets = users.filtered(lambda u: u.id != self.env.uid and u.active)
+        if not targets:
+            return self.env['hb.notification']
+        key = 'rec_%s_%s' % (dedup_suffix or kind, self.id)
+        return self.env['hb.notification'].sudo()._notify(
+            targets, category='recruitment', kind=kind, level=level,
+            title=title, body=body,
+            target_view='recruitment', target_tab=target_tab,
+            target_ref=self.id, dedup_key=key)
+
+    # ── Offer Order 3 điểm chạm & 3 điều kiện ngoại lệ (PRD FR-REC-015) ──────
+
+    def _hb_offer_order_flags(self):
+        """Kiểm tra 3 điều kiện ngoại lệ quyết định có bắt buộc HR Manager duyệt không."""
+        self.ensure_one()
+        req = self.sudo().hb_request_id
+        cap = (req.salary_to or 0.0) if req else 0.0
+        sal = self.offer_order_salary or 0.0
+        over_budget = bool(cap > 0 and sal > cap)
+        missing_cap = bool(cap <= 0)
+        scope_mismatch = bool(
+            req and req.level and self.offer_order_level
+            and self.offer_order_level != req.level
+        )
+        reasons = []
+        if over_budget:
+            reasons.append('Mức đề xuất (%sđ) vượt trần lương phiếu Order (%sđ).'
+                           % (f'{sal:,.0f}', f'{cap:,.0f}'))
+        if missing_cap:
+            reasons.append('Phiếu Order chưa thiết lập trần lương (salary_to) — cần HR Manager duyệt.')
+        if scope_mismatch:
+            reasons.append('Cấp bậc đề xuất khác với cấp bậc trên Phiếu Order ban đầu.')
+        mode = self._hb_offer_order_approval_mode()
+        needs_mgr = (mode == 'always') or over_budget or missing_cap or scope_mismatch
+        return {
+            'overBudget': over_budget,
+            'missingCap': missing_cap,
+            'scopeMismatch': scope_mismatch,
+            'needsManagerApproval': needs_mgr,
+            'reasons': reasons,
+            'salaryCap': cap,
+        }
+
+    def action_submit_offer_order(self, is_hr_manager=False):
+        """Gửi Offer Order (Trưởng phòng/Giáo vụ → HR Manager duyệt hoặc thẳng HR User)."""
+        self.ensure_one()
+        if self.interview_result != 'pass':
+            raise UserError('Chỉ được gửi Đề xuất Offer khi kết quả phỏng vấn là Đạt (Pass).')
+        flags = self._hb_offer_order_flags()
+        vals = {
+            'offer_order_submitted_by': self.env.uid,
+            'offer_order_return_reason': False,
+        }
+        if not self.offer_order_job_title and self.job_id:
+            vals['offer_order_job_title'] = self.job_id.name
+
+        if not is_hr_manager and flags['needsManagerApproval']:
+            vals['offer_order_state'] = 'submitted'
+            self.write(vals)
+            reason_txt = ' · '.join(flags['reasons']) if flags['reasons'] else 'Chế độ duyệt bắt buộc'
+            self.message_post(body=Markup(
+                '<p>📋 Đã gửi <b>Đề xuất Offer (Offer Order)</b> chờ HR Manager duyệt.<br/>%s</p>'
+            ) % reason_txt)
+            self._hb_notify(
+                self._hb_hr_manager_users(), 'offer_order_submitted', 'warning',
+                'Đề xuất Offer chờ HR Manager duyệt',
+                '%s · %s · %s' % (
+                    self.partner_name or self.display_name,
+                    self.offer_order_job_title or self.job_id.name or '',
+                    reason_txt),
+                target_tab='offers', dedup_suffix='offer_order_sub')
+        else:
+            vals['offer_order_state'] = 'approved'
+            if is_hr_manager:
+                vals['offer_order_approved_by'] = self.env.uid
+            self.write(vals)
+            mode_note = ('được HR Manager gửi trực tiếp' if is_hr_manager
+                         else 'đúng khung lương đã duyệt — tự động chuyển sang HR User')
+            self.message_post(body=Markup(
+                '<p>✅ <b>Đề xuất Offer (Offer Order)</b> đã chuyển HR User triển khai (%s).</p>'
+            ) % mode_note)
+            self._hb_notify(
+                self._hb_hr_user_users(), 'offer_order_approved', 'success',
+                'Có Đề xuất Offer sẵn sàng gửi ứng viên',
+                '%s · %s · vui lòng chốt & gửi Thư mời nhận việc' % (
+                    self.partner_name or self.display_name,
+                    self.offer_order_job_title or self.job_id.name or ''),
+                target_tab='offers', dedup_suffix='offer_order_app')
+            # Khi tự thông qua đúng khung (không phải HRM tự gửi), bắn FYI nhẹ cho HRM nắm.
+            if not is_hr_manager:
+                self._hb_notify(
+                    self._hb_hr_manager_users(), 'offer_order_fyi', 'info',
+                    'FYI: Đề xuất Offer trong khung lương đã chuyển HR User',
+                    '%s · %s · mức đề xuất %sđ' % (
+                        self.partner_name or self.display_name,
+                        self.offer_order_job_title or self.job_id.name or '',
+                        f'{(self.offer_order_salary or 0):,.0f}'),
+                    target_tab='offers', dedup_suffix='offer_order_fyi')
+        return flags
+
+    def action_approve_offer_order(self):
+        """HR Manager phê duyệt Offer Order đang chờ → chuyển sang HR User."""
+        self.ensure_one()
+        if self.offer_order_state != 'submitted':
+            raise UserError('Chỉ duyệt được Đề xuất Offer đang ở trạng thái Chờ HR Manager duyệt.')
+        self.write({
+            'offer_order_state': 'approved',
+            'offer_order_approved_by': self.env.uid,
+            'offer_order_return_reason': False,
+        })
+        self.message_post(body=Markup(
+            '<p>✅ <b>%s</b> đã phê duyệt Đề xuất Offer — chuyển HR User gửi Thư mời nhận việc.</p>'
+        ) % self.env.user.name)
+        recipients = self._hb_hr_user_users() | (self.offer_order_submitted_by or self.env['res.users'])
+        self._hb_notify(
+            recipients, 'offer_order_approved', 'success',
+            'Đề xuất Offer đã được HR Manager phê duyệt',
+            '%s · %s · duyệt bởi %s' % (
+                self.partner_name or self.display_name,
+                self.offer_order_job_title or self.job_id.name or '',
+                self.env.user.name),
+            target_tab='offers', dedup_suffix='offer_order_app')
+
+    def action_return_offer_order(self, reason):
+        """HR Manager / HR User trả lại Offer Order để Trưởng phòng chỉnh sửa."""
+        self.ensure_one()
+        reason = (reason or '').strip()
+        if not reason:
+            raise UserError('Vui lòng nhập lý do trả lại Đề xuất Offer.')
+        if self.offer_order_state not in ('submitted', 'approved'):
+            raise UserError('Chưa có Đề xuất Offer nào để trả lại.')
+        self.write({
+            'offer_order_state': 'returned',
+            'offer_order_return_reason': reason,
+        })
+        self.message_post(body=Markup(
+            '<p>↩ <b>%s</b> trả lại Đề xuất Offer.<br/>Lý do: %s</p>'
+        ) % (self.env.user.name, reason))
+        targets = (self.offer_order_submitted_by or self.env['res.users']) | self._hb_line_manager_users()
+        self._hb_notify(
+            targets, 'offer_order_returned', 'warning',
+            'Đề xuất Offer được trả lại để điều chỉnh',
+            '%s · %s · Lý do: %s' % (
+                self.partner_name or self.display_name,
+                self.offer_order_job_title or self.job_id.name or '',
+                reason),
+            target_tab='interviews', dedup_suffix='offer_order_ret')
 
     # ── SLA theo bước (cấu hình sla_days trên hr.recruitment.stage) ──────────
 
@@ -291,27 +707,66 @@ class HrApplicantHocBaExt(models.Model):
     def write(self, vals):
         if vals.get('stage_id'):
             self._check_hired_regression(vals['stage_id'])
+        # Lưu trạng thái cũ trước super().write() để chỉ bắn chuông khi giá trị THỰC SỰ đổi.
+        prev_screen = {a.id: a.hr_screen_result for a in self} if 'hr_screen_result' in vals else {}
+        prev_cv_res = {a.id: a.cv_filter_result for a in self} if 'cv_filter_result' in vals else {}
+        prev_job = {a.id: a.job_id.id for a in self} if 'job_id' in vals else {}
         res = super().write(vals)
-        # Đổi vị trí ứng tuyển mà chưa có đợt ⇒ thử gắn theo vị trí mới.
+        # Đổi vị trí ứng tuyển: nếu phiếu hiện tại thuộc job cũ thì đồng bộ sang
+        # phiếu đang tuyển của job mới (PRD FR-REC-024); nếu chưa có phiếu thì thử điền.
         if 'job_id' in vals and 'hb_request_id' not in vals:
+            for a in self:
+                if (a.hb_request_id and a.hb_request_id.job_id
+                        and a.job_id and a.hb_request_id.job_id.id != a.job_id.id
+                        and prev_job.get(a.id) != a.job_id.id):
+                    old_code = a.hb_request_id.name or ''
+                    new_req = a._hb_open_request()
+                    a.hb_request_id = new_req.id if new_req else False
+                    a.message_post(body=Markup(
+                        '<p>⚙ Đổi vị trí sang <b>%s</b> — tự đồng bộ phiếu yêu cầu từ <b>%s</b> sang <b>%s</b>.</p>'
+                    ) % (a.job_id.name or '', old_code, new_req.name if new_req else 'Trống'))
             self._hb_fill_request()
         if vals.get('stage_id'):
             stage = self.env['hr.recruitment.stage'].browse(vals['stage_id'])
             if stage.hired_stage:
                 self._hb_auto_close_if_filled()
-        # ── Tự chuyển bước theo kết quả HR vừa nhập ──────────────────────────
+        # ── Handoff chuông Lọc CV 2 lớp (PRD FR-REC-009, FR-REC-010) ─────────
+        if vals.get('hr_screen_result') == 'pass':
+            for a in self:
+                if prev_screen.get(a.id) != 'pass':
+                    a._hb_notify(
+                        a._hb_line_manager_users(), 'cv_pending_review', 'warning',
+                        'Có CV mới chờ Trưởng phòng duyệt',
+                        '%s · %s · đã qua sơ lọc HR' % (
+                            a.partner_name or a.display_name,
+                            a.job_id.name or 'Chưa gán vị trí'),
+                        target_tab='cv', dedup_suffix='cv_review')
+        if vals.get('cv_filter_result') in ('pass', 'fail'):
+            new_res = vals['cv_filter_result']
+            for a in self:
+                if prev_cv_res.get(a.id) != new_res:
+                    lbl = 'Đạt (Duyệt PV)' if new_res == 'pass' else 'Không đạt (Loại)'
+                    a._hb_notify(
+                        a._hb_hr_user_users(), 'cv_reviewed',
+                        'success' if new_res == 'pass' else 'info',
+                        'Trưởng phòng đã duyệt CV: %s' % lbl,
+                        '%s · %s · %s' % (
+                            a.partner_name or a.display_name,
+                            a.job_id.name or 'Chưa gán vị trí',
+                            'vui lòng liên hệ hẹn lịch PV' if new_res == 'pass' else 'xử lý đóng hồ sơ'),
+                        target_tab='cv', dedup_suffix='cv_reviewed')
+        # ── Tự chuyển bước theo kết quả HR/Quản lý vừa nhập ──────────────────
         # Đều chỉ xét khi GÁN giá trị; xoá trắng không kéo ngược bước.
         if vals.get('cv_filter_result') == 'pass':
             self._hb_advance_stage(
                 'hb_stage_screening', 'hb_stage_schedule',
-                'Do kết quả lọc CV là Pass.')
+                'Do kết quả duyệt CV là Pass.')
         if vals.get('interview_date'):
             self._hb_advance_stage(
                 'hb_stage_schedule', 'hb_stage_invite',
                 'Do đã đặt Ngày hẹn phỏng vấn.')
         # Có kết quả PV (Pass / Fail / Tiềm năng) = phỏng vấn đã xong ⇒ về bước
-        # "Kết quả phỏng vấn" để HR chốt bước kế. KHÔNG tự nhảy tiếp sang Gửi
-        # Offer kể cả khi Pass: quyết định offer là của HR, không phải của máy.
+        # "Kết quả phỏng vấn" để chốt bước kế. KHÔNG tự nhảy tiếp sang Gửi Offer.
         if vals.get('interview_result'):
             labels = dict(self._fields['interview_result'].selection)
             self._hb_advance_stage(
@@ -322,8 +777,21 @@ class HrApplicantHocBaExt(models.Model):
 
     @api.model_create_multi
     def create(self, vals_list):
+        direct = self._hb_cv_routing_mode() == 'direct_to_manager'
+        if direct:
+            for vals in vals_list:
+                vals.setdefault('hr_screen_result', 'pass')
         recs = super().create(vals_list)
         recs._hb_fill_request()
+        if direct:
+            for a in recs:
+                if a.hr_screen_result == 'pass' and not a.cv_filter_result:
+                    a._hb_notify(
+                        a._hb_line_manager_users(), 'cv_pending_review', 'warning',
+                        'Có CV mới đổ trực tiếp chờ duyệt',
+                        '%s · %s' % (a.partner_name or a.display_name,
+                                     a.job_id.name or 'Chưa gán vị trí'),
+                        target_tab='cv', dedup_suffix='cv_review')
         hired = recs.filtered(lambda a: a.stage_id.hired_stage)
         if hired:
             hired._hb_auto_close_if_filled()

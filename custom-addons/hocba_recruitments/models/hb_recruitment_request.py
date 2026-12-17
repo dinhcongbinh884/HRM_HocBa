@@ -1,5 +1,5 @@
 from odoo import api, fields, models
-from odoo.exceptions import UserError
+from odoo.exceptions import UserError, ValidationError
 
 
 class HbRecruitmentRequest(models.Model):
@@ -156,32 +156,51 @@ class HbRecruitmentRequest(models.Model):
             if not self.jd_link and self.job_id.jd_google_link:
                 self.jd_link = self.job_id.jd_google_link
 
-    # ── Thông báo chuông ──────────────────────────────────────────────────────
-    # Vai theo sheet quy trình 7.1: TBP order → HR duyệt.
-    #   gửi duyệt   → báo HR / BP tuyển dụng (người sẽ duyệt)
-    #   duyệt / từ chối → báo ngược lại người tạo phiếu (TBP)
-
-    def _hr_approver_users(self):
-        """Người có quyền duyệt phiếu — phải khớp với _is_hr() bên controller.
-
-        _is_hr() = base.group_system | hr.group_hr_manager | nhóm Tuyển dụng.
-        Nếu chỉ báo cho nhóm Tuyển dụng thì HR Manager duyệt được mà không được
-        báo — đúng ca đã gặp với tài khoản test_hrmanager@hocba.vn.
-
-        Tìm theo all_group_ids nên bắt luôn group_hr_recruitment_manager kế thừa.
-        Lệch có chủ ý (giống hocba_service): user CHỈ có base.group_system thì
-        không nhận chuông — sysadmin không phải người xử lý nghiệp vụ.
+    @api.constrains('qty_expected', 'salary_from', 'salary_to')
+    def _check_request_values(self):
+        """Bảo vệ dữ liệu Phiếu Order (PRD FR-REC-006):
+        - Số lượng cần tuyển phải > 0.
+        - Lương từ không được lớn hơn Lương đến khi cả hai đều khai báo.
         """
+        for rec in self:
+            if (rec.qty_expected or 0) <= 0:
+                raise ValidationError('Số lượng cần tuyển phải lớn hơn 0.')
+            if (rec.salary_from or 0) < 0 or (rec.salary_to or 0) < 0:
+                raise ValidationError('Mức lương dự kiến không được âm.')
+            if (rec.salary_from or 0) > 0 and (rec.salary_to or 0) > 0 and rec.salary_from > rec.salary_to:
+                raise ValidationError('Lương từ không được lớn hơn Lương đến.')
+
+    # ── Thông báo chuông ──────────────────────────────────────────────────────
+    # Mô hình 3 vai trò (PRD v3.0):
+    #   gửi duyệt       → báo HR Manager (người duyệt định biên & khung lương)
+    #   duyệt           → báo người tạo phiếu (TBP/Giáo vụ) + HR User (triển khai đăng tuyển)
+    #   từ chối         → báo người tạo phiếu (TBP/Giáo vụ)
+
+    def _hr_manager_users(self):
+        """Người có quyền duyệt Phiếu Order (HR Manager — bỏ sysadmin thuần)."""
+        Users = self.env['res.users'].sudo()
+        grp = self.env.ref('hr.group_hr_manager', raise_if_not_found=False)
+        if not grp:
+            return Users.browse()
+        return Users.search([('all_group_ids', 'in', [grp.id]),
+                             ('active', '=', True)])
+
+    def _hr_user_users(self):
+        """Nhóm HR User / Tuyển dụng triển khai đăng tuyển & tìm CV."""
         Users = self.env['res.users'].sudo()
         gids = [g.id for g in (
             self.env.ref('hr_recruitment.group_hr_recruitment_user',
                          raise_if_not_found=False),
-            self.env.ref('hr.group_hr_manager', raise_if_not_found=False),
+            self.env.ref('hr.group_hr_user', raise_if_not_found=False),
         ) if g]
         if not gids:
             return Users.browse()
         return Users.search([('all_group_ids', 'in', gids),
                              ('active', '=', True)])
+
+    def _hr_approver_users(self):
+        """Alias tương thích ngược — trả HR Manager (người duyệt phiếu)."""
+        return self._hr_manager_users()
 
     def _req_notify(self, users, event, level, title, body):
         """Bắn chuông, tự loại người vừa bấm nút — không ai cần tự báo mình."""
@@ -229,7 +248,7 @@ class HbRecruitmentRequest(models.Model):
             if rec.job_id:
                 rec.job_id.sudo()._hb_resume_recruiting()
             rec._req_notify(
-                rec.requester_id, 'approved', 'success',
+                rec.requester_id | rec._hr_user_users(), 'approved', 'success',
                 'Phiếu yêu cầu tuyển dụng đã được duyệt',
                 '%s · duyệt bởi %s' % (rec._label(), rec.env.user.name))
 

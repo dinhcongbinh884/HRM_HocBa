@@ -185,17 +185,16 @@ class HbInterviewSlot(models.Model):
         return local_dt.strftime('%d/%m lúc %H:%M')
 
     def _hb_advance_booked(self, applicants):
-        """Xếp ứng viên vào slot ⇒ Hẹn & mời phỏng vấn → Phỏng vấn.
+        """Xếp ứng viên vào slot ⇒ Lên lịch phỏng vấn → Hẹn & mời phỏng vấn (PRD FR-REC-025).
 
-        CHỈ đẩy từ bước "Hẹn & mời phỏng vấn". Ứng viên còn ở "Lên lịch phỏng
-        vấn" mà được xếp slot thì dừng lại ở "Hẹn & mời phỏng vấn" (controller
-        ghi interview_date sau khi book ⇒ luật cũ đẩy schedule → invite), vì
-        khâu mời vẫn phải gửi thư cho ứng viên chứ không được nhảy cóc.
+        KHÔNG nhảy cóc sang bước "Phỏng vấn" khi mới book slot: HR User vẫn
+        phải gửi Thư mời phỏng vấn cho ứng viên (MAIL_STAGE_RULES mới đẩy
+        `hb_stage_invite → hb_stage_interview`).
         """
         self.ensure_one()
         if applicants:
             applicants._hb_advance_stage(
-                'hb_stage_invite', 'hb_stage_interview',
+                'hb_stage_schedule', 'hb_stage_invite',
                 'Do đã được xếp lịch phỏng vấn %s (người PV: %s).' % (
                     self._slot_label(), self.user_id.name or '—'))
 
