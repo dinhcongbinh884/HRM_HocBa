@@ -52,11 +52,29 @@ class HbPayslipRun(models.Model):
             rec.state = 'verify'
 
     def action_close(self):
-        """Close batch — mark all payslips as done first."""
+        """Close batch — enforce locked attendance period, verified state, and zero rejected slips."""
         for rec in self:
-            if rec.state not in ('draft', 'verify'):
+            if rec.state == 'close':
                 raise UserError(_('Batch đã được đóng.'))
-            # Confirm all draft/verify payslips
+            if rec.state == 'draft':
+                raise UserError(_('Không thể đóng kỳ lương từ bản Nháp. Vui lòng xác nhận/duyệt kỳ lương trước khi đóng.'))
+            if rec.date_start and 'hb.attendance.period' in self.env:
+                period = self.env['hb.attendance.period'].sudo().search([
+                    ('month', '=', rec.date_start.month),
+                    ('year', '=', rec.date_start.year),
+                ], limit=1)
+                if period and period.state != 'locked':
+                    raise UserError(_(
+                        'Bảng công tháng %(m)02d/%(y)d chưa được khóa. Vui lòng khóa bảng công trước khi đóng kỳ lương.',
+                        m=rec.date_start.month, y=rec.date_start.year,
+                    ))
+            rejected = rec.slip_ids.filtered(lambda s: s.x_employee_confirm == 'rejected')
+            if rejected:
+                raise UserError(_(
+                    'Không thể đóng kỳ lương: vẫn còn %(n)d phiếu lương đang bị nhân viên từ chối/khiếu nại.',
+                    n=len(rejected),
+                ))
+            # Confirm all verify payslips
             for slip in rec.slip_ids.filtered(lambda s: s.state in ('draft', 'verify')):
                 slip.action_payslip_done()
             rec.state = 'close'

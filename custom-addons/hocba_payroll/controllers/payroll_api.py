@@ -388,10 +388,10 @@ class PayrollAPI(http.Controller):
             if not slips:
                 return _error_response('Không có phiếu lương trong kỳ này.')
 
-            # Check all employees confirmed — auto-confirm expired first
+            # Check all employees confirmed — ONLY auto-confirm 'pending' (never override 'rejected')
             now = fields.Datetime.now()
             pending = slips.filtered(
-                lambda s: s.x_employee_confirm != 'confirmed'
+                lambda s: s.x_employee_confirm == 'pending'
             )
             # Auto-confirm payslips that are past their deadline
             for s in pending:
@@ -759,8 +759,9 @@ class PayrollAPI(http.Controller):
             end_day = int(ICP.get_param('hocba_payroll.confirm_end_day', '10'))
             today = fields.Date.today()
             if today.day > end_day:
+                # ONLY auto-confirm slips still in 'pending' (NEVER overwrite 'rejected' disputes!)
                 slips_to_autoconfirm = slips.filtered(
-                    lambda s: s.x_employee_confirm in ('pending', 'rejected') or (s.x_confirm_deadline and fields.Datetime.now() > s.x_confirm_deadline)
+                    lambda s: s.x_employee_confirm == 'pending'
                 )
                 if slips_to_autoconfirm:
                     write_vals = {
@@ -809,11 +810,27 @@ class PayrollAPI(http.Controller):
             employees = employees.sorted(key=lambda e: (e.x_employee_code or '', e.id))
 
             slip_line_map = {}
+            hist_cols = {}
             if slip_map:
                 valid_slip_ids = [s.id for s in slip_map.values()]
-                all_lines = env['hb.payslip.line'].sudo().search([('payslip_id', 'in', valid_slip_ids)])
+                all_lines = env['hb.payslip.line'].sudo().search(
+                    [('payslip_id', 'in', valid_slip_ids)], order='sequence, id'
+                )
                 for ln in all_lines:
                     slip_line_map.setdefault(ln.payslip_id.id, {})[ln.code] = ln.amount
+                    if ln.code and ln.code not in hist_cols:
+                        hist_cols[ln.code] = {
+                            'id': ln.salary_rule_id.id if ln.salary_rule_id else 0,
+                            'code': ln.code,
+                            'name': ln.name or ln.code,
+                            'sequence': ln.sequence or 999,
+                        }
+            # Merge historical columns so archived/hidden rules never disappear from closed months (#12)
+            existing_codes = {c['code'] for c in columns}
+            for code, col in hist_cols.items():
+                if code not in existing_codes:
+                    columns.append(col)
+            columns.sort(key=lambda c: c.get('sequence', 999))
 
             rows = []
             for emp in employees:
@@ -991,11 +1008,27 @@ class PayrollAPI(http.Controller):
                     slip_map[s.employee_id.id] = s
 
             slip_line_map = {}
+            hist_cols = {}
             if slip_map:
                 valid_slip_ids = [s.id for s in slip_map.values()]
-                all_lines = env['hb.payslip.line'].sudo().search([('payslip_id', 'in', valid_slip_ids)])
+                all_lines = env['hb.payslip.line'].sudo().search(
+                    [('payslip_id', 'in', valid_slip_ids)], order='sequence, id'
+                )
                 for ln in all_lines:
                     slip_line_map.setdefault(ln.payslip_id.id, {})[ln.code] = ln.amount
+                    if ln.code and ln.code not in hist_cols:
+                        hist_cols[ln.code] = {
+                            'id': ln.salary_rule_id.id if ln.salary_rule_id else 0,
+                            'code': ln.code,
+                            'name': ln.name or ln.code,
+                            'sequence': ln.sequence or 999,
+                        }
+            # Merge historical columns so archived/hidden rules never disappear from closed months (#12)
+            existing_codes = {c['code'] for c in columns}
+            for code, col in hist_cols.items():
+                if code not in existing_codes:
+                    columns.append(col)
+            columns.sort(key=lambda c: c.get('sequence', 999))
 
             rows = []
             for emp_id, slip in slip_map.items():
@@ -3192,6 +3225,37 @@ class PayrollAPI(http.Controller):
             _logger.exception('api_teacher_rates_list error')
             return _error_response(str(e), status=500)
 
+    @http.route('/hocba/payroll/api/kpi-config', type='http', auth='user', methods=['GET', 'POST'], csrf=False)
+    def api_kpi_config(self, **kw):
+        """Lưu & đọc cấu hình KPI & Hoa hồng chung toàn hệ thống qua ir.config_parameter (#11)."""
+        try:
+            ICP = request.env['ir.config_parameter'].sudo()
+            key = 'hocba_payroll.kpi_commission_cfg'
+            meta_key = 'hocba_payroll.kpi_commission_meta'
+            if request.httprequest.method == 'POST':
+                if not (request.env.user.has_group('hr.group_hr_manager') or request.env.user.has_group('base.group_system')):
+                    return _error_response('Chỉ HR Manager hoặc Admin được lưu cấu hình KPI.', status=403)
+                payload = json.loads(request.httprequest.get_data(as_text=True) or '{}')
+                cfg = payload.get('config')
+                if not isinstance(cfg, dict):
+                    return _error_response('Dữ liệu cấu hình không hợp lệ.', status=400)
+                meta = {
+                    'updatedBy': request.env.user.name or 'HR',
+                    'updatedAt': fields.Datetime.now().strftime('%d/%m/%Y %H:%M'),
+                }
+                ICP.set_param(key, json.dumps(cfg, ensure_ascii=False))
+                ICP.set_param(meta_key, json.dumps(meta, ensure_ascii=False))
+                return _success_response({'config': cfg, 'meta': meta}, message='Đã lưu cấu hình KPI & Hoa hồng vào database.')
+            raw = ICP.get_param(key, '')
+            meta_raw = ICP.get_param(meta_key, '')
+            return _success_response({
+                'config': json.loads(raw) if raw else None,
+                'meta': json.loads(meta_raw) if meta_raw else None,
+            })
+        except Exception as e:
+            _logger.exception('api_kpi_config error')
+            return _error_response(str(e), status=500)
+
     @http.route('/hocba/payroll/api/teacher-rates/save', type='http', auth='user', methods=['POST'], csrf=False)
     def api_teacher_rates_save(self, **kw):
         try:
@@ -3199,11 +3263,41 @@ class PayrollAPI(http.Controller):
                 return _error_response('Chỉ HR Manager hoặc Admin được cập nhật khung đơn giá.', status=403)
             data = json.loads(request.httprequest.get_data(as_text=True) or '{}')
             Rate = request.env['hb.teacher.rate.table'].sudo()
-            rec = Rate.browse(int(data.get('id', 0)))
-            if not rec.exists():
-                return _error_response('Không tìm thấy dòng đơn giá.', status=404)
-            rec.write({'rate_amount': float(data.get('rateAmount', 0))})
-            return _success_response({'id': rec.id, 'rateAmount': rec.rate_amount}, message='Đã lưu đơn giá chuẩn.')
+            rec_id = int(data.get('id') or 0)
+            rate_val = float(data.get('rateAmount', 0))
+            if rec_id:
+                rec = Rate.browse(rec_id)
+                if not rec.exists():
+                    return _error_response('Không tìm thấy dòng đơn giá.', status=404)
+                rec.write({'rate_amount': rate_val})
+                return _success_response({'id': rec.id, 'rateAmount': rec.rate_amount}, message='Đã lưu đơn giá chuẩn.')
+
+            # Create new or update existing matching (course_level, teacher_role, pay_mode)
+            course_level = data.get('courseLevel')
+            teacher_role = data.get('teacherRole', 'main')
+            pay_mode = data.get('payMode', 'class')
+            if not course_level:
+                return _error_response('Thiếu thông tin khóa học.', status=400)
+            existing = Rate.search([
+                ('course_level', '=', course_level),
+                ('teacher_role', '=', teacher_role),
+                ('pay_mode', '=', pay_mode),
+            ], limit=1)
+            if existing:
+                old_val = existing.rate_amount
+                existing.write({'rate_amount': rate_val, 'active': True})
+                return _success_response(
+                    {'id': existing.id, 'rateAmount': existing.rate_amount, 'updated': True, 'oldRate': old_val},
+                    message=f'Đã cập nhật đơn giá từ {int(old_val):,}đ sang {int(rate_val):,}đ.'
+                )
+            rec = Rate.create({
+                'course_level': course_level,
+                'teacher_role': teacher_role,
+                'pay_mode': pay_mode,
+                'rate_amount': rate_val,
+                'active': True,
+            })
+            return _success_response({'id': rec.id, 'rateAmount': rec.rate_amount, 'created': True}, message='Đã tạo mới định mức đơn giá.')
         except Exception as e:
             _logger.exception('api_teacher_rates_save error')
             return _error_response(str(e), status=500)

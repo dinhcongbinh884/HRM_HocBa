@@ -21,12 +21,12 @@ class WorkShift(models.Model):
         [('ctv', 'CTV'), ('ot', 'Tăng ca (OT)')],
         string='Loại ca', required=True)
     ot_level = fields.Selection(
-        [('100', '100%'), ('150', '150%'), ('300', '300%')],
+        [('100', '100%'), ('150', '150%'), ('200', '200%'), ('300', '300%')],
         string='Mức hệ số', default='100', required=True,
-        help='Mức quy đổi công OT do người dùng chọn; manager đổi được.')
+        help='Mức quy đổi công OT: 100% ca thường, 150% OT ngày thường, 200% OT ngày nghỉ, 300% OT Lễ/Tết.')
     rate = fields.Float(
         string='Hệ số', compute='_compute_rate', store=True,
-        help='Suy từ mức: 100%→1.0, 150%→1.5, 300%→3.0.')
+        help='Suy từ mức: 100%→1.0, 150%→1.5, 200%→2.0, 300%→3.0.')
     state = fields.Selection(
         [('pending', 'Chờ duyệt'), ('approved', 'Đã duyệt'),
          ('rejected', 'Từ chối')],
@@ -44,7 +44,7 @@ class WorkShift(models.Model):
     attendance_id = fields.One2many(
         'hocba.shift.attendance', 'shift_id', string='Bản ghi chấm công')
 
-    _OT_RATE = {'100': 1.0, '150': 1.5, '300': 3.0}
+    _OT_RATE = {'100': 1.0, '150': 1.5, '200': 2.0, '300': 3.0}
 
     @api.depends('ot_level')
     def _compute_rate(self):

@@ -221,8 +221,8 @@ export default function RequestList({ rows, loading, error, onReload, canReview 
 }
 
 function RequestReviewModal({ r, canReview, onClose, onDone }) {
-  const [ci, setCi] = useState(extractTime(r.checkIn));
-  const [co, setCo] = useState(extractTime(r.checkOut));
+  const [ci, setCi] = useState(extractTime(r.checkIn) || '08:30');
+  const [co, setCo] = useState(extractTime(r.checkOut) || '17:30');
   const [note, setNote] = useState(r.reviewNote || '');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(null);
@@ -279,21 +279,38 @@ function RequestReviewModal({ r, canReview, onClose, onDone }) {
         </div>
 
         <div style={{ padding: '18px 22px', display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
+            <div style={{ background: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: 12, padding: '10px 12px' }}>
+              <div className="muted" style={{ fontSize: 11, fontWeight: 600 }}>Ngày giải trình</div>
+              <div className="mono" style={{ fontSize: 13.5, fontWeight: 700, marginTop: 2 }}>{fmtDate(r.requestDate)}</div>
+            </div>
+            <div style={{ background: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: 12, padding: '10px 12px' }}>
+              <div className="muted" style={{ fontSize: 11, fontWeight: 600 }}>Loại đơn</div>
+              <div style={{ fontSize: 13, fontWeight: 700, color: '#4F46E5', marginTop: 2 }}>{r.attendanceId ? 'Sửa bản ghi công' : 'Bổ sung ngày thiếu'}</div>
+            </div>
+            <div style={{ background: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: 12, padding: '10px 12px' }}>
+              <div className="muted" style={{ fontSize: 11, fontWeight: 600 }}>Trạng thái</div>
+              <div style={{ fontSize: 13, fontWeight: 700, color: (STATE_META[r.state] || STATE_META.pending).fg, marginTop: 2 }}>
+                {(STATE_META[r.state] || STATE_META.pending).label}
+              </div>
+            </div>
+          </div>
+
           <div style={{ background: '#FFFBEB', border: '1px solid #FDE68A', borderRadius: 12, padding: '12px 14px' }}>
             <div style={{ fontSize: 11.5, fontWeight: 700, color: '#92400E', textTransform: 'uppercase', marginBottom: 4 }}>
-              Lý do nhân sự giải trình
+              Nội dung trình báo của nhân sự
             </div>
             <div style={{ fontSize: 13.5, color: '#78350F', lineHeight: 1.5 }}>{r.reason || '—'}</div>
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
             <div>
-              <label style={{ display: 'block', fontSize: 12.5, fontWeight: 600, color: '#334155', marginBottom: 4 }}>Giờ vào đề xuất</label>
+              <label style={{ display: 'block', fontSize: 12.5, fontWeight: 600, color: '#334155', marginBottom: 4 }}>Giờ vào thực tế (HR xác nhận)</label>
               <input type="time" value={ci} disabled={!editable} onChange={(e) => setCi(e.target.value)}
                 style={{ width: '100%', padding: '8px 12px', borderRadius: 10, border: '1px solid #CBD5E1', boxSizing: 'border-box' }} />
             </div>
             <div>
-              <label style={{ display: 'block', fontSize: 12.5, fontWeight: 600, color: '#334155', marginBottom: 4 }}>Giờ ra đề xuất</label>
+              <label style={{ display: 'block', fontSize: 12.5, fontWeight: 600, color: '#334155', marginBottom: 4 }}>Giờ ra thực tế (HR xác nhận)</label>
               <input type="time" value={co} disabled={!editable} onChange={(e) => setCo(e.target.value)}
                 style={{ width: '100%', padding: '8px 12px', borderRadius: 10, border: '1px solid #CBD5E1', boxSizing: 'border-box' }} />
             </div>

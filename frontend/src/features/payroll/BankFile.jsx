@@ -124,9 +124,15 @@ function FileList({ onSelect }) {
             <h3 style={{ margin: 0 }}>Danh sách file chi lương Bank</h3>
             <span className="sub">{list.length} file</span>
           </div>
-          <button type="button" className="btn btn-primary btn-sm" onClick={() => setShowModal(true)}>
-            <Icon name="plus" size={14} /> Tạo file chi lương Bank
-          </button>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            <button type="button" className="btn btn-sm"
+              onClick={() => window.dispatchEvent(new CustomEvent('hocba:subtab', { detail: { view: 'payroll', tab: 'bank_config' } }))}>
+              <Icon name="settings" size={14} /> Danh mục ngân hàng
+            </button>
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => setShowModal(true)}>
+              <Icon name="plus" size={14} /> Tạo file chi lương Bank
+            </button>
+          </div>
         </div>
         {!files ? (
           <LoadingState label="Đang tải danh sách file..." />

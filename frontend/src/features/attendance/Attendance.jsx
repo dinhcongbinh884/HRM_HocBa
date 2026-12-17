@@ -148,7 +148,7 @@ export default function Attendance({ search, onNavigate, onPendingCount, focus }
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           {!isManager && (
             <div className="muted" style={{ fontSize: 12.5 }}>
-              Để gửi đơn sửa/quên chấm công, mở một bản ghi trong "Lịch sử chấm công" rồi bấm "Gửi đơn sửa".
+              Để gửi đơn sửa hoặc quên chấm công (kể cả khi quên cả giờ vào và giờ ra), chọn ngày bị thiếu trong "Lịch sử chấm công" rồi bấm "Gửi đơn sửa / bổ sung".
             </div>
           )}
           <RequestList rows={reqs.rows} loading={reqs.loading} error={reqs.error}

@@ -24,6 +24,9 @@ export default function FlexibleSalaryConfig() {
   const PAGE_SIZE = 12;
   const [editingRate, setEditingRate] = useState({});
   const [showAddModal, setShowAddModal] = useState(false);
+  const [showAddRateModal, setShowAddRateModal] = useState(false);
+  const [newRateForm, setNewRateForm] = useState({ courseLevel: 'hsk_0_2', teacherRole: 'main', payMode: 'class', rateAmount: 250000 });
+  const [detailOverride, setDetailOverride] = useState(null);
   const [form, setForm] = useState({
     employeeId: '', effectiveDate: '2026-12-01', structureMode: 'teacher_class',
     baseSalary: 0, payRatio: 100, enableInsurance: false, pitMode: 'flat_10', customAllowance: 0, note: '',
@@ -179,6 +182,9 @@ export default function FlexibleSalaryConfig() {
               <h3 style={{ margin: 0 }}>Bảng đơn giá chuẩn Giảng viên (9 khóa học Học Bá)</h3>
               <span className="sub">{visibleRates.length} định mức</span>
             </div>
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => setShowAddRateModal(true)}>
+              + Thêm đơn giá
+            </button>
           </div>
           <div className="tbl-wrap">
             <table className="tbl hb-grid-tbl" style={{ tableLayout: 'auto' }}>
@@ -251,26 +257,28 @@ export default function FlexibleSalaryConfig() {
                 {visibleOverrides.length === 0 ? (
                   <tr><td colSpan={5} className="muted" style={{ textAlign: 'center', padding: 28 }}>Chưa có cấu hình ghi đè cá nhân nào. Bấm "+ Thêm cấu hình cá nhân" để thiết lập.</td></tr>
                 ) : visibleOverrides.slice((Math.min(ovPage, Math.max(1, Math.ceil(visibleOverrides.length / PAGE_SIZE))) - 1) * PAGE_SIZE, Math.min(ovPage, Math.max(1, Math.ceil(visibleOverrides.length / PAGE_SIZE))) * PAGE_SIZE).map((o) => (
-                  <tr key={o.id}>
+                  <tr key={o.id} style={{ cursor: 'pointer' }} onClick={() => setDetailOverride(o)}>
                     <td>
                       <div style={{ fontWeight: 600, color: '#0F172A' }}>{o.employeeName}</div>
                       <div className="muted" style={{ fontSize: 12 }}>{o.department}</div>
                     </td>
-                    <td className="mono" style={{ fontWeight: 600 }}>{o.effectiveDate}</td>
+                    <td className="mono" style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>{o.effectiveDate}</td>
                     <td>
-                      <span style={{ padding: '3px 9px', borderRadius: 999, fontSize: 12, fontWeight: 600, background: '#EEF2FF', color: '#4F46E5' }}>
+                      <span style={{ padding: '3px 9px', borderRadius: 999, fontSize: 12, fontWeight: 600, background: '#EEF2FF', color: '#4F46E5', whiteSpace: 'nowrap' }}>
                         {o.structureLabel}
                       </span>
                     </td>
-                    <td className="mono" style={{ fontWeight: 600 }}>
+                    <td className="mono" style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>
                       {Number(o.baseSalary).toLocaleString('vi-VN')}đ <span className="muted">({o.payRatio}%)</span>
                     </td>
-                    <td style={{ fontSize: 13 }}>
-                      <span style={{ padding: '2px 8px', borderRadius: 999, fontSize: 11.5, fontWeight: 600, marginRight: 6,
-                        background: o.enableInsurance ? '#ECFDF5' : '#F1F5F9', color: o.enableInsurance ? '#059669' : '#64748B' }}>
-                        {o.enableInsurance ? 'Có BHXH' : 'Không BHXH'}
-                      </span>
-                      <span className="muted">{o.pitLabel}</span>
+                    <td style={{ fontSize: 12.5, whiteSpace: 'normal', minWidth: 230 }}>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
+                        <span style={{ padding: '2px 8px', borderRadius: 999, fontSize: 11.5, fontWeight: 600,
+                          background: o.enableInsurance ? '#ECFDF5' : '#F1F5F9', color: o.enableInsurance ? '#059669' : '#64748B' }}>
+                          {o.enableInsurance ? 'Có BHXH' : 'Không BHXH'}
+                        </span>
+                        <span style={{ color: '#475569' }}>{o.pitLabel}</span>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -278,6 +286,103 @@ export default function FlexibleSalaryConfig() {
             </table>
           </div>
           <PaginationBar page={ovPage} pageSize={PAGE_SIZE} total={visibleOverrides.length} onChange={setOvPage} unit="nhân sự" />
+        </div>
+      )}
+
+      {/* Modal Thêm đơn giá khóa học */}
+      {showAddRateModal && (
+        <div className="overlay" onClick={() => setShowAddRateModal(false)}>
+          <div className="modal" style={{ maxWidth: 480, borderRadius: 18, overflow: 'hidden' }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ padding: '18px 22px', borderBottom: '1px solid #E2E8F0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <h3 style={{ margin: 0, fontSize: 17, fontWeight: 700 }}>Thêm định mức đơn giá khóa học</h3>
+              <button type="button" className="icon-btn" onClick={() => setShowAddRateModal(false)}
+                style={{ width: 32, height: 32, borderRadius: 8, border: 'none', background: '#F1F5F9', cursor: 'pointer' }}>✕</button>
+            </div>
+            <div style={{ padding: '18px 22px', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+              <div style={{ gridColumn: '1 / -1' }}>
+                <label style={{ display: 'block', fontSize: 12.5, fontWeight: 600, marginBottom: 4 }}>Khóa học (đồng bộ CMS)</label>
+                <select value={newRateForm.courseLevel} onChange={(e) => setNewRateForm({ ...newRateForm, courseLevel: e.target.value })}
+                  style={{ width: '100%', padding: '8px 12px', borderRadius: 10, border: '1px solid #CBD5E1', background: '#fff' }}>
+                  <option value="hsk_0_2">HSK 0–2</option><option value="hsk_3">HSK 3</option><option value="hsk_4">HSK 4</option>
+                  <option value="hsk_5">HSK 5</option><option value="hsk_6">HSK 6</option>
+                  <option value="gt_basic">Tiếng Trung Giao Tiếp Cơ Bản</option>
+                  <option value="office_chinese">Tiếng Trung Văn Phòng &amp; Công Sở</option>
+                  <option value="business_chinese">Tiếng Trung Thương Mại</option>
+                  <option value="logistics_chinese">Tiếng Trung Logistics</option>
+                </select>
+              </div>
+              <div>
+                <label style={{ display: 'block', fontSize: 12.5, fontWeight: 600, marginBottom: 4 }}>Vai trò</label>
+                <select value={newRateForm.teacherRole} onChange={(e) => setNewRateForm({ ...newRateForm, teacherRole: e.target.value })}
+                  style={{ width: '100%', padding: '8px 12px', borderRadius: 10, border: '1px solid #CBD5E1', background: '#fff' }}>
+                  <option value="main">Giảng viên chính</option>
+                  <option value="ta">Trợ giảng (TA)</option>
+                  <option value="native">Giảng viên bản xứ</option>
+                </select>
+              </div>
+              <div>
+                <label style={{ display: 'block', fontSize: 12.5, fontWeight: 600, marginBottom: 4 }}>Cơ cấu tính</label>
+                <select value={newRateForm.payMode} onChange={(e) => setNewRateForm({ ...newRateForm, payMode: e.target.value })}
+                  style={{ width: '100%', padding: '8px 12px', borderRadius: 10, border: '1px solid #CBD5E1', background: '#fff' }}>
+                  <option value="class">Theo lớp / buổi dạy</option>
+                  <option value="hour">Theo giờ dạy</option>
+                </select>
+              </div>
+              <div style={{ gridColumn: '1 / -1' }}>
+                <label style={{ display: 'block', fontSize: 12.5, fontWeight: 600, marginBottom: 4 }}>Đơn giá chuẩn (VNĐ)</label>
+                <input type="number" step="10000" value={newRateForm.rateAmount} onChange={(e) => setNewRateForm({ ...newRateForm, rateAmount: Number(e.target.value) })}
+                  style={{ width: '100%', padding: '8px 12px', borderRadius: 10, border: '1px solid #CBD5E1', boxSizing: 'border-box' }} />
+              </div>
+            </div>
+            <div style={{ padding: '14px 22px', borderTop: '1px solid #E2E8F0', background: '#F8FAFC', display: 'flex', justifyContent: 'space-between' }}>
+              <button type="button" className="btn" onClick={() => setShowAddRateModal(false)}>Hủy</button>
+              <button type="button" className="btn btn-primary" onClick={async () => {
+                try {
+                  await payApi('/hocba/payroll/api/teacher-rates/save', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(newRateForm),
+                  });
+                  setShowAddRateModal(false); flash('Đã thêm định mức đơn giá mới!'); loadAll();
+                } catch (e) { flash(e.message); }
+              }}>Lưu định mức</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Chi tiết cấu hình lương cá nhân */}
+      {detailOverride && (
+        <div className="overlay" onClick={() => setDetailOverride(null)}>
+          <div className="modal" style={{ maxWidth: 500, borderRadius: 18, overflow: 'hidden' }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ padding: '18px 22px', borderBottom: '1px solid #E2E8F0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: 17, fontWeight: 700 }}>{detailOverride.employeeName}</h3>
+                <div className="muted" style={{ fontSize: 12.5, marginTop: 2 }}>{detailOverride.department} · Hiệu lực từ {detailOverride.effectiveDate}</div>
+              </div>
+              <button type="button" className="icon-btn" onClick={() => setDetailOverride(null)}
+                style={{ width: 32, height: 32, borderRadius: 8, border: 'none', background: '#F1F5F9', cursor: 'pointer' }}>✕</button>
+            </div>
+            <div style={{ padding: '18px 22px', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+              <div style={{ background: '#F8FAFC', borderRadius: 12, padding: 12, border: '1px solid #E2E8F0' }}>
+                <div className="muted" style={{ fontSize: 11.5 }}>Cơ cấu lương</div>
+                <div style={{ fontWeight: 700, color: '#4F46E5', marginTop: 3 }}>{detailOverride.structureLabel}</div>
+              </div>
+              <div style={{ background: '#F0FDF4', borderRadius: 12, padding: 12, border: '1px solid #BBF7D0' }}>
+                <div className="muted" style={{ fontSize: 11.5 }}>Lương cơ bản / Tỷ lệ</div>
+                <div className="mono" style={{ fontWeight: 700, color: '#15803D', marginTop: 3 }}>{Number(detailOverride.baseSalary).toLocaleString('vi-VN')}đ ({detailOverride.payRatio}%)</div>
+              </div>
+              <div style={{ background: '#F8FAFC', borderRadius: 12, padding: 12, border: '1px solid #E2E8F0' }}>
+                <div className="muted" style={{ fontSize: 11.5 }}>Chế độ BHXH</div>
+                <div style={{ fontWeight: 600, marginTop: 3 }}>{detailOverride.enableInsurance ? 'Có đóng BHXH bắt buộc' : 'Không đóng BHXH'}</div>
+              </div>
+              <div style={{ background: '#F8FAFC', borderRadius: 12, padding: 12, border: '1px solid #E2E8F0' }}>
+                <div className="muted" style={{ fontSize: 11.5 }}>Chế độ Thuế TNCN</div>
+                <div style={{ fontWeight: 600, marginTop: 3 }}>{detailOverride.pitLabel}</div>
+              </div>
+            </div>
+            <div style={{ padding: '14px 22px', borderTop: '1px solid #E2E8F0', background: '#F8FAFC', display: 'flex', justifyContent: 'flex-end' }}>
+              <button type="button" className="btn btn-primary" onClick={() => setDetailOverride(null)}>Đóng</button>
+            </div>
+          </div>
         </div>
       )}
 
