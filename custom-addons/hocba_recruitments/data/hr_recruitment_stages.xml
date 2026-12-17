@@ -122,6 +122,19 @@
         <field name="legend_blocked">Chưa ký HĐ / chưa hoàn tất hội nhập</field>
     </record>
 
+    <!-- ── Bước 9b: Đang thử việc (tách khỏi Onboarding để không báo trễ SLA 2 ngày suốt 60 ngày thử việc) ── -->
+    <record id="hb_stage_probation" model="hr.recruitment.stage">
+        <field name="name">Đang thử việc</field>
+        <field name="sequence">95</field>
+        <field name="sla_days">0</field>
+        <field name="support_person">TBP / HR</field>
+        <field name="requirements">Nhân sự mới đã hoàn tất hội nhập 1-2 ngày đầu, đang trong giai đoạn thử việc theo 2 cổng đánh giá bên phân hệ Nhân sự.</field>
+        <field name="success_criteria">Hoàn thành đánh giá thử việc và chuyển trạng thái Chính thức trên hồ sơ nhân viên.</field>
+        <field name="legend_normal">Đang trong thời gian thử việc</field>
+        <field name="legend_done">Đạt thử việc — chuẩn bị bàn giao chính thức</field>
+        <field name="legend_blocked">Rớt thử việc / nghỉ sớm</field>
+    </record>
+
     <!-- ── Bước 10: Bàn giao nhân sự ── -->
     <record id="hb_stage_hired" model="hr.recruitment.stage">
         <field name="name">Bàn giao nhân sự</field>
