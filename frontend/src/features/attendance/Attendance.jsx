@@ -94,20 +94,32 @@ export default function Attendance({ search, onNavigate, onPendingCount, focus }
     if (id === 'requests') loadReqs(isManager);
   };
 
+  const SUB_TITLES = {
+    lock: ['Xác nhận & khóa bảng công cuối tháng', 'Hoàn tất Bước 1 để mở Bước 2 tính lương. Mọi khiếu nại và đơn chờ duyệt phải được xử lý trước khi khóa.'],
+    mgr: ['Bảng chấm công tổng', 'Tổng hợp ngày công hành chính, đi muộn/về sớm, OT và buổi dạy CMS theo tháng'],
+    day: ['Chấm công ngày', 'Theo dõi chi tiết lượt Check-in / Check-out trong ngày'],
+    requests: ['Quản lý đơn từ & giải trình chấm công', 'Quy trình duyệt 2 cấp: Cấp 1 (Trưởng phòng / Giáo vụ) → Cấp 2 (HR)'],
+    ot: ['Lịch ca & OT', 'Quản lý lịch ca CTV và đăng ký làm thêm giờ (OT)'],
+    ot_list: ['Chấm công OT', 'Danh sách giờ làm thêm đã ghi nhận'],
+  };
+  const [pageTitle, pageSub] = (isManager && SUB_TITLES[activeTab]) || ['Chấm công', 'Tự điểm danh bằng khuôn mặt & vị trí · dữ liệu trực tiếp từ Odoo'];
+
   return (
     <div className="content fade-in">
       <div className="page-head">
         <div>
-          <h1>Chấm công</h1>
-          <p>Tự điểm danh bằng khuôn mặt &amp; vị trí · dữ liệu trực tiếp từ Odoo</p>
+          <h1>{pageTitle}</h1>
+          <p>{pageSub}</p>
         </div>
       </div>
 
-      <div className="tabs">
-        {tabs.map(([id, l]) => (
-          <button key={id} className={'tab' + (activeTab === id ? ' active' : '')} onClick={() => goTab(id)}>{l}</button>
-        ))}
-      </div>
+      {!isManager && (
+        <div className="tabs">
+          {tabs.map(([id, l]) => (
+            <button key={id} className={'tab' + (activeTab === id ? ' active' : '')} onClick={() => goTab(id)}>{l}</button>
+          ))}
+        </div>
+      )}
 
       {activeTab === 'me' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>

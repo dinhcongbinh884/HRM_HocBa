@@ -41,12 +41,6 @@ export default function Payroll({ search, me }) {
       height: 'calc(100vh - var(--topbar-h, 64px))',
       paddingTop: 10, paddingBottom: 0, overflow: 'hidden',
     }}>
-      <div className="tabs" style={{ marginTop: 0, marginBottom: 10, flexShrink: 0 }}>
-        {TABS.map(([id, l]) => (
-          <button key={id} className={'tab' + (tab === id ? ' active' : '')} onClick={() => select(id)}>{l}</button>
-        ))}
-      </div>
-
       <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: (tab === 'batches' || tab === 'history') ? 'hidden' : 'auto' }}>
         {tab === 'batches' && <BatchList search={search} />}
         {tab === 'flexible' && <FlexibleSalaryConfig />}
