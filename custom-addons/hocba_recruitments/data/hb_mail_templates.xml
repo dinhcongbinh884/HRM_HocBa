@@ -129,6 +129,41 @@
         </field>
     </record>
 
+    <!-- ── Template 3b: Thư mời nhận việc — Khối Giảng dạy (không kèm COM Sales) ── -->
+    <record id="email_template_job_offer_teaching" model="mail.template">
+        <field name="name">Thư mời nhận việc (Khối Giảng dạy) - Học Bá</field>
+        <field name="model_id" ref="hr_recruitment.model_hr_applicant"/>
+        <field name="subject">[HỌC BÁ EDUCATION] - THƯ MỜI HỢP TÁC / NHẬN VIỆC VỊ TRÍ {{ object.offer_order_job_title or (object.job_id.name if object.job_id else '') }}</field>
+        <field name="email_to">{{ object.email_from or '' }}</field>
+        <field name="body_html" type="html">
+<div style="font-family: Arial, sans-serif; font-size: 14px; line-height: 1.8; color: #333333;">
+    <p>Thân gửi Thầy/Cô <strong>{{ object.partner_name or '' }}</strong>,</p>
+    <p><strong>Chúc mừng Thầy/Cô đã vượt qua vòng phỏng vấn và dạy thử tại Học Bá Education!</strong></p>
+    <p>
+        Học Bá trân trọng mời Thầy/Cô đồng hành giảng dạy ở vị trí
+        <strong>{{ object.offer_order_job_title or (object.job_id.name if object.job_id else '') }}</strong>.
+    </p>
+    <p><strong>Thông tin tiếp nhận &amp; chế độ thù lao:</strong></p>
+    <ul>
+        <li><strong>Ngày dự kiến nhận việc / nhận lớp:</strong> {{ object.start_date.strftime('%d/%m/%Y') if object.start_date else (object.offer_order_start_date.strftime('%d/%m/%Y') if object.offer_order_start_date else 'ngày .../.../...') }}</li>
+        <li><strong>Chế độ thù lao &amp; cơ cấu dạy:</strong> {{ object.offer_content or object.offer_order_salary_detail or 'Theo khung đơn giá từng cấp khóa học đã trao đổi' }}</li>
+        <li><strong>Địa điểm / Hình thức làm việc:</strong> Tầng 2, Tòa IP3, Imperial 360 Giải Phóng, Thanh Xuân, Hà Nội (hoặc Online theo phân công Giáo vụ)</li>
+        <li><strong>Liên hệ tiếp nhận:</strong> Bộ phận HCNS &amp; Giáo vụ Học Bá – 0356960580</li>
+    </ul>
+    <p>Vui lòng phản hồi email này để xác nhận lịch nhận việc và nhận phân công lớp giảng dạy.</p>
+    <p>Hẹn gặp Thầy/Cô tại Học Bá Education!</p>
+    <p>Trân trọng,</p>
+    <hr style="border: none; border-top: 1px solid #cccccc; margin: 16px 0;"/>
+    <p style="color: #555555;">
+        <strong>Bộ phận Tuyển Dụng Tiếng Trung Học Bá</strong><br/>
+        Email: <a href="mailto:hocbahcns@gmail.com">hocbahcns@gmail.com</a><br/>
+        Hotline: +8498 429 01 68 / 0356 960 580<br/>
+        Address: 360 Giải Phóng, Thanh Xuân, Hà Nội
+    </p>
+</div>
+        </field>
+    </record>
+
     <!-- ── Template 4: Chào mừng đến với Học Bá ── -->
     <record id="email_template_welcome" model="mail.template">
         <field name="name">Chào mừng đến với Học Bá</field>

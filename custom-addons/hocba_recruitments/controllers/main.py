@@ -7,7 +7,7 @@ from psycopg2 import IntegrityError
 from odoo import http, fields
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.http import request
-from odoo.tools.mail import is_html_empty, plaintext2html
+from odoo.tools.mail import html2plaintext, is_html_empty, plaintext2html
 
 from ..models.hr_job import HB_TEACHING_LEVELS
 from ..models.hb_interview_slot import (
@@ -39,6 +39,8 @@ APP_FORM_FIELDS = {
     'dateReceived': ('date_received', 'str'),
     'ctv': ('ctv_tuyen_dung', 'str'),
     'cvLink': ('cv_link', 'str'),
+    # Lọc CV 2 lớp (PRD FR-REC-008): HR User sơ lọc -> Trưởng phòng duyệt
+    'hrScreenResult': ('hr_screen_result', 'str'),
     'cvResult': ('cv_filter_result', 'str'),
     'cvNote': ('cv_note', 'str'),
     'callStatus': ('call_status', 'str'),
@@ -49,12 +51,44 @@ APP_FORM_FIELDS = {
     # Sheet 7.5/7.6 — Phỏng vấn & Offer
     'attendanceStatus': ('attendance_status', 'str'),
     'interviewResult': ('interview_result', 'str'),
+    # Offer Order (PRD FR-REC-014)
+    'offerOrderJobTitle': ('offer_order_job_title', 'str'),
+    'offerOrderLevel': ('offer_order_level', 'str'),
+    'offerOrderEmploymentType': ('offer_order_employment_type', 'str'),
+    'offerOrderSalary': ('offer_order_salary', 'float'),
+    'offerOrderSalaryDetail': ('offer_order_salary_detail', 'str'),
+    'offerOrderProbationMonths': ('offer_order_probation_months', 'num'),
+    'offerOrderStartDate': ('offer_order_start_date', 'str'),
+    'offerOrderNote': ('offer_order_note', 'str'),
+    # Offer chính thức (chỉ HR User / HR Manager)
     'offerContent': ('offer_content', 'str'),
     'startDate': ('start_date', 'str'),
     'offerNote': ('offer_note', 'str'),
     'candidateConfirmed': ('candidate_confirmed', 'str'),
+    'offerStatus': ('offer_status', 'str'),
+    'offerDeclineReason': ('offer_decline_reason', 'str'),
     'onboardResult': ('onboard_result', 'str'),
 }
+
+# Các trường Trưởng phòng / Giáo vụ được phép ghi trên hr.applicant (PRD FR-REC-002).
+LINE_MANAGER_APP_FIELDS = frozenset({
+    'cv_filter_result', 'cv_note',
+    'attendance_status', 'interview_result',
+    'offer_order_job_title', 'offer_order_level', 'offer_order_employment_type',
+    'offer_order_salary', 'offer_order_salary_detail',
+    'offer_order_probation_months', 'offer_order_start_date', 'offer_order_note',
+})
+
+OFFER_ORDER_EDIT_FIELDS = frozenset({
+    'offer_order_job_title', 'offer_order_level', 'offer_order_employment_type',
+    'offer_order_salary', 'offer_order_salary_detail',
+    'offer_order_probation_months', 'offer_order_start_date', 'offer_order_note',
+})
+
+# Các trường thuộc trách nhiệm chuyên môn của Trưởng phòng (HR User sửa hộ cần allow_hr_proxy + Audit Log).
+PROXY_GUARDED_FIELDS = frozenset({
+    'cv_filter_result', 'interview_result',
+}) | OFFER_ORDER_EDIT_FIELDS
 
 # Map key payload (camelCase) -> field hr.job cho form Thêm/Sửa vị trí.
 JOB_FORM_FIELDS = {
@@ -100,10 +134,11 @@ REQUEST_ACTIONS = {
     'reset': 'action_reset_draft',
 }
 
-# Tách vai theo sheet quy trình: TBP (người order) chỉ GỬI DUYỆT; DUYỆT / TỪ
-# CHỐI / ĐÓNG / MỞ LẠI NHÁP là việc của BP tuyển dụng/HR (_is_hr).
-# `reset` vào nhóm này từ 2026-08-26: mở lại nháp đụng tới chỉ tiêu tuyển đã
-# cộng cho vị trí, không phải thao tác của người order.
+# Phân tách hành động Phiếu Order theo mô hình 3 vai trò (PRD FR-REC-004):
+# - submit : Trưởng phòng / Giáo vụ / HR tạo & gửi duyệt
+# - approve / refuse / reset : CHỈ HR Manager / Admin (kiểm soát định biên & chỉ tiêu)
+# - close  : HR User / HR Manager / Admin
+REQUEST_HR_MANAGER_ACTIONS = frozenset({'approve', 'refuse', 'reset'})
 REQUEST_HR_ACTIONS = frozenset({'approve', 'refuse', 'close', 'reset'})
 
 
@@ -164,6 +199,9 @@ class HocBaTuyenDung(http.Controller):
         'email_template_job_offer': (
             ['hb_stage_interview', 'hb_stage_result'], 'hb_stage_offer',
             'Do đã gửi thư mời nhận việc.'),
+        'email_template_job_offer_teaching': (
+            ['hb_stage_interview', 'hb_stage_result'], 'hb_stage_offer',
+            'Do đã gửi thư mời nhận việc (Khối Giảng dạy).'),
     }
 
     def _apply_mail_stage_rule(self, tmpl, applicants):
@@ -179,6 +217,21 @@ class HocBaTuyenDung(http.Controller):
                                   raise_if_not_found=False)
             if ref and ref.id == tmpl.id:
                 applicants._hb_advance_stage(src, dst, reason)
+                if xmlid == 'email_template_interview_invite':
+                    for a in applicants:
+                        a._hb_notify(
+                            a._hb_line_manager_users(), 'interview_scheduled', 'info',
+                            'Đã gửi thư mời phỏng vấn cho ứng viên',
+                            '%s · %s · %s %s' % (
+                                a.partner_name or a.display_name,
+                                a.job_id.name or '',
+                                a.interview_time or '',
+                                _d(a.interview_date) or ''),
+                            target_tab='interviews', dedup_suffix='pv_sched')
+                elif xmlid in ('email_template_job_offer', 'email_template_job_offer_teaching'):
+                    for a in applicants:
+                        if not a.offer_status or a.offer_status == 'pending':
+                            a.write({'offer_status': 'sent'})
                 return
 
     def _has_recruit_group(self):
@@ -186,39 +239,58 @@ class HocBaTuyenDung(http.Controller):
         return (u.has_group('hr_recruitment.group_hr_recruitment_user')
                 or u.has_group('hr_recruitment.group_hr_recruitment_manager'))
 
-    def _is_hr(self):
-        """HR toàn quyền tuyển dụng (xem/sửa mọi phòng ban)."""
-        u = request.env.user
-        return (u.has_group('base.group_system')
-                or u.has_group('hr.group_hr_manager')
-                or self._has_recruit_group())
-
     def _is_admin(self):
         """Chỉ Admin hệ thống."""
         return request.env.user.has_group('base.group_system')
 
-    def _can_config(self):
-        """Sửa được màn Cấu hình tuyển dụng — Admin hoặc HR Manager.
-
-        Spec v1.2 (2026-08-03, user yêu cầu) nới từ CHỈ Admin xuống thêm HR
-        Manager, cho khớp "Cấu hình nhận việc" (need 'hrm' trên sidebar).
-        KHÔNG mở cho nhóm tuyển dụng (group_hr_recruitment_user): họ dùng quy
-        trình hằng ngày, không phải người được đổi quy trình/hạn xử lý.
-        """
+    def _is_hr_manager(self):
+        """HR Manager hoặc Admin — duyệt phiếu Order, duyệt Offer Order, Blacklist, Cấu hình."""
         u = request.env.user
-        return (u.has_group('base.group_system')
-                or u.has_group('hr.group_hr_manager'))
+        return u.has_group('base.group_system') or u.has_group('hr.group_hr_manager')
+
+    def _is_hr_user(self):
+        """HR User / Chuyên viên tuyển dụng (gồm cả HR Manager/Admin) — phạm vi toàn công ty."""
+        u = request.env.user
+        return (self._is_hr_manager()
+                or u.has_group('hr.group_hr_user')
+                or self._has_recruit_group())
+
+    def _is_hr(self):
+        """Alias tương thích ngược cho nhóm phòng Nhân sự (toàn công ty)."""
+        return self._is_hr_user()
+
+    def _can_config(self):
+        """Sửa được màn Cấu hình tuyển dụng — Admin hoặc HR Manager."""
+        return self._is_hr_manager()
+
+    def _is_giaovu(self):
+        """Giáo vụ (hocba_employees.group_hocba_giaovu) — quản lý khối Giảng viên."""
+        return request.env.user.has_group('hocba_employees.group_hocba_giaovu')
+
+    def _teaching_department_ids(self):
+        """Các phòng ban khối Giảng viên / Đào tạo mà Giáo vụ phụ trách."""
+        Dept = request.env['hr.department'].sudo()
+        all_depts = Dept.search([])
+        matched = all_depts.filtered(lambda d: any(
+            k in (' '.join(filter(None, [d.name, getattr(d, 'x_function_desc', '')])).lower())
+            for k in ('giảng viên', 'giáo viên', 'đào tạo', 'sản phẩm', 'r&d', 'học thuật')
+        ))
+        return matched.ids
 
     def _managed_department_ids(self):
-        """Phòng ban (gồm phòng con) mà user làm trưởng phòng (manager_id)."""
-        emp = request.env.user.employee_id
-        if not emp:
-            return []
+        """Phòng ban (gồm phòng con) mà user làm trưởng phòng (manager_id) hoặc Giáo vụ."""
         Dept = request.env['hr.department'].sudo()
-        managed = Dept.search([('manager_id', '=', emp.id)])
-        if not managed:
+        seed_ids = set()
+        emp = request.env.user.employee_id
+        if emp:
+            managed = Dept.search([('manager_id', '=', emp.id)])
+            seed_ids.update(managed.ids)
+        if self._is_giaovu():
+            seed_ids.update(self._teaching_department_ids())
+        if not seed_ids:
             return []
-        result, frontier = set(managed.ids), managed
+        result = set(seed_ids)
+        frontier = Dept.browse(list(seed_ids))
         while frontier:
             children = Dept.search([('parent_id', 'in', frontier.ids)])
             frontier = children.filtered(lambda d: d.id not in result)
@@ -228,10 +300,51 @@ class HocBaTuyenDung(http.Controller):
     def _is_dept_manager(self):
         return bool(self._managed_department_ids())
 
+    def _is_line_manager(self):
+        """Trưởng phòng / Giáo vụ (không thuộc nhóm phòng Nhân sự)."""
+        return (not self._is_hr_user()) and self._is_dept_manager()
+
     def _is_recruiter(self):
-        """Có quyền thao tác tuyển dụng (thêm/sửa/xóa/đổi stage):
-        HR toàn quyền hoặc trưởng phòng (giới hạn phòng ban mình)."""
-        return self._is_hr() or self._is_dept_manager()
+        """Có quyền truy cập phân hệ Tuyển dụng (HR toàn công ty hoặc TP/Giáo vụ phòng mình)."""
+        return self._is_hr_user() or self._is_dept_manager()
+
+    def _can_access_recruitment(self):
+        """Chốt chặn PII (PRD FR-REC-005): chỉ HR User/Manager hoặc TP/Giáo vụ được đọc dữ liệu UV."""
+        return self._is_hr_user() or self._is_dept_manager()
+
+    def _capabilities(self):
+        """Bộ cờ quyền chi tiết cho SPA (PRD FR-REC-007)."""
+        is_hrm = self._is_hr_manager()
+        is_hru = self._is_hr_user()
+        is_lm = self._is_line_manager()
+        allow_proxy = request.env['hr.applicant']._hb_allow_hr_proxy()
+        return {
+            'isAdmin': self._is_admin(),
+            'isHrManager': is_hrm,
+            'isHrUser': is_hru,
+            'isLineManager': is_lm,
+            'isGiaovu': self._is_giaovu(),
+            'canManageJd': is_hru,
+            'canCreateRequest': is_hru or is_lm,
+            'canApproveRequest': is_hrm,
+            'canCloseRequest': is_hru,
+            'canUploadCv': is_hru,
+            'canChangeStage': is_hru,
+            'canScreenCv': is_hru,
+            'canReviewCv': is_lm or is_hrm or (is_hru and allow_proxy),
+            'canBlacklist': is_hrm,
+            'canManageSlots': self._can_manage_slots(),
+            'canBookSlot': is_hru,
+            'canEvaluateInterview': is_lm or is_hrm or (is_hru and allow_proxy),
+            'canSubmitOfferOrder': is_lm or is_hrm or (is_hru and allow_proxy),
+            'canApproveOfferOrder': is_hrm,
+            'canReturnOfferOrder': is_hru,
+            'canManageOffer': is_hru,
+            'canCreateEmployee': is_hru,
+            'canManageMail': is_hru,
+            'canConfig': self._can_config(),
+            'allowHrProxy': allow_proxy,
+        }
 
     def _dept_scope_ids(self):
         """Phạm vi phòng ban được phép thao tác.
@@ -261,7 +374,7 @@ class HocBaTuyenDung(http.Controller):
         env = request.env
         return dict(env[model]._fields[fname]._description_selection(env))
 
-    def _cv_row(self, a):
+    def _cv_row(self, a, dup_map=None, detail=False):
         """Một dòng CV cho SPA (wire format camelCase) — dùng cho cả list & detail."""
         Att = request.env['ir.attachment'].sudo()
         att = Att.search(
@@ -273,6 +386,9 @@ class HocBaTuyenDung(http.Controller):
             att = Att.search(
                 [('res_model', '=', 'hr.applicant'), ('res_id', '=', a.id)],
                 order='id desc', limit=1)
+        dup = (dup_map.get(a.id) if dup_map is not None
+               else a._hb_duplicate_map(a).get(a.id)) or {}
+        oo_flags = a._hb_offer_order_flags()
         row = {
             'id': a.id,
             'dateReceived': _d(a.date_received or (a.create_date and a.create_date.date())),
@@ -288,8 +404,17 @@ class HocBaTuyenDung(http.Controller):
             'cvFileId': att.id or False,
             'cvFileName': att.name or '',
             'cvFileUrl': ('/web/content/%s?download=false' % att.id) if att else '',
+            # Lọc CV 2 lớp + Trùng lặp + Blacklist (PRD v3.0)
+            'hrScreenResult': a.hr_screen_result or 'pending',
             'cvResult': a.cv_filter_result or '',
             'cvNote': a.cv_note or '',
+            'isBlacklisted': bool(a.is_blacklisted),
+            'blacklistReason': a.blacklist_reason or '',
+            'blacklistedBy': a.blacklisted_by.name or '',
+            'blacklistedAt': self._fmt_dt(a.blacklisted_at),
+            'duplicateCount': dup.get('duplicateCount', 0),
+            'matchedBlacklist': bool(dup.get('matchedBlacklist')),
+            'matchedBlacklistReason': dup.get('blacklistReason', ''),
             'callStatus': a.call_status or '',
             'interviewDate': _d(a.interview_date),
             'interviewTime': a.interview_time or '',
@@ -297,45 +422,62 @@ class HocBaTuyenDung(http.Controller):
             'stageId': a.stage_id.id or False,
             'stage': a.stage_id.name or '',
             'stageRef': self._stage_refs().get(a.stage_id.id, ''),
-            # Phỏng vấn & Offer (Sheet 7.5/7.6)
+            # Phỏng vấn & Offer Order (PRD v3.0)
             'attendanceStatus': a.attendance_status or '',
             'interviewResult': a.interview_result or '',
+            'offerOrderState': a.offer_order_state or 'none',
+            'offerOrderJobTitle': a.offer_order_job_title or '',
+            'offerOrderLevel': a.offer_order_level or '',
+            'offerOrderEmploymentType': a.offer_order_employment_type or 'fulltime',
+            'offerOrderSalary': a.offer_order_salary or 0,
+            'offerOrderSalaryDetail': a.offer_order_salary_detail or '',
+            'offerOrderProbationMonths': a.offer_order_probation_months or 0,
+            'offerOrderStartDate': _d(a.offer_order_start_date),
+            'offerOrderNote': a.offer_order_note or '',
+            'offerOrderReturnReason': a.offer_order_return_reason or '',
+            'offerOrderSubmittedBy': a.offer_order_submitted_by.name or '',
+            'offerOrderApprovedBy': a.offer_order_approved_by.name or '',
+            'offerOrderFlags': oo_flags,
+            # Offer chính thức & Nhận việc
             'offerContent': a.offer_content or '',
             'startDate': _d(a.start_date),
             'offerNote': a.offer_note or '',
             'candidateConfirmed': a.candidate_confirmed or '',
+            'offerStatus': a.offer_status or '',
+            'offerDeclineReason': a.offer_decline_reason or '',
             'onboardResult': a.onboard_result or '',
+            'probationResult': a.probation_result or '',
             # Liên kết hồ sơ nhân viên (sau khi nhận việc)
             'employeeId': a.employee_id.id or False,
             'employeeName': a.employee_id.name or '',
             'employeeCode': a.employee_id.x_employee_code or '',
+            'employeeStatus': a.employee_id.x_employment_status or '',
         }
+        if detail:
+            row['previousApplications'] = a._hb_previous_applications()
+            row['auditLogs'] = self._applicant_audit_logs(a)
         # SLA theo bước (spec 2026-07-23-recruitment-config-design.md)
         days, sla, overdue = a._hb_sla_state()
         row.update({'daysInStage': days, 'slaDays': sla, 'slaOverdue': overdue})
         return row
 
     def _meta(self):
-        """Stages + jobs + nhãn select — cho kanban và form Thêm/Sửa.
-
-        `jobs` lọc theo phạm vi phòng ban như _req_meta/_job_meta: ô "Vị trí ứng
-        tuyển" của trưởng phòng chỉ liệt kê vị trí phòng mình, khớp với guard
-        403 ở api_recruitment_cv_create. Bước (stages) là cấu hình quy trình
-        dùng chung toàn hệ thống nên KHÔNG lọc.
-        """
+        """Stages + jobs + nhãn select + capabilities — cho kanban và form Thêm/Sửa."""
         env = request.env
         scope = self._dept_scope_ids()
         job_domain = [] if scope is None else [('department_id', 'in', scope)]
         stages = env['hr.recruitment.stage'].sudo().search([], order='sequence, id')
         jobs = env['hr.job'].sudo().search(job_domain, order='name')
-        # Ô "Đợt tuyển" ở form CV: chỉ liệt kê phiếu ĐANG TUYỂN — gán CV vào đợt
-        # đã đóng là sửa lại số liệu của đợt đã chốt, không phải việc thường ngày.
         req_domain = [('state', '=', 'recruiting')]
         if scope is not None:
             req_domain.append(('department_id', 'in', scope))
         reqs = env['hb.recruitment.request'].sudo().search(
             req_domain, order='id desc')
+        Applicant = env['hr.applicant']
         return {
+            'capabilities': self._capabilities(),
+            'cvRoutingMode': Applicant._hb_cv_routing_mode(),
+            'offerOrderApprovalMode': Applicant._hb_offer_order_approval_mode(),
             'stages': [{'id': s.id, 'name': s.name, 'sequence': s.sequence,
                         'hiredStage': bool(s.hired_stage), 'slaDays': s.sla_days or 0,
                         'ref': self._stage_refs().get(s.id, '')}
@@ -345,31 +487,30 @@ class HocBaTuyenDung(http.Controller):
                           'jobId': q.job_id.id or False,
                           'jobTitle': q.job_title or '',
                           'qty': q.qty_expected or 0,
+                          'salaryTo': q.salary_to or 0,
+                          'level': q.level or '',
                           'deadline': _d(q.expected_start_date)} for q in reqs],
+            'hrScreenLabels': self._sel_labels('hr.applicant', 'hr_screen_result'),
             'cvResultLabels': self._sel_labels('hr.applicant', 'cv_filter_result'),
             'callStatusLabels': self._sel_labels('hr.applicant', 'call_status'),
             'attendanceLabels': self._sel_labels('hr.applicant', 'attendance_status'),
             'interviewResultLabels': self._sel_labels('hr.applicant', 'interview_result'),
+            'offerOrderStateLabels': self._sel_labels('hr.applicant', 'offer_order_state'),
+            'offerOrderEmploymentTypeLabels': self._sel_labels('hr.applicant', 'offer_order_employment_type'),
+            'offerOrderLevelLabels': self._sel_labels('hr.applicant', 'offer_order_level'),
+            'offerStatusLabels': self._sel_labels('hr.applicant', 'offer_status'),
             'onboardResultLabels': self._sel_labels('hr.applicant', 'onboard_result'),
+            'probationResultLabels': self._sel_labels('hr.applicant', 'probation_result'),
         }
 
     def _app_vals(self, payload):
-        """Lọc payload -> vals hr.applicant (whitelist + ép kiểu).
-
-        Giá trị Selection sai được chặn ngay ở đây thành UserError: hai endpoint
-        gọi hàm này đều bắt UserError trả 400, còn để ORM tự vỡ thì ra ValueError
-        → 500, SPA chỉ thấy "lỗi máy chủ" thay vì biết mình gửi sai.
-        """
+        """Lọc payload -> vals hr.applicant (whitelist + ép kiểu)."""
         model_fields = request.env['hr.applicant']._fields
         vals = {}
         for key, (field, typ) in APP_FORM_FIELDS.items():
             if key not in payload:
                 continue
-            v = payload[key]
-            if typ == 'int':
-                vals[field] = int(v) if v else False
-            else:
-                vals[field] = v if v not in ('', None) else False
+            vals[field] = _conv(typ, payload[key])
             f = model_fields.get(field)
             if f and f.type == 'selection' and vals[field]:
                 allowed = [k for k, _l in (f.selection or [])]
@@ -381,45 +522,45 @@ class HocBaTuyenDung(http.Controller):
     @http.route('/hocba-hrm/api/recruitment/cv', auth='user',
                 type='http', methods=['GET'])
     def api_recruitment_cv(self, **kw):
-        """Danh sách CV ứng viên cho tab "Danh sách CV" (list + kanban).
-        Trưởng phòng chỉ thấy ứng viên thuộc phòng ban mình quản lý."""
+        """Danh sách CV ứng viên (PRD FR-REC-005: chặn PII user ngoài phạm vi)."""
+        if not self._can_access_recruitment():
+            return self._forbidden('Bạn không có quyền xem dữ liệu hồ sơ ứng viên.')
         env = request.env
         scope = self._dept_scope_ids()
         domain = []
         if scope is not None:
             domain = ['|', ('department_id', 'in', scope),
                       ('job_id.department_id', 'in', scope)]
-        # Ứng viên mới nhất lên đầu. KHÔNG dùng order SQL vì Postgres xếp
-        # NULLS FIRST với DESC ⇒ ứng viên bỏ trống "Ngày nhận CV" nhảy lên đầu
-        # bảng, đè cả CV vừa nhập hôm nay. Thiếu date_received thì lấy ngày tạo
-        # bản ghi làm mốc (vẫn là "mới" theo nghĩa vừa vào hệ thống).
         applicants = env['hr.applicant'].sudo().search(domain).sorted(
             key=lambda a: (a.date_received
                            or (a.create_date and a.create_date.date())
                            or date.min, a.id),
             reverse=True)
+        dup_map = env['hr.applicant']._hb_duplicate_map(applicants)
         data = {'isRecruiter': self._is_recruiter(),
-                'rows': [self._cv_row(a) for a in applicants]}
+                'rows': [self._cv_row(a, dup_map=dup_map) for a in applicants]}
         data.update(self._meta())
         return request.make_json_response(data)
 
     @http.route('/hocba-hrm/api/recruitment/applicant/<int:app_id>', auth='user',
                 type='http', methods=['GET'])
     def api_recruitment_applicant(self, app_id, **kw):
-        """Chi tiết một CV/ứng viên."""
+        """Chi tiết một CV/ứng viên (kèm lịch sử hồ sơ trùng SĐT/Email)."""
+        if not self._can_access_recruitment():
+            return self._forbidden('Bạn không có quyền xem dữ liệu hồ sơ ứng viên.')
         a = request.env['hr.applicant'].sudo().browse(app_id)
         if not a.exists():
             return request.make_json_response({'error': 'not_found'}, status=404)
         if not self._dep_in_scope(self._applicant_dep_id(a)):
             return self._forbidden()
-        return request.make_json_response(self._cv_row(a))
+        return request.make_json_response(self._cv_row(a, detail=True))
 
     @http.route('/hocba-hrm/api/recruitment/cv', auth='user',
                 type='http', methods=['POST'], csrf=False)
     def api_recruitment_cv_create(self, **kw):
-        """Thêm CV thủ công (chỉ nhóm tuyển dụng)."""
-        if not self._is_recruiter():
-            return request.make_json_response({'error': 'forbidden'}, status=403)
+        """Thêm CV thủ công — chỉ HR User / HR Manager (PRD FR-REC-002)."""
+        if not self._is_hr_user():
+            return self._forbidden('Chỉ bộ phận HCNS (HR User / HR Manager) mới được tạo hồ sơ CV.')
         payload = request.get_json_data()
         try:
             vals = self._app_vals(payload)
@@ -430,15 +571,7 @@ class HocBaTuyenDung(http.Controller):
             return request.make_json_response(
                 {'error': 'bad_request', 'message': 'Vui lòng nhập họ tên ứng viên.'},
                 status=400)
-        if not self._is_hr():
-            job_id = vals.get('job_id')
-            dep_id = (request.env['hr.job'].sudo().browse(job_id).department_id.id
-                      if job_id else False)
-            if not self._dep_in_scope(dep_id):
-                return self._forbidden('Vị trí không thuộc phòng ban bạn quản lý.')
         Applicant = request.env['hr.applicant'].sudo()
-        # hr.applicant.name (tiêu đề đơn) tồn tại ở các bản Odoo cũ và bắt buộc;
-        # Odoo 19 đã bỏ field này (dùng partner_name) -> chỉ set khi model còn field 'name'.
         if 'name' in Applicant._fields:
             vals.setdefault('name', vals['partner_name'])
         try:
@@ -447,28 +580,65 @@ class HocBaTuyenDung(http.Controller):
             request.env.cr.rollback()
             return request.make_json_response(
                 {'error': 'rejected', 'message': str(ex)}, status=400)
-        return request.make_json_response(self._cv_row(a))
+        return request.make_json_response(self._cv_row(a, detail=True))
 
     @http.route('/hocba-hrm/api/recruitment/applicant/<int:app_id>', auth='user',
                 type='http', methods=['POST'], csrf=False)
     def api_recruitment_applicant_update(self, app_id, **kw):
-        """Cập nhật CV/ứng viên (chỉ nhóm tuyển dụng)."""
-        if not self._is_recruiter():
-            return request.make_json_response({'error': 'forbidden'}, status=403)
+        """Cập nhật CV/ứng viên theo ma trận 3 vai trò (PRD FR-REC-002, FR-REC-013)."""
+        if not self._can_access_recruitment():
+            return self._forbidden('Bạn không có quyền cập nhật hồ sơ ứng viên.')
         a = request.env['hr.applicant'].sudo().browse(app_id)
         if not a.exists():
             return request.make_json_response({'error': 'not_found'}, status=404)
         if not self._dep_in_scope(self._applicant_dep_id(a)):
             return self._forbidden()
+        payload = request.get_json_data() or {}
         try:
-            vals = self._app_vals(request.get_json_data())
+            vals = self._app_vals(payload)
         except UserError as ex:
             return request.make_json_response(
                 {'error': 'bad_request', 'message': str(ex)}, status=400)
-        if not self._is_hr() and vals.get('job_id'):
-            new_dep = request.env['hr.job'].sudo().browse(vals['job_id']).department_id.id
-            if not self._dep_in_scope(new_dep):
-                return self._forbidden('Vị trí không thuộc phòng ban bạn quản lý.')
+        if self._is_line_manager():
+            disallowed = set(vals.keys()) - LINE_MANAGER_APP_FIELDS
+            if disallowed:
+                return self._forbidden(
+                    'Trưởng phòng / Giáo vụ chỉ được cập nhật duyệt CV, kết quả phỏng vấn '
+                    'và Đề xuất Offer (không được chỉnh thông tin nghiệp vụ của HR).')
+            if (set(vals.keys()) & OFFER_ORDER_EDIT_FIELDS) and a.offer_order_state in ('submitted', 'approved'):
+                return request.make_json_response(
+                    {'error': 'rejected',
+                     'message': 'Đề xuất Offer đã gửi / đã duyệt — không thể tự chỉnh sửa.'},
+                    status=400)
+        elif not self._is_hr_manager():
+            # HR User thao tác hộ bước chuyên môn của Trưởng phòng:
+            # Chỉ tính là thao tác proxy khi giá trị trường THỰC SỰ thay đổi,
+            # tránh chặn nhầm khi HR User mở form Chỉnh sửa CV để sửa SĐT/Email.
+            changed_proxy = set()
+            for fname in list(vals.keys()):
+                if fname not in PROXY_GUARDED_FIELDS:
+                    continue
+                cur = a[fname]
+                new = vals[fname]
+                cur_norm = '' if cur in (False, None) else str(cur)
+                new_norm = '' if new in (False, None) else str(new)
+                if cur_norm == new_norm:
+                    vals.pop(fname, None)
+                else:
+                    changed_proxy.add(fname)
+            if changed_proxy:
+                if not request.env['hr.applicant']._hb_allow_hr_proxy():
+                    return self._forbidden(
+                        'Hệ thống đang tắt chế độ cho HR User thao tác hộ bước duyệt CV / đánh giá PV '
+                        'của Trưởng phòng (allow_hr_proxy = Off).')
+                dept = a.department_id or a.job_id.department_id
+                if dept and dept.manager_id and dept.manager_id.user_id.id != request.env.uid:
+                    proxy_reason = (payload.get('proxyReason') or '').strip()
+                    a.message_post(body=Markup(
+                        '<p>📝 <b>Audit Log (Thao tác hộ):</b> HR User <b>%s</b> cập nhật thay Trưởng phòng '
+                        '(%s)%s.</p>'
+                    ) % (request.env.user.name, ', '.join(sorted(changed_proxy)),
+                         ' — Lý do: %s' % proxy_reason if proxy_reason else ''))
         try:
             if vals:
                 a.write(vals)
@@ -476,20 +646,17 @@ class HocBaTuyenDung(http.Controller):
             request.env.cr.rollback()
             return request.make_json_response(
                 {'error': 'rejected', 'message': str(ex)}, status=400)
-        return request.make_json_response(self._cv_row(a))
+        return request.make_json_response(self._cv_row(a, detail=True))
 
     @http.route('/hocba-hrm/api/recruitment/applicant/<int:app_id>/cv-file',
                 auth='user', type='http', methods=['POST'], csrf=False)
     def api_recruitment_applicant_cv_upload(self, app_id, **kw):
-        """Tải lên file CV (PDF…) cho ứng viên — lưu thành ir.attachment (chỉ nhóm tuyển dụng).
-        Đánh dấu description='hb_cv' để phân biệt với file đính kèm khác."""
-        if not self._is_recruiter():
-            return request.make_json_response({'error': 'forbidden'}, status=403)
+        """Tải lên file CV (PDF…) — chỉ HR User / HR Manager (PRD FR-REC-002)."""
+        if not self._is_hr_user():
+            return self._forbidden('Chỉ bộ phận HCNS (HR User / HR Manager) mới được tải lên file CV.')
         a = request.env['hr.applicant'].sudo().browse(app_id)
         if not a.exists():
             return request.make_json_response({'error': 'not_found'}, status=404)
-        if not self._dep_in_scope(self._applicant_dep_id(a)):
-            return self._forbidden()
         f = request.httprequest.files.get('file')
         if not f:
             return request.make_json_response(
@@ -502,7 +669,6 @@ class HocBaTuyenDung(http.Controller):
             return request.make_json_response(
                 {'error': 'too_large', 'message': 'File vượt quá 15MB.'}, status=400)
         try:
-            # Xoá file CV cũ (giữ 1 file CV mới nhất) rồi tạo file mới.
             request.env['ir.attachment'].sudo().search([
                 ('res_model', '=', 'hr.applicant'), ('res_id', '=', a.id),
                 ('description', '=', 'hb_cv')]).unlink()
@@ -518,19 +684,17 @@ class HocBaTuyenDung(http.Controller):
             request.env.cr.rollback()
             return request.make_json_response(
                 {'error': 'rejected', 'message': str(ex)}, status=400)
-        return request.make_json_response(self._cv_row(a))
+        return request.make_json_response(self._cv_row(a, detail=True))
 
     @http.route('/hocba-hrm/api/recruitment/applicant/<int:app_id>/stage',
                 auth='user', type='http', methods=['POST'], csrf=False)
     def api_recruitment_applicant_stage(self, app_id, **kw):
-        """Đổi stage (kéo-thả kanban) — chỉ nhóm tuyển dụng."""
-        if not self._is_recruiter():
-            return request.make_json_response({'error': 'forbidden'}, status=403)
+        """Đổi stage (kéo-thả kanban) — chỉ HR User / HR Manager (PRD FR-REC-002)."""
+        if not self._is_hr_user():
+            return self._forbidden('Trưởng phòng / Giáo vụ không kéo-thả trực tiếp stage; bước tự chuyển khi duyệt CV / chấm PV.')
         a = request.env['hr.applicant'].sudo().browse(app_id)
         if not a.exists():
             return request.make_json_response({'error': 'not_found'}, status=404)
-        if not self._dep_in_scope(self._applicant_dep_id(a)):
-            return self._forbidden()
         stage_id = (request.get_json_data() or {}).get('stageId')
         if not stage_id:
             return request.make_json_response({'error': 'bad_request'}, status=400)
@@ -540,7 +704,285 @@ class HocBaTuyenDung(http.Controller):
             request.env.cr.rollback()
             return request.make_json_response(
                 {'error': 'rejected', 'message': str(ex)}, status=400)
-        return request.make_json_response(self._cv_row(a))
+        return request.make_json_response(self._cv_row(a, detail=True))
+
+    @http.route('/hocba-hrm/api/recruitment/applicant/<int:app_id>/blacklist',
+                auth='user', type='http', methods=['POST'], csrf=False)
+    def api_recruitment_applicant_blacklist(self, app_id, **kw):
+        """Gắn / gỡ Danh sách đen (Blacklist) — CHỈ HR Manager / Admin (PRD FR-REC-012)."""
+        if not self._is_hr_manager():
+            return self._forbidden('Chỉ HR Manager / Admin mới được gắn hoặc gỡ Danh sách đen.')
+        a = request.env['hr.applicant'].sudo().browse(app_id)
+        if not a.exists():
+            return request.make_json_response({'error': 'not_found'}, status=404)
+        payload = request.get_json_data() or {}
+        flag = bool(payload.get('isBlacklisted'))
+        reason = (payload.get('reason') or '').strip()
+        if flag and not reason:
+            return request.make_json_response(
+                {'error': 'bad_request', 'message': 'Vui lòng nhập lý do gắn Danh sách đen.'},
+                status=400)
+        vals = {
+            'is_blacklisted': flag,
+            'blacklist_reason': reason if flag else False,
+            'blacklisted_by': request.env.uid if flag else False,
+            'blacklisted_at': fields.Datetime.now() if flag else False,
+        }
+        a.write(vals)
+        a.message_post(body=Markup(
+            '<p>%s <b>%s</b> %s.%s</p>'
+        ) % ('🚫' if flag else '✅', request.env.user.name,
+             'gắn cờ Danh sách đen (Blacklist)' if flag else 'gỡ khỏi Danh sách đen',
+             ' Lý do: %s' % reason if flag else ''))
+        return request.make_json_response(self._cv_row(a, detail=True))
+
+    def _fmt_dt(self, dt):
+        """Datetime UTC -> chuỗi ISO theo múi giờ user (fallback Asia/Ho_Chi_Minh)."""
+        if not dt:
+            return ''
+        tz = self._user_tz()
+        return pytz.UTC.localize(dt).astimezone(tz).isoformat()
+
+    def _applicant_audit_logs(self, a, limit=25):
+        """Lấy lịch sử trao đổi/Audit Log (Chatter) của hồ sơ ứng viên."""
+        msgs = request.env['mail.message'].sudo().search([
+            ('model', '=', 'hr.applicant'),
+            ('res_id', '=', a.id),
+            ('message_type', 'in', ('comment', 'notification')),
+        ], order='date desc, id desc', limit=limit)
+        out = []
+        for m in msgs:
+            text = (html2plaintext(m.body or '') or '').strip()
+            if not text and m.tracking_value_ids:
+                parts = []
+                for tv in m.tracking_value_ids:
+                    fname = tv.field_id.field_description or tv.field_id.name or ''
+                    old_v = tv.old_value_char or tv.old_value_text or tv.old_value_integer or ''
+                    new_v = tv.new_value_char or tv.new_value_text or tv.new_value_integer or ''
+                    if fname:
+                        parts.append('%s: %s → %s' % (fname, old_v or '—', new_v or '—'))
+                text = '; '.join(parts)
+            if not text:
+                continue
+            out.append({
+                'id': m.id,
+                'date': self._fmt_dt(m.date),
+                'author': m.author_id.name or 'Hệ thống',
+                'text': text,
+            })
+        return out
+
+    @http.route('/hocba-hrm/api/recruitment/summary', auth='user',
+                type='http', methods=['GET'])
+    def api_recruitment_summary(self, **kw):
+        """Tổng hợp số việc cần xử lý theo vai trò (Action Queue & badge tab)."""
+        if not self._can_access_recruitment():
+            return self._forbidden('Bạn không có quyền xem dữ liệu tuyển dụng.')
+        env = request.env
+        scope = self._dept_scope_ids()
+        req_domain = [] if scope is None else [('department_id', 'in', scope)]
+        reqs = env['hb.recruitment.request'].sudo().search(req_domain)
+        recruiting_reqs = reqs.filtered(lambda r: r.state == 'recruiting')
+        req_stats = self._request_stats(recruiting_reqs) if recruiting_reqs else {}
+        today = fields.Date.context_today(env.user)
+        late_requests = 0
+        for r in recruiting_reqs:
+            if r.expected_start_date and r.expected_start_date < today:
+                hired = (req_stats.get(r.id) or {}).get('hired', 0)
+                if hired < (r.qty_expected or 0):
+                    late_requests += 1
+
+        app_domain = [] if scope is None else [
+            '|', ('department_id', 'in', scope), ('job_id.department_id', 'in', scope)
+        ]
+        apps = env['hr.applicant'].sudo().search(app_domain)
+        stage_refs = self._stage_refs()
+        wait_screen = 0
+        wait_review = 0
+        wait_schedule = 0
+        wait_eval = 0
+        wait_create_oo = 0
+        wait_approve_oo = 0
+        wait_send_offer = 0
+        sla_overdue = 0
+        for a in apps:
+            if not a.is_blacklisted:
+                if (a.hr_screen_result or 'pending') == 'pending':
+                    wait_screen += 1
+                elif a.hr_screen_result == 'pass' and not a.cv_filter_result:
+                    wait_review += 1
+                if a.cv_filter_result == 'pass' and not a.interview_date and not a.interview_result:
+                    wait_schedule += 1
+                if (a.interview_date or a.attendance_status) and not a.interview_result:
+                    wait_eval += 1
+            if a.interview_result == 'pass':
+                oo = a.offer_order_state or 'none'
+                if oo in ('none', 'returned'):
+                    wait_create_oo += 1
+                elif oo == 'submitted':
+                    wait_approve_oo += 1
+                elif oo == 'approved' and not a.employee_id:
+                    st_ref = stage_refs.get(a.stage_id.id, '')
+                    if st_ref in ('', 'hb_stage_result', 'hb_stage_offer') and not a.offer_status:
+                        wait_send_offer += 1
+            if a._hb_sla_state()[2] > 0:
+                sla_overdue += 1
+
+        bl_count = 0
+        if self._is_hr_user():
+            bl_count = self._applicant_env().search_count([('is_blacklisted', '=', True)])
+
+        return request.make_json_response({
+            'capabilities': self._capabilities(),
+            'counts': {
+                'pendingRequests': len(reqs.filtered(lambda r: r.state == 'submitted')),
+                'recruitingRequests': len(recruiting_reqs),
+                'lateRequests': late_requests,
+                'waitScreen': wait_screen,
+                'waitReview': wait_review,
+                'waitSchedule': wait_schedule,
+                'waitEval': wait_eval,
+                'waitCreateOfferOrder': wait_create_oo,
+                'waitApproveOfferOrder': wait_approve_oo,
+                'waitSendOffer': wait_send_offer,
+                'slaOverdue': sla_overdue,
+                'blacklistCount': bl_count,
+            },
+        })
+
+    @http.route('/hocba-hrm/api/recruitment/blacklist', auth='user',
+                type='http', methods=['GET'])
+    def api_recruitment_blacklist(self, **kw):
+        """Danh sách đen (Blacklist) — gồm cả hồ sơ đã lưu trữ. Chỉ HR User / HR Manager."""
+        if not self._is_hr_user():
+            return self._forbidden('Chỉ bộ phận Nhân sự mới được tra cứu Danh sách đen.')
+        apps = self._applicant_env().search(
+            [('is_blacklisted', '=', True)], order='blacklisted_at desc, id desc')
+        rows = [{
+            'id': a.id,
+            'name': a.partner_name or '',
+            'phone': a.partner_phone or '',
+            'email': a.email_from or '',
+            'jobName': a.job_id.name or '',
+            'depName': (a.department_id or a.job_id.department_id).name or '',
+            'active': bool(a.active),
+            'blacklistReason': a.blacklist_reason or '',
+            'blacklistedBy': a.blacklisted_by.name or '',
+            'blacklistedAt': self._fmt_dt(a.blacklisted_at),
+        } for a in apps]
+        return request.make_json_response({
+            'capabilities': self._capabilities(),
+            'rows': rows,
+        })
+
+    @http.route('/hocba-hrm/api/recruitment/applicant/<int:app_id>/offer-order/submit',
+                auth='user', type='http', methods=['POST'], csrf=False)
+    def api_recruitment_offer_order_submit(self, app_id, **kw):
+        """Gửi Offer Order (Trưởng phòng/Giáo vụ → HR Manager duyệt hoặc thẳng HR User)."""
+        if not self._can_access_recruitment():
+            return self._forbidden()
+        a = request.env['hr.applicant'].sudo().browse(app_id)
+        if not a.exists():
+            return request.make_json_response({'error': 'not_found'}, status=404)
+        if not self._dep_in_scope(self._applicant_dep_id(a)):
+            return self._forbidden()
+        if not self._is_line_manager() and not self._is_hr_manager():
+            if not request.env['hr.applicant']._hb_allow_hr_proxy():
+                return self._forbidden('HR User không được gửi Đề xuất Offer thay Trưởng phòng khi allow_hr_proxy đang tắt.')
+        payload = request.get_json_data() or {}
+        try:
+            vals = self._app_vals(payload)
+            oo_vals = {k: v for k, v in vals.items() if k in OFFER_ORDER_EDIT_FIELDS}
+            if oo_vals:
+                a.write(oo_vals)
+            a.action_submit_offer_order(is_hr_manager=self._is_hr_manager())
+        except (AccessError, ValidationError, UserError) as ex:
+            request.env.cr.rollback()
+            return request.make_json_response(
+                {'error': 'rejected', 'message': str(ex)}, status=400)
+        return request.make_json_response(self._cv_row(a, detail=True))
+
+    @http.route('/hocba-hrm/api/recruitment/applicant/<int:app_id>/offer-order/approve',
+                auth='user', type='http', methods=['POST'], csrf=False)
+    def api_recruitment_offer_order_approve(self, app_id, **kw):
+        """HR Manager duyệt Đề xuất Offer → chuyển HR User (PRD FR-REC-016)."""
+        if not self._is_hr_manager():
+            return self._forbidden('Chỉ HR Manager / Admin mới được phê duyệt Đề xuất Offer.')
+        a = request.env['hr.applicant'].sudo().browse(app_id)
+        if not a.exists():
+            return request.make_json_response({'error': 'not_found'}, status=404)
+        try:
+            a.action_approve_offer_order()
+        except (AccessError, ValidationError, UserError) as ex:
+            request.env.cr.rollback()
+            return request.make_json_response(
+                {'error': 'rejected', 'message': str(ex)}, status=400)
+        return request.make_json_response(self._cv_row(a, detail=True))
+
+    @http.route('/hocba-hrm/api/recruitment/applicant/<int:app_id>/offer-order/return',
+                auth='user', type='http', methods=['POST'], csrf=False)
+    def api_recruitment_offer_order_return(self, app_id, **kw):
+        """HR Manager / HR User trả lại Offer Order để Trưởng phòng điều chỉnh."""
+        if not self._is_hr_user():
+            return self._forbidden('Chỉ bộ phận Nhân sự (HR User / HR Manager) mới được trả lại Đề xuất Offer.')
+        a = request.env['hr.applicant'].sudo().browse(app_id)
+        if not a.exists():
+            return request.make_json_response({'error': 'not_found'}, status=404)
+        reason = ((request.get_json_data() or {}).get('reason') or '').strip()
+        try:
+            a.action_return_offer_order(reason)
+        except (AccessError, ValidationError, UserError) as ex:
+            request.env.cr.rollback()
+            return request.make_json_response(
+                {'error': 'rejected', 'message': str(ex)}, status=400)
+        return request.make_json_response(self._cv_row(a, detail=True))
+
+    @http.route('/hocba-hrm/api/recruitment/applicant/<int:app_id>/to-probation',
+                auth='user', type='http', methods=['POST'], csrf=False)
+    def api_recruitment_to_probation(self, app_id, **kw):
+        """Chuyển ứng viên từ Onboarding → Đang thử việc (không bị báo trễ SLA 2 ngày)."""
+        if not self._is_hr_user():
+            return self._forbidden('Chỉ bộ phận HCNS mới được chuyển bước Đang thử việc.')
+        a = request.env['hr.applicant'].sudo().browse(app_id)
+        if not a.exists():
+            return request.make_json_response({'error': 'not_found'}, status=404)
+        if not a.employee_id:
+            return request.make_json_response(
+                {'error': 'bad_request', 'message': 'Cần tạo hồ sơ nhân viên trước khi chuyển Đang thử việc.'},
+                status=400)
+        a.write({'probation_result': 'in_progress'})
+        a._hb_advance_stage(
+            'hb_stage_onboarding', 'hb_stage_probation',
+            'Đã hoàn tất hội nhập 1–2 ngày đầu — chuyển sang theo dõi Đang thử việc.')
+        return request.make_json_response(self._cv_row(a, detail=True))
+
+    @http.route('/hocba-hrm/api/recruitment/applicant/<int:app_id>/complete-handover',
+                auth='user', type='http', methods=['POST'], csrf=False)
+    def api_recruitment_complete_handover(self, app_id, **kw):
+        """Hoàn tất bàn giao (Hired) cho nhóm GV Thỉnh giảng / CTV / Part-time / TTS (PRD FR-REC-022)."""
+        if not self._is_hr_user():
+            return self._forbidden('Chỉ bộ phận HCNS mới được hoàn tất bàn giao nhân sự.')
+        a = request.env['hr.applicant'].sudo().browse(app_id)
+        if not a.exists():
+            return request.make_json_response({'error': 'not_found'}, status=404)
+        if not a.employee_id:
+            return request.make_json_response(
+                {'error': 'bad_request', 'message': 'Cần tạo hồ sơ nhân viên trước khi hoàn tất bàn giao.'},
+                status=400)
+        is_non_probation = (
+            a.offer_order_employment_type in ('teacher_parttime', 'office_ctv', 'intern')
+            or a.employee_id.x_employment_status in ('ctv', 'parttime', 'intern', 'advisor', 'official')
+        )
+        if not is_non_probation:
+            return request.make_json_response(
+                {'error': 'rejected',
+                 'message': 'Nhân viên Full-time đang thử việc sẽ tự động sang Bàn giao nhân sự khi lên Chính thức bên module Nhân sự.'},
+                status=400)
+        a.write({'probation_result': 'passed'})
+        a._hb_advance_stage(
+            ['hb_stage_onboarding', 'hb_stage_probation'], 'hb_stage_hired',
+            'Hoàn tất bàn giao nhân sự (nhóm CTV / Thỉnh giảng / Part-time / TTS).')
+        return request.make_json_response(self._cv_row(a, detail=True))
 
     def _sync_employee_code_sequence(self):
         """Đẩy sequence mã NV (hocba.employee.code) vượt qua mã lớn nhất đang có.
@@ -563,16 +1005,12 @@ class HocBaTuyenDung(http.Controller):
     @http.route('/hocba-hrm/api/recruitment/applicant/<int:app_id>/create-employee',
                 auth='user', type='http', methods=['POST'], csrf=False)
     def api_recruitment_create_employee(self, app_id, **kw):
-        """Tạo hồ sơ nhân viên từ ứng viên đã nhận việc (chỉ nhóm tuyển dụng).
-        Map sẵn họ tên / vị trí / phòng ban / liên hệ, đặt trạng thái Thử việc,
-        liên kết ngược applicant ↔ employee. Chống tạo trùng: nếu đã có thì trả về luôn."""
-        if not self._is_recruiter():
-            return request.make_json_response({'error': 'forbidden'}, status=403)
+        """Tạo hồ sơ nhân viên từ ứng viên đã nhận việc — chỉ HR User / HR Manager (PRD FR-REC-002, FR-REC-022, FR-REC-023)."""
+        if not self._is_hr_user():
+            return self._forbidden('Chỉ bộ phận HCNS (HR User / HR Manager) mới được tạo hồ sơ nhân viên.')
         a = request.env['hr.applicant'].sudo().browse(app_id)
         if not a.exists():
             return request.make_json_response({'error': 'not_found'}, status=404)
-        if not self._dep_in_scope(self._applicant_dep_id(a)):
-            return self._forbidden()
         # BR-OB-02: chỉ tạo hồ sơ nhân viên khi ứng viên đã xác nhận "Đã đến"
         if a.onboard_result != 'arrived':
             return request.make_json_response({
@@ -593,27 +1031,55 @@ class HocBaTuyenDung(http.Controller):
                 {'error': 'bad_request', 'message': 'Ứng viên chưa có họ tên.'}, status=400)
         # Đồng bộ sequence mã NV để tránh trùng mã đã tồn tại (DB import lệch sequence).
         self._sync_employee_code_sequence()
+        # Ánh xạ loại hình nhân sự từ Offer Order (PRD FR-REC-022)
+        emp_type_map = {
+            'fulltime': 'probation',
+            'teacher_parttime': 'ctv',
+            'office_ctv': 'ctv',
+            'intern': 'intern',
+        }
+        emp_status = emp_type_map.get(a.offer_order_employment_type or 'fulltime', 'probation')
         try:
             emp_vals = {
                 'name': a.partner_name,
                 'job_id': a.job_id.id or False,
-                'job_title': a.job_id.name or False,
+                'job_title': a.offer_order_job_title or a.job_id.name or False,
                 'department_id': self._applicant_dep_id(a) or False,
                 'work_email': a.email_from or False,
                 'work_phone': a.partner_phone or False,
                 'private_email': a.email_from or False,
                 'private_phone': a.partner_phone or False,
-                'x_employment_status': 'probation',
+                'x_employment_status': emp_status,
                 'applicant_ids': [(6, 0, [a.id])],
             }
-            # "Ngày nhận việc" ở Offer → ngày bắt đầu thử việc của hồ sơ NV
-            # (đồng thời là mốc tính các cổng đánh giá thử việc tuần-2/tháng-1).
-            if a.start_date:
+            # Gán loại nhân sự Giáo viên nếu thuộc khối Giảng viên
+            if a._hb_is_teaching_applicant():
+                teacher_type = request.env.ref(
+                    'hocba_employees.employee_type_teacher', raise_if_not_found=False)
+                if teacher_type and 'x_employee_type_id' in request.env['hr.employee']._fields:
+                    emp_vals['x_employee_type_id'] = teacher_type.id
+            if emp_status == 'probation' and a.start_date:
                 emp_vals['x_probation_start'] = a.start_date
             emp = request.env['hr.employee'].sudo().create(emp_vals)
-            # Đảm bảo liên kết ngược (phòng khi o2m không tự set inverse).
             if not a.employee_id:
                 a.write({'employee_id': emp.id})
+            if emp_status == 'probation':
+                a.write({'probation_result': 'in_progress'})
+            # Copy file CV PDF sang hồ sơ nhân viên (PRD FR-REC-023)
+            Att = request.env['ir.attachment'].sudo()
+            cv_att = Att.search([
+                ('res_model', '=', 'hr.applicant'), ('res_id', '=', a.id),
+                ('description', '=', 'hb_cv')], order='id desc', limit=1)
+            if not cv_att:
+                cv_att = Att.search([
+                    ('res_model', '=', 'hr.applicant'), ('res_id', '=', a.id)],
+                    order='id desc', limit=1)
+            if cv_att:
+                cv_att.copy({
+                    'res_model': 'hr.employee',
+                    'res_id': emp.id,
+                    'description': 'hb_cv_from_recruitment',
+                })
         except IntegrityError:
             request.env.cr.rollback()
             return request.make_json_response(
@@ -625,8 +1091,6 @@ class HocBaTuyenDung(http.Controller):
             request.env.cr.rollback()
             return request.make_json_response(
                 {'error': 'rejected', 'message': str(ex)}, status=400)
-        # Đã có hồ sơ nhân viên ⇒ khâu offer khép lại, ứng viên bước vào
-        # Onboarding. Chỉ đẩy tới: ai đã ở Onboarding/Bàn giao thì đứng yên.
         a._hb_advance_stage(
             ['hb_stage_result', 'hb_stage_offer'], 'hb_stage_onboarding',
             'Do đã tạo hồ sơ nhân viên (Onboard).')
@@ -635,6 +1099,7 @@ class HocBaTuyenDung(http.Controller):
             'created': True, 'employeeId': emp.id,
             'employeeName': emp.name or '',
             'employeeCode': emp.x_employee_code or '',
+            'employeeStatus': emp.x_employment_status or '',
         })
 
     def _notify_profile_incomplete(self, emp):
@@ -884,17 +1349,16 @@ class HocBaTuyenDung(http.Controller):
     @http.route('/hocba-hrm/api/recruitment/jobs', auth='user',
                 type='http', methods=['GET'])
     def api_recruitment_jobs(self, **kw):
-        """Danh sách vị trí tuyển dụng / JD.
-        Trưởng phòng chỉ thấy vị trí/phiếu thuộc phòng ban mình quản lý."""
+        """Danh sách vị trí tuyển dụng / JD & tiến độ theo phiếu."""
+        if not self._can_access_recruitment():
+            return self._forbidden('Bạn không có quyền xem dữ liệu tuyển dụng.')
         env = request.env
         scope = self._dept_scope_ids()
         job_domain = [] if scope is None else [('department_id', 'in', scope)]
         jobs = env['hr.job'].sudo().search(job_domain, order='name')
-        # isHr: chỉ HR mới xem tổng thể theo phòng ban (view "Phòng ban" + bộ lọc
-        # phòng ban). Trưởng phòng vốn đã bị giới hạn trong phòng mình nên SPA ẩn
-        # cả hai, chỉ còn Thẻ / Bảng.
         data = {'isRecruiter': self._is_recruiter(),
-                'isHr': self._is_hr(),
+                'isHr': self._is_hr_user(),
+                'capabilities': self._capabilities(),
                 'rows': [self._job_row(j) for j in jobs]}
         data.update(self._job_meta())
         # Nguồn tab "Theo dõi tuyển dụng". Lấy cả phiếu ĐÃ ĐÓNG chứ không chỉ
@@ -1002,11 +1466,14 @@ class HocBaTuyenDung(http.Controller):
             'fail_pv': [('interview_result', '=', 'fail')],
             # Trừ hẳn người đã đánh "Không nhận việc": ngày nhận việc vẫn nằm trên
             # hồ sơ sau khi ứng viên bùng, để nguyên luật cũ là đếm nhầm họ vào đây.
-            'onboard': ['&', ('onboard_result', '!=', 'no_show'),
+            'onboard': ['&', '&',
+                        ('onboard_result', '!=', 'no_show'),
+                        ('probation_result', '!=', 'failed'),
                         '|', '|',
                         ('stage_id.sequence', '>=', seq_onboard),
                         ('start_date', '!=', False),
                         ('onboard_result', '=', 'arrived')],
+            'probation_failed': [('probation_result', '=', 'failed')],
             'hired':   [('stage_id.hired_stage', '=', True)],
         }
 
@@ -1015,7 +1482,7 @@ class HocBaTuyenDung(http.Controller):
     _STAT_KEYS = {
         'cv': 'cvCount', 'cv_pass': 'cvPass', 'fail_cv': 'failCv',
         'pv': 'pvCount', 'pv_pass': 'pvPass', 'fail_pv': 'failPv',
-        'onboard': 'onboard', 'hired': 'hired',
+        'onboard': 'onboard', 'probation_failed': 'probationFailed', 'hired': 'hired',
     }
 
     def _request_stats(self, reqs):
@@ -1042,11 +1509,9 @@ class HocBaTuyenDung(http.Controller):
     @http.route('/hocba-hrm/api/recruitment/request/<int:req_id>/applicants',
                 auth='user', type='http', methods=['GET'])
     def api_recruitment_request_applicants(self, req_id, group='cv', **kw):
-        """Danh sách ứng viên của một phiếu theo nhóm + thông tin JD kèm theo.
-
-        Popup "xem chi tiết số ứng viên": khách cần biết ỨNG VIÊN NÀO chứ không
-        chỉ bao nhiêu, và xem luôn JD đang tuyển để đối chiếu.
-        """
+        """Danh sách ứng viên của một phiếu theo nhóm + thông tin JD kèm theo."""
+        if not self._can_access_recruitment():
+            return self._forbidden('Bạn không có quyền xem danh sách ứng viên.')
         r = request.env['hb.recruitment.request'].sudo().browse(req_id)
         if not r.exists():
             return request.make_json_response({'error': 'not_found'}, status=404)
@@ -1061,7 +1526,8 @@ class HocBaTuyenDung(http.Controller):
         apps = self._applicant_env().search(
             [('hb_request_id', '=', r.id)] + groups[group],
             order='date_received desc, id desc')
-        rows = [self._cv_row(a) for a in apps]
+        dup_map = request.env['hr.applicant']._hb_duplicate_map(apps)
+        rows = [self._cv_row(a, dup_map=dup_map) for a in apps]
         return request.make_json_response({
             'group': group,
             'jd': self._request_jd(r),
@@ -1117,6 +1583,8 @@ class HocBaTuyenDung(http.Controller):
                 type='http', methods=['GET'])
     def api_recruitment_job(self, job_id, **kw):
         """Chi tiết vị trí (kèm mô tả JD)."""
+        if not self._can_access_recruitment():
+            return self._forbidden()
         j = request.env['hr.job'].sudo().browse(job_id)
         if not j.exists():
             return request.make_json_response({'error': 'not_found'}, status=404)
@@ -1127,21 +1595,14 @@ class HocBaTuyenDung(http.Controller):
     @http.route('/hocba-hrm/api/recruitment/jobs', auth='user',
                 type='http', methods=['POST'], csrf=False)
     def api_recruitment_job_create(self, **kw):
-        """Thêm vị trí tuyển dụng (chỉ nhóm tuyển dụng)."""
-        if not self._is_recruiter():
-            return request.make_json_response({'error': 'forbidden'}, status=403)
+        """Thêm vị trí tuyển dụng — chỉ HR User / HR Manager (PRD FR-REC-002)."""
+        if not self._is_hr_user():
+            return self._forbidden('Chỉ bộ phận HCNS (HR User / HR Manager) mới được tạo vị trí trong Kho JD.')
         vals = self._job_vals(request.get_json_data())
         if not (vals.get('name') or '').strip():
             return request.make_json_response(
                 {'error': 'bad_request', 'message': 'Vui lòng nhập tên vị trí.'},
                 status=400)
-        if not self._is_hr() and not self._dep_in_scope(vals.get('department_id')):
-            return self._forbidden('Vị trí phải thuộc phòng ban bạn quản lý.')
-        # Vị trí mới KHÔNG mang sẵn chỉ tiêu tuyển: default của core hr.job là 1,
-        # để nguyên thì JD vừa tạo đã "còn thiếu 1 người" trong khi chưa có phiếu
-        # yêu cầu nào được duyệt. Chỉ tiêu ma đó khiến vị trí không bao giờ tự
-        # Ngừng đăng khi tuyển đủ (xem hr_applicant._hb_auto_close_if_filled).
-        # Form Thêm vị trí vì vậy cũng không còn ô "Số lượng cần tuyển".
         vals.setdefault('no_of_recruitment', 0)
         try:
             j = request.env['hr.job'].sudo().create(vals)
@@ -1155,18 +1616,13 @@ class HocBaTuyenDung(http.Controller):
     @http.route('/hocba-hrm/api/recruitment/job/<int:job_id>', auth='user',
                 type='http', methods=['POST'], csrf=False)
     def api_recruitment_job_update(self, job_id, **kw):
-        """Cập nhật vị trí / toggle đăng tuyển (chỉ nhóm tuyển dụng)."""
-        if not self._is_recruiter():
-            return request.make_json_response({'error': 'forbidden'}, status=403)
+        """Cập nhật vị trí / toggle đăng tuyển — chỉ HR User / HR Manager (PRD FR-REC-002)."""
+        if not self._is_hr_user():
+            return self._forbidden('Chỉ bộ phận HCNS (HR User / HR Manager) mới được sửa Kho JD hoặc bật/tắt đăng tuyển.')
         j = request.env['hr.job'].sudo().browse(job_id)
         if not j.exists():
             return request.make_json_response({'error': 'not_found'}, status=404)
-        if not self._dep_in_scope(j.department_id.id):
-            return self._forbidden()
         vals = self._job_vals(request.get_json_data())
-        if (not self._is_hr() and 'department_id' in vals
-                and not self._dep_in_scope(vals['department_id'])):
-            return self._forbidden('Vị trí phải thuộc phòng ban bạn quản lý.')
         try:
             if vals:
                 j.write(vals)
@@ -1182,21 +1638,40 @@ class HocBaTuyenDung(http.Controller):
     # Workflow: draft -> submitted -> recruiting -> closed | refused.
     # ------------------------------------------------------------------
 
-    def _req_row(self, r, detail=False):
+    def _req_row(self, r, detail=False, stat=None):
+        st = stat or {}
         data = {
             'id': r.id,
             'name': r.name or '',
+            'code': r.name or '',
             'dateRequest': _d(r.date_request),
+            'deadline': _d(r.expected_start_date),
             'requester': r.requester_id.name or '',
             'depId': r.department_id.id or False,
             'depName': r.department_id.name or '',
             'jobId': r.job_id.id or False,
+            'jobName': r.job_id.name or '',
             'jobTitle': r.job_title or '',
             'jdLink': r.jd_link or '',
             'qty': r.qty_expected or 0,
             'reason': r.reason or '',
             'level': r.level or '',
             'state': r.state or '',
+            'salaryRange': r.salary_range or '',
+            'salaryFrom': r.salary_from or 0,
+            'salaryTo': r.salary_to or 0,
+            'published': self._job_published(r.job_id),
+            'jobStatus': (r.job_id.recruitment_status or '') if r.job_id else '',
+            'websiteUrl': (getattr(r.job_id, 'website_url', '') or '') if r.job_id else '',
+            'cvCount': st.get('cvCount', 0),
+            'cvPass': st.get('cvPass', 0),
+            'failCv': st.get('failCv', 0),
+            'pvCount': st.get('pvCount', 0),
+            'pvPass': st.get('pvPass', 0),
+            'failPv': st.get('failPv', 0),
+            'onboard': st.get('onboard', 0),
+            'probationFailed': st.get('probationFailed', 0),
+            'hired': st.get('hired', 0),
         }
         if detail:
             data.update({
@@ -1205,9 +1680,6 @@ class HocBaTuyenDung(http.Controller):
                 'skillDescription': r.skill_description or '',
                 'languageRequirement': r.language_requirement or '',
                 'expectedStartDate': _d(r.expected_start_date),
-                'salaryRange': r.salary_range or '',
-                'salaryFrom': r.salary_from or 0,
-                'salaryTo': r.salary_to or 0,
                 'workType': r.work_type or '',
                 'manager': r.manager_id.name or '',
                 'hrManager': r.hr_manager_id.name or '',
@@ -1253,18 +1725,9 @@ class HocBaTuyenDung(http.Controller):
     @http.route('/hocba-hrm/api/recruitment/requests/pending-count',
                 auth='user', type='http', methods=['GET'])
     def api_recruitment_requests_pending_count(self, **kw):
-        """Số phiếu yêu cầu đang chờ duyệt — badge cạnh menu Tuyển dụng.
-
-        Đếm đúng thứ NGƯỜI ĐANG ĐĂNG NHẬP bấm được: chỉ người duyệt (_is_hr)
-        mới có việc. Theo quy trình 7.1, trưởng phòng là người ORDER phiếu chứ
-        không duyệt → họ đếm 0 dù nhìn thấy phiếu của phòng mình.
-
-        Không quyền trả 200 {count: 0} chứ không 403 — badge chỉ là trang trí,
-        bắt SPA bắt lỗi cho một con số cạnh menu là thừa (khuôn của
-        /api/timeoff/pending-count).
-        """
+        """Số phiếu yêu cầu đang chờ duyệt — chỉ đếm cho HR Manager / Admin (người duyệt)."""
         count = 0
-        if self._is_hr():
+        if self._is_hr_manager():
             count = request.env['hb.recruitment.request'].sudo().search_count(
                 [('state', '=', 'submitted')])
         return request.make_json_response({'count': count})
@@ -1272,22 +1735,28 @@ class HocBaTuyenDung(http.Controller):
     @http.route('/hocba-hrm/api/recruitment/requests', auth='user',
                 type='http', methods=['GET'])
     def api_recruitment_requests(self, **kw):
-        """Danh sách phiếu yêu cầu tuyển dụng.
-        Trưởng phòng chỉ thấy phiếu thuộc phòng ban mình quản lý."""
+        """Danh sách phiếu yêu cầu tuyển dụng."""
+        if not self._can_access_recruitment():
+            return self._forbidden('Bạn không có quyền xem phiếu yêu cầu tuyển dụng.')
         env = request.env
         scope = self._dept_scope_ids()
         domain = [] if scope is None else [('department_id', 'in', scope)]
         reqs = env['hb.recruitment.request'].sudo().search(
             domain, order='create_date desc')
+        stats = self._request_stats(reqs)
         data = {'isRecruiter': self._is_recruiter(),
-                'canApprove': self._is_hr(),
-                'rows': [self._req_row(r) for r in reqs]}
+                'canApprove': self._is_hr_manager(),
+                'canClose': self._is_hr_user(),
+                'capabilities': self._capabilities(),
+                'rows': [self._req_row(r, stat=stats.get(r.id)) for r in reqs]}
         data.update(self._req_meta())
         return request.make_json_response(data)
 
     @http.route('/hocba-hrm/api/recruitment/request/<int:req_id>', auth='user',
                 type='http', methods=['GET'])
     def api_recruitment_request(self, req_id, **kw):
+        if not self._can_access_recruitment():
+            return self._forbidden()
         r = request.env['hb.recruitment.request'].sudo().browse(req_id)
         if not r.exists():
             return request.make_json_response({'error': 'not_found'}, status=404)
@@ -1298,10 +1767,8 @@ class HocBaTuyenDung(http.Controller):
     @http.route('/hocba-hrm/api/recruitment/requests', auth='user',
                 type='http', methods=['POST'], csrf=False)
     def api_recruitment_request_create(self, **kw):
-        """Thêm phiếu yêu cầu. Theo sheet, người order là TBP (trưởng phòng) — họ
-        KHÔNG có ACL ghi trên model, nên ghi qua .sudo() SAU khi đã kiểm vai + phạm vi.
-        requester_id vẫn = người đăng nhập (sudo giữ nguyên env.user)."""
-        if not self._is_recruiter():
+        """Thêm phiếu yêu cầu (Trưởng phòng / Giáo vụ / HR)."""
+        if not self._can_access_recruitment():
             return request.make_json_response({'error': 'forbidden'}, status=403)
         payload = request.get_json_data()
         vals = self._req_vals(payload)
@@ -1311,7 +1778,7 @@ class HocBaTuyenDung(http.Controller):
         if not vals.get('department_id'):
             return request.make_json_response(
                 {'error': 'bad_request', 'message': 'Vui lòng chọn phòng ban.'}, status=400)
-        if not self._is_hr() and not self._dep_in_scope(vals.get('department_id')):
+        if not self._is_hr_user() and not self._dep_in_scope(vals.get('department_id')):
             return self._forbidden('Phiếu phải thuộc phòng ban bạn quản lý.')
         try:
             r = request.env['hb.recruitment.request'].sudo().create(vals)
@@ -1326,15 +1793,18 @@ class HocBaTuyenDung(http.Controller):
     @http.route('/hocba-hrm/api/recruitment/request/<int:req_id>', auth='user',
                 type='http', methods=['POST'], csrf=False)
     def api_recruitment_request_update(self, req_id, **kw):
-        if not self._is_recruiter():
+        if not self._can_access_recruitment():
             return request.make_json_response({'error': 'forbidden'}, status=403)
         r = request.env['hb.recruitment.request'].sudo().browse(req_id)
         if not r.exists():
             return request.make_json_response({'error': 'not_found'}, status=404)
         if not self._dep_in_scope(r.department_id.id):
             return self._forbidden()
+        # PRD FR-REC-003: Trưởng phòng / Giáo vụ chỉ được sửa phiếu khi đang Nháp.
+        if self._is_line_manager() and r.state != 'draft':
+            return self._forbidden('Chỉ được chỉnh sửa phiếu yêu cầu khi đang ở trạng thái Nháp.')
         vals = self._req_vals(request.get_json_data())
-        if (not self._is_hr() and 'department_id' in vals
+        if (not self._is_hr_user() and 'department_id' in vals
                 and not self._dep_in_scope(vals['department_id'])):
             return self._forbidden('Phiếu phải thuộc phòng ban bạn quản lý.')
         try:
@@ -1351,8 +1821,8 @@ class HocBaTuyenDung(http.Controller):
     @http.route('/hocba-hrm/api/recruitment/request/<int:req_id>/action',
                 auth='user', type='http', methods=['POST'], csrf=False)
     def api_recruitment_request_action(self, req_id, **kw):
-        """Chuyển trạng thái phiếu (gửi duyệt / duyệt / đóng / từ chối / về nháp)."""
-        if not self._is_recruiter():
+        """Chuyển trạng thái phiếu (PRD FR-REC-004: approve/refuse/reset = HR Manager; close = HR User)."""
+        if not self._can_access_recruitment():
             return request.make_json_response({'error': 'forbidden'}, status=403)
         r = request.env['hb.recruitment.request'].sudo().browse(req_id)
         if not r.exists():
@@ -1364,10 +1834,12 @@ class HocBaTuyenDung(http.Controller):
         method = REQUEST_ACTIONS.get(action)
         if not method:
             return request.make_json_response({'error': 'bad_request'}, status=400)
-        # Duyệt/từ chối/đóng phiếu: chỉ BP tuyển dụng/HR; TBP order không tự duyệt.
-        if action in REQUEST_HR_ACTIONS and not self._is_hr():
+        if action in REQUEST_HR_MANAGER_ACTIONS and not self._is_hr_manager():
             return self._forbidden(
-                'Chỉ Bộ phận tuyển dụng/HR mới được duyệt, từ chối hoặc đóng phiếu.')
+                'Chỉ HR Manager / Admin mới được duyệt, từ chối hoặc mở lại nháp phiếu yêu cầu.')
+        if action == 'close' and not self._is_hr_user():
+            return self._forbidden(
+                'Chỉ bộ phận Nhân sự (HR User / HR Manager) mới được đóng phiếu yêu cầu.')
         try:
             if action == 'refuse' and payload.get('refuseReason'):
                 r.write({'refuse_reason': payload['refuseReason']})
@@ -1421,29 +1893,17 @@ class HocBaTuyenDung(http.Controller):
     @http.route('/hocba-hrm/api/recruitment/mail-templates', auth='user',
                 type='http', methods=['GET'])
     def api_recruitment_mail_templates(self, **kw):
-        """Danh sách mail mẫu (model hr.applicant) + ứng viên để gửi.
-
-        Chỉ nhóm tuyển dụng (HR hoặc trưởng phòng) — payload kèm danh sách ứng
-        viên (họ tên · email) nên user thường không được đọc.
-        """
-        if not self._is_recruiter():
-            return self._forbidden('Chỉ bộ phận tuyển dụng mới xem được mail mẫu.')
+        """Danh sách mail mẫu — chỉ HR User / HR Manager (PRD FR-REC-002)."""
+        if not self._is_hr_user():
+            return self._forbidden('Chỉ bộ phận HCNS (HR User / HR Manager) mới xem và gửi mail mẫu.')
         env = request.env
         applicant_model = env.ref('hr_recruitment.model_hr_applicant')
         tmpls = env['mail.template'].sudo().search(
             [('model_id', '=', applicant_model.id)], order='name')
         return request.make_json_response({
-            # HAI quyền khác nhau, đừng gộp lại thành một cờ (bug C1 #5, QA 2026-08-07):
-            #   canEdit — thêm/sửa/xoá/import mẫu. Mail mẫu là cấu hình email
-            #             TOÀN HỆ THỐNG (không theo phòng ban) ⇒ chỉ HR.
-            #   canSend — gửi mail cho ứng viên. Trưởng phòng được gửi, nhưng
-            #             chỉ tới ứng viên phòng mình vì `recipients` và
-            #             /preview đều đã lọc theo _dept_scope_ids().
-            # Trước đây cả hai dùng chung khoá 'isRecruiter' = _is_hr(), trong
-            # khi /mail/log-sent lại cho _is_recruiter() ⇒ nút "Gửi mail" của
-            # trưởng phòng chạy được mà nhìn code không ai biết là cố ý hay lọt.
-            'canEdit': self._is_hr(),
-            'canSend': self._is_recruiter(),
+            'canEdit': self._is_hr_user(),
+            'canSend': self._is_hr_user(),
+            'capabilities': self._capabilities(),
             'rows': [self._tmpl_row(t) for t in tmpls],
             'recipients': self._applicant_recipients(),
         })
@@ -1451,8 +1911,8 @@ class HocBaTuyenDung(http.Controller):
     @http.route('/hocba-hrm/api/recruitment/mail-template/<int:tmpl_id>',
                 auth='user', type='http', methods=['GET'])
     def api_recruitment_mail_template(self, tmpl_id, **kw):
-        if not self._is_recruiter():
-            return self._forbidden('Chỉ bộ phận tuyển dụng mới xem được mail mẫu.')
+        if not self._is_hr_user():
+            return self._forbidden('Chỉ bộ phận HCNS (HR User / HR Manager) mới xem được mail mẫu.')
         t = request.env['mail.template'].sudo().browse(tmpl_id)
         if not t.exists():
             return request.make_json_response({'error': 'not_found'}, status=404)
@@ -1570,14 +2030,9 @@ class HocBaTuyenDung(http.Controller):
     @http.route('/hocba-hrm/api/recruitment/mail-template/<int:tmpl_id>/preview',
                 auth='user', type='http', methods=['POST'], csrf=False)
     def api_recruitment_mail_template_preview(self, tmpl_id, **kw):
-        """Render mail mẫu theo 1 ứng viên để XEM TRƯỚC (không gửi) — kiểm tra
-        thông tin đã điền đúng chưa, không cần SMTP.
-
-        Bản render chứa dữ liệu cá nhân của ứng viên ⇒ chặn như tab CV: phải là
-        nhóm tuyển dụng VÀ ứng viên phải nằm trong phạm vi phòng ban.
-        """
-        if not self._is_recruiter():
-            return self._forbidden('Chỉ bộ phận tuyển dụng mới xem trước được mail.')
+        """Render mail mẫu để xem trước — chỉ HR User / HR Manager (PRD FR-REC-002)."""
+        if not self._is_hr_user():
+            return self._forbidden('Chỉ bộ phận HCNS (HR User / HR Manager) mới xem trước được mail.')
         t = request.env['mail.template'].sudo().browse(tmpl_id)
         if not t.exists():
             return request.make_json_response({'error': 'not_found'}, status=404)
@@ -1618,14 +2073,9 @@ class HocBaTuyenDung(http.Controller):
     @http.route('/hocba-hrm/api/recruitment/mail-logs', auth='user',
                 type='http', methods=['GET'])
     def api_recruitment_mail_logs(self, **kw):
-        """Lịch sử email đã gửi cho ứng viên (nguồn: mail.message, bền vững vì
-        template auto_delete xoá mail.mail sau khi gửi). Trạng thái lấy từ notification.
-
-        Chặn như tab CV: chỉ nhóm tuyển dụng, và trưởng phòng chỉ thấy lịch sử
-        của ứng viên thuộc phòng mình (bản ghi kèm họ tên · email ứng viên).
-        """
-        if not self._is_recruiter():
-            return self._forbidden('Chỉ bộ phận tuyển dụng mới xem được lịch sử mail.')
+        """Lịch sử email đã gửi — chỉ HR User / HR Manager (PRD FR-REC-002)."""
+        if not self._is_hr_user():
+            return self._forbidden('Chỉ bộ phận HCNS (HR User / HR Manager) mới xem được lịch sử mail.')
         env = request.env
         tz = self._user_tz()
         domain = [('model', '=', 'hr.applicant'),
@@ -1674,16 +2124,9 @@ class HocBaTuyenDung(http.Controller):
     @http.route('/hocba-hrm/api/recruitment/mail/log-sent', auth='user',
                 type='http', methods=['POST'], csrf=False)
     def api_recruitment_mail_log_sent(self, **kw):
-        """Ghi lịch sử mail đã gửi (qua Gmail) — chỉ nhóm tuyển dụng.
-        body: {logs: [{applicantId, subject, templateId}]}. Tạo mail.message
-        (message_type='email') để tab Mail logs hiển thị như mail gửi qua server.
-
-        templateId (tuỳ chọn) để áp MAIL_STAGE_RULES: gửi Thư mời phỏng vấn /
-        Thư mời nhận việc thì đẩy bước luôn. Thiếu templateId (client cũ) thì chỉ
-        ghi lịch sử như trước, không đổi bước.
-        """
-        if not self._is_recruiter():
-            return request.make_json_response({'error': 'forbidden'}, status=403)
+        """Ghi lịch sử mail đã gửi (qua Gmail) — chỉ HR User / HR Manager (PRD FR-REC-002)."""
+        if not self._is_hr_user():
+            return self._forbidden('Chỉ bộ phận HCNS (HR User / HR Manager) mới được gửi và ghi lịch sử mail.')
         logs = (request.get_json_data() or {}).get('logs') or []
         Applicant = request.env['hr.applicant'].sudo()
         logged = 0
@@ -1788,6 +2231,8 @@ class HocBaTuyenDung(http.Controller):
                 type='http', methods=['GET'])
     def api_recruitment_slots(self, **kw):
         """Lịch rảnh PV trong khoảng [from, to] (mặc định 7 ngày từ hôm nay)."""
+        if not self._can_access_recruitment() and not self._can_manage_slots():
+            return self._forbidden('Bạn không có quyền xem lịch phỏng vấn.')
         env = request.env
         tz = self._user_tz()
         today = fields.Date.context_today(env.user)
@@ -1814,6 +2259,8 @@ class HocBaTuyenDung(http.Controller):
         interviewers = [{'id': e.user_id.id, 'name': e.name} for e in emps]
         return request.make_json_response({
             'canManage': self._can_manage_slots(),
+            'canBook': self._is_hr_user(),
+            'capabilities': self._capabilities(),
             'meId': env.user.id,
             'meName': env.user.name,
             'interviewers': interviewers,
@@ -1892,12 +2339,9 @@ class HocBaTuyenDung(http.Controller):
     @http.route('/hocba-hrm/api/recruitment/interview-slot/<int:slot_id>/book',
                 auth='user', type='http', methods=['POST'], csrf=False)
     def api_recruitment_slot_book(self, slot_id, **kw):
-        """Thêm 1 ứng viên vào slot: nối vào applicant_ids (slot -> 'booked'), đồng thời
-        điền lịch PV lên hồ sơ ứng viên (ngày/giờ/người PV) để khép vòng với tab
-        Danh sách CV và mail Thư mời phỏng vấn (biến interview_date/time).
-        Gọi nhiều lần để xếp nhiều ứng viên vào cùng khung giờ."""
-        if not self._can_manage_slots():
-            return request.make_json_response({'error': 'forbidden'}, status=403)
+        """Đặt ứng viên vào slot lịch rảnh — chỉ HR User / HR Manager (PRD FR-REC-002)."""
+        if not self._is_hr_user():
+            return self._forbidden('Chỉ bộ phận HCNS (HR User / HR Manager) mới được đặt lịch phỏng vấn cho ứng viên.')
         s = request.env['hb.interview.slot'].sudo().browse(slot_id)
         if not s.exists():
             return request.make_json_response({'error': 'not_found'}, status=404)
@@ -1908,21 +2352,12 @@ class HocBaTuyenDung(http.Controller):
         a = request.env['hr.applicant'].sudo().browse(int(aid))
         if not a.exists():
             return request.make_json_response({'error': 'not_found'}, status=404)
-        if self._applicants_out_of_scope(a):
-            return self._forbidden(
-                'Ứng viên này không thuộc phòng ban bạn quản lý.')
         if a in s.applicant_ids:
             return request.make_json_response(
                 {'error': 'rejected',
                  'message': 'Ứng viên này đã có trong slot.'}, status=400)
         try:
             start_local = pytz.utc.localize(s.start_datetime).astimezone(self._user_tz())
-            # ⚠️ THỨ TỰ CÓ Ý NGHĨA — đừng đảo:
-            #   1) book slot  → luật "Hẹn & mời phỏng vấn → Phỏng vấn"
-            #                   (hb_interview_slot._hb_advance_booked)
-            #   2) ghi ngày PV → luật "Lên lịch phỏng vấn → Hẹn & mời phỏng vấn"
-            # Nhờ vậy ứng viên đang ở "Lên lịch" chỉ tiến 1 nấc tới "Hẹn & mời"
-            # (còn phải gửi thư mời), không nhảy thẳng vào "Phỏng vấn".
             s.write({'applicant_ids': [(4, a.id)]})
             a.write({
                 'interview_date': start_local.date(),
@@ -1938,10 +2373,9 @@ class HocBaTuyenDung(http.Controller):
     @http.route('/hocba-hrm/api/recruitment/interview-slot/<int:slot_id>/unbook',
                 auth='user', type='http', methods=['POST'], csrf=False)
     def api_recruitment_slot_unbook(self, slot_id, **kw):
-        """Hủy đặt slot (giữ nguyên lịch PV đã ghi trên hồ sơ ứng viên — chỉ giải
-        phóng slot). body {applicantId} = gỡ đúng ứng viên đó; không truyền = gỡ hết."""
-        if not self._can_manage_slots():
-            return request.make_json_response({'error': 'forbidden'}, status=403)
+        """Hủy đặt slot — chỉ HR User / HR Manager (PRD FR-REC-002)."""
+        if not self._is_hr_user():
+            return self._forbidden('Chỉ bộ phận HCNS (HR User / HR Manager) mới được hủy đặt lịch phỏng vấn.')
         s = request.env['hb.interview.slot'].sudo().browse(slot_id)
         if not s.exists():
             return request.make_json_response({'error': 'not_found'}, status=404)
@@ -1989,6 +2423,14 @@ class HocBaTuyenDung(http.Controller):
         'manager_only': 'Chỉ Trưởng phòng của vị trí',
         'off': 'Tắt — không gửi thông báo quá hạn cho ai',
     }
+    CV_ROUTING_LABELS = {
+        'hr_first': 'Lọc sơ tuyển 2 cấp độ',
+        'direct_to_manager': 'Lọc sơ tuyển 1 cấp độ',
+    }
+    OFFER_ORDER_APPROVAL_LABELS = {
+        'over_budget_only': 'Được duyệt trong mức lương được cho phép, nếu vượt quá sẽ cần Quản lý duyệt',
+        'always': 'Mọi đề xuất Offer đều bắt buộc Quản lý duyệt',
+    }
 
     def _stage_config_row(self, s, applicant_counts=None, active_counts=None):
         count = (applicant_counts or {}).get(s.id)
@@ -2035,13 +2477,19 @@ class HocBaTuyenDung(http.Controller):
         counts = {s.id: c for s, c in counts.items()}
         active_counts = {s.id: c for s, c in env['hr.applicant'].sudo()._read_group(
             [('stage_id', 'in', stages.ids)], ['stage_id'], ['__count'])}
+        Applicant = env['hr.applicant']
         return request.make_json_response({
             'isAdmin': self._is_admin(),   # HR Manager cũng vào được (spec v1.2)
             'canConfig': True,
-            'autoCloseMode': env['hr.applicant']._hb_auto_close_mode(),
+            'autoCloseMode': Applicant._hb_auto_close_mode(),
             'autoCloseLabels': self.AUTO_CLOSE_LABELS,
-            'overdueNotifyMode': env['hr.applicant']._hb_overdue_notify_mode(),
+            'overdueNotifyMode': Applicant._hb_overdue_notify_mode(),
             'overdueNotifyLabels': self.OVERDUE_NOTIFY_LABELS,
+            'cvRoutingMode': Applicant._hb_cv_routing_mode(),
+            'cvRoutingLabels': self.CV_ROUTING_LABELS,
+            'offerOrderApprovalMode': Applicant._hb_offer_order_approval_mode(),
+            'offerOrderApprovalLabels': self.OFFER_ORDER_APPROVAL_LABELS,
+            'allowHrProxy': Applicant._hb_allow_hr_proxy(),
             'stages': [self._stage_config_row(s, counts, active_counts)
                        for s in stages],
             'slotHours': self._slot_hours_payload(),
@@ -2193,7 +2641,11 @@ class HocBaTuyenDung(http.Controller):
                 ('autoCloseMode', self.AUTO_CLOSE_LABELS,
                  'hocba_recruitments.auto_close_mode'),
                 ('overdueNotifyMode', self.OVERDUE_NOTIFY_LABELS,
-                 'hocba_recruitments.overdue_notify_mode')):
+                 'hocba_recruitments.overdue_notify_mode'),
+                ('cvRoutingMode', self.CV_ROUTING_LABELS,
+                 'hocba_recruitments.cv_routing_mode'),
+                ('offerOrderApprovalMode', self.OFFER_ORDER_APPROVAL_LABELS,
+                 'hocba_recruitments.offer_order_approval_mode')):
             mode = payload.get(key)
             if mode is None:
                 continue
@@ -2202,8 +2654,15 @@ class HocBaTuyenDung(http.Controller):
                     {'error': 'bad_request', 'message': 'Chế độ không hợp lệ.'},
                     status=400)
             Param.set_param(param, mode)
+        if 'allowHrProxy' in payload:
+            Param.set_param(
+                'hocba_recruitments.allow_hr_proxy',
+                '1' if payload.get('allowHrProxy') else '0')
         Applicant = request.env['hr.applicant']
         return request.make_json_response(
             {'ok': True,
              'autoCloseMode': Applicant._hb_auto_close_mode(),
-             'overdueNotifyMode': Applicant._hb_overdue_notify_mode()})
+             'overdueNotifyMode': Applicant._hb_overdue_notify_mode(),
+             'cvRoutingMode': Applicant._hb_cv_routing_mode(),
+             'offerOrderApprovalMode': Applicant._hb_offer_order_approval_mode(),
+             'allowHrProxy': Applicant._hb_allow_hr_proxy()})

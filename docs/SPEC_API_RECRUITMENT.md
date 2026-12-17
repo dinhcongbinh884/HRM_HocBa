@@ -2,27 +2,22 @@
 
 **Domain:** `recruitment`
 **Owner:** Việt · **Module backend:** `hocba_recruitments` · **Màn FE:** `features/recruitment/`
-**Phiên bản:** 1.0 · **Ngày:** 16/06/2026 · **Trạng thái:** Đã implement (branch `Viet/Recruitment`)
+**Phiên bản:** 2.1 (UX Redesign Option B — PRD Recruitment v3.0) · **Ngày:** 18/12/2026 · **Trạng thái:** Đã implement (`hocba_recruitments` `v19.0.3.0.0`)
 
 ---
 
 ## 1. Phạm vi
 
-Màn Tuyển dụng (SPA) gồm **7 tab**, dữ liệu lấy trực tiếp từ Odoo (DB Neon) qua API. SPA
-**đọc và ghi** (không còn chỉ đọc như v0.1): thêm/sửa CV, kéo-thả đổi stage, chỉnh
-inline ngày/giờ/người PV/kết quả/offer, upload file CV PDF, quản lý vị trí & phiếu yêu
-cầu, tạo lịch rảnh PV, soạn/xem trước/chỉnh sửa & gửi mail mẫu.
+Màn Tuyển dụng (SPA) được tổ chức theo **4 tab quy trình tuần tự + 1 mục Kho & Tiện ích** (kèm thanh **Việc cần xử lý hôm nay** cá nhân hóa theo 3 vai trò ngay đầu trang), dữ liệu lấy trực tiếp từ Odoo (DB Neon) qua API:
 
 | # | Tab | Component | Endpoint chính |
-|---|-----|-----------|----------------|
-| 1 | **Danh sách CV** | `CvList` | `GET /cv` (+ create/update/stage/cv-file) |
-| 2 | **Kho quản lý JD** | `JdLibrary` | `GET /jobs` (+ job CRUD — nút Thêm vị trí) |
-| 2b | **Theo dõi tuyển dụng** *(tên cũ: Vị trí tuyển dụng / JD)* | `Jobs` | `GET /jobs` (+ publish) |
-| 3 | **Phiếu yêu cầu** | `Requests` | `GET /requests` (+ CRUD + action) |
-| 4 | **Danh sách PV** | `InterviewSlots` | `GET /interview-slots` + `GET /cv` (lọc stage Phỏng vấn) |
-| 5 | **Offer & Nhận việc** | `Offers` | `GET /cv` (lọc stage Offer/Onboarding) + mail |
-| 6 | **Mail mẫu tuyển dụng** | `MailTemplates` | `GET /mail-templates` (+ CRUD + send/preview) |
-| 7 | **Lịch sử gửi mail** | `MailLogs` | `GET /mail-logs` |
+|---|---|---|---|
+| 1 | **Đợt tuyển dụng** *(gộp Phiếu yêu cầu + Theo dõi tuyển dụng)* | `Campaigns` | `GET /requests` *(kèm funnel stats & trạng thái đăng tuyển)* + `/jobs` (toggle publish) |
+| 2 | **Ứng viên & Lọc CV** | `CvList` + `ApplicantDrawer` (360°) | `GET /cv` (+ create/update/stage/cv-file/blacklist) |
+| 3 | **Phỏng vấn** *(Split-view hàng chờ xếp lịch + Lịch tuần · Chấm kết quả PV)* | `InterviewSlots` | `GET /interview-slots` + `GET /cv` |
+| 4 | **Offer & Nhận việc** *(3 chặng: Đề xuất → Gửi Offer → Thử việc & Bàn giao)* | `Offers` | `GET /cv` + `/offer-order/*`, `/to-probation`, `/complete-handover`, `/create-employee` |
+| 5 | **Kho & Tiện ích** *(sub-tab: Kho JD · Danh sách đen · Mail mẫu · Lịch sử mail)* | `LibraryHub` (`JdLibrary`, `BlacklistPanel`, `MailTemplates`, `MailLogs`) | `GET /jobs`, `GET /blacklist`, `GET /mail-templates`, `GET /mail-logs` |
+| — | **Action Queue đầu trang** | `Recruitment` | `GET /summary` |
 
 ## 2. Nguồn dữ liệu (model Odoo)
 
@@ -199,16 +194,47 @@ Khi `approve` (→ recruiting): nếu phiếu có `job_id` thì **cộng dồn `
 
 ---
 
-## 10. Ma trận phân quyền
+## 10. Ma trận phân quyền (v2.0 — Mô hình 3 Vai trò + Bảo mật PII)
 
-| Thao tác | Điều kiện |
-|---|---|
-| Đọc (mọi GET) | mọi user đăng nhập |
-| Ghi CV/ứng viên, upload file, đổi stage | `group_hr_recruitment_user` (`isRecruiter`) |
-| Ghi vị trí/JD, phiếu yêu cầu, mail mẫu, gửi/xem trước mail | `group_hr_recruitment_user` |
-| Tạo/xoá slot PV | `_can_manage_slots` (`canManage`) |
+| Thao tác / Endpoint | Admin / HR Manager | HR User | Trưởng phòng / Giáo vụ | NV thường / CTV |
+|---|---|---|---|---|
+| Đọc dữ liệu Tuyển dụng (`GET /cv`, `/applicant/<id>`, `/jobs`, `/requests`, `/interview-slots`) | Toàn công ty | Toàn công ty | Phòng mình (+ phòng con / khối GV) | **403 Forbidden** *(chặn PII)* |
+| Kho JD (`POST /jobs`, `POST /job/<id>`, bật/tắt đăng tuyển) | ✅ | ✅ | ❌ **403** | ❌ **403** |
+| Phiếu yêu cầu: tạo & `submit` (sửa khi `draft`) | ✅ | ✅ | ✅ *(phòng mình)* | ❌ **403** |
+| Phiếu yêu cầu: `approve` / `refuse` / `reset` | ✅ | ❌ **403** | ❌ **403** | ❌ **403** |
+| Phiếu yêu cầu: `close` | ✅ | ✅ | ❌ **403** | ❌ **403** |
+| Tạo CV, upload PDF, kéo-thả stage (`POST /cv`, `/cv-file`, `/stage`) | ✅ | ✅ | ❌ **403** | ❌ **403** |
+| Sơ lọc CV vòng 1 (`hrScreenResult`) | ✅ | ✅ | ❌ **403** | ❌ **403** |
+| Duyệt CV chuyên môn (`cvResult`) & Đánh giá PV (`attendanceStatus`, `interviewResult`) | ✅ | Proxy *(nếu bật `allowHrProxy`, ghi Audit Log)* | ✅ *(phòng mình)* | ❌ **403** |
+| Danh sách đen (`POST /applicant/<id>/blacklist`) | ✅ | ❌ **403** | ❌ **403** | ❌ **403** |
+| Khai báo / xóa slot lịch rảnh (`POST /interview-slots`, `/delete`) | ✅ | ✅ | ✅ *(slot mình/phòng mình)* | ❌ **403** |
+| Đặt / gỡ ứng viên vào slot (`POST /book`, `/unbook`) | ✅ | ✅ | ❌ **403** | ❌ **403** |
+| Đề xuất Offer (`POST /offer-order/submit`) | ✅ | Proxy *(nếu bật)* | ✅ *(phòng mình)* | ❌ **403** |
+| Duyệt Đề xuất Offer (`POST /offer-order/approve`) | ✅ | ❌ **403** | ❌ **403** | ❌ **403** |
+| Trả lại Đề xuất Offer (`POST /offer-order/return`) | ✅ | ✅ | ❌ **403** | ❌ **403** |
+| Chốt Offer chính thức, `offerStatus`, `onboardResult`, `create-employee`, `to-probation`, `complete-handover` | ✅ | ✅ | ❌ **403** | ❌ **403** |
+| Mail mẫu & Lịch sử gửi mail (`/mail-templates*`, `/mail-logs`, `/mail/log-sent`) | ✅ | ✅ | ❌ **403** *(ẩn tab)* | ❌ **403** |
+| Cấu hình tuyển dụng (`/config*`) | ✅ | ❌ **403** | ❌ **403** | ❌ **403** |
 
-FE ẩn nút/ô chỉnh khi không phải recruiter; BE vẫn chặn 403 (không tin client).
+### Endpoints mới bổ sung ở v2.0 (`19.0.3.0.0`)
+- `POST /hocba-hrm/api/recruitment/applicant/<id>/blacklist` (`{isBlacklisted, reason}`) — HR Manager/Admin.
+- `POST /hocba-hrm/api/recruitment/applicant/<id>/offer-order/submit` (payload `offerOrder*`) — gửi Offer Order; mặc định `over_budget_only` tự chuyển `approved` (+ chuông FYI HR Manager) nếu đúng khung, giữ `submitted` nếu vượt `salary_to` / phiếu thiếu `salary_to` / lệch cấp bậc.
+- `POST /hocba-hrm/api/recruitment/applicant/<id>/offer-order/approve` — HR Manager/Admin.
+- `POST /hocba-hrm/api/recruitment/applicant/<id>/offer-order/return` (`{reason}`) — HR User/Manager.
+- `POST /hocba-hrm/api/recruitment/applicant/<id>/to-probation` — chuyển `hb_stage_onboarding → hb_stage_probation` (`sla_days=0`).
+- `POST /hocba-hrm/api/recruitment/applicant/<id>/complete-handover` — chuyển nhóm CTV/Thỉnh giảng/Part-time/TTS sang `hb_stage_hired` + tự đóng phiếu.
+- `POST /hocba-hrm/api/recruitment/config/settings` mở rộng thêm `cvRoutingMode` (`hr_first | direct_to_manager`), `offerOrderApprovalMode` (`over_budget_only | always`), `allowHrProxy` (bool).
+
+### Endpoints mới bổ sung ở v2.1 (UX Redesign Option B)
+- `GET /hocba-hrm/api/recruitment/summary` — trả về `capabilities` + các bộ đếm cho thanh **Việc cần xử lý hôm nay** (đã lọc theo `_dept_scope_ids()`): `pendingRequests`, `recruitingRequests`, `lateRequests`, `waitScreen`, `waitReview`, `waitSchedule`, `waitEval`, `waitCreateOfferOrder`, `waitApproveOfferOrder`, `waitSendOffer`, `slaOverdue`, `blacklistCount`.
+- `GET /hocba-hrm/api/recruitment/blacklist` — trả về toàn bộ ứng viên `is_blacklisted=True` (kể cả đã lưu trữ `active=False`) để HR User tra cứu và HR Manager/Admin gỡ Blacklist; chặn **403** với Trưởng phòng thuần / nhân viên thường.
+- `GET /hocba-hrm/api/recruitment/requests` mở rộng trả kèm số liệu phễu tuyển dụng (`cvCount`, `cvPass`, `failCv`, `pvCount`, `pvPass`, `failPv`, `onboard`, `probationFailed`, `hired`), `deadline`, `salaryRange`, `published`, `jobStatus`, `websiteUrl` cho tab hợp nhất **Đợt tuyển dụng**.
+- `GET /hocba-hrm/api/recruitment/applicant/<id>` bổ sung `auditLogs` (tối đa 30 dòng lịch sử chatter gần nhất) cho sub-tab **Nhật ký** trong Hồ sơ 360°.
+- `hocba_recruitments.allow_hr_proxy` đổi mặc định sang **Tắt (`'0'`)**; `POST /applicant/<id>` chỉ kiểm tra proxy khi giá trị trường thuộc `PROXY_GUARDED_FIELDS` **thực sự thay đổi** so với hiện tại.
+
+### Changelog
+- **v2.1 (18/12/2026):** UX Redesign Option B — sắp xếp lại 4 tab tuần tự + mục Kho & Tiện ích, thêm `GET /summary`, `GET /blacklist`, `auditLogs`, mở rộng `GET /requests` kèm phễu tiến độ, đổi mặc định `allow_hr_proxy` sang Tắt + diff-check tránh chặn nhầm khi HR User sửa thông tin cơ bản.
+- **v2.0 (17/12/2026 — `19.0.3.0.0`):** Triển khai Phase 1 theo [PRD_RECRUITMENT_v3.0.md](PRD_RECRUITMENT_v3.0.md): RBAC 3 vai trò + phạm vi Giáo vụ + chặn PII; Lọc CV 2 lớp + Chống trùng SĐT/Email + Blacklist; Offer Order 3 điểm chạm + mẫu mail Offer Khối Giảng dạy; tách stage `hb_stage_probation` + hook ngược rớt thử việc + luật bàn giao CTV/Thỉnh giảng + copy CV PDF sang `hr.employee`.
 
 ---
 

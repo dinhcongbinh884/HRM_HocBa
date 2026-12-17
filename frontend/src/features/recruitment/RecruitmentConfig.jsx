@@ -179,11 +179,22 @@ const AUTO_CLOSE_EFFECT = {
 
 const TABS = [
   ['stages', 'Quy trình & hạn xử lý'],
+  ['workflow', 'Phân vai & Duyệt'],
   ['slothours', 'Khung giờ phỏng vấn'],
   ['autoclose', 'Tự đóng tuyển'],
   ['notify', 'Thông báo'],
   ['help', 'Cách hoạt động và chú thích'],
 ];
+
+const CV_ROUTING_EFFECT = {
+  hr_first: 'HR kiểm tra xét duyệt cấp độ 1 rồi gửi sang cho Trưởng phòng.',
+  direct_to_manager: 'CV sẽ gửi trực tiếp cho Trưởng phòng duyệt.',
+};
+
+const OO_APPROVAL_EFFECT = {
+  over_budget_only: 'Đề xuất Offer trong khung lương tự động chuyển thẳng sang HR User (+ gửi chuông FYI cho HR Manager). Vượt trần lương, phiếu thiếu trần, hoặc lệch cấp bậc mới chờ HR Manager duyệt.',
+  always: 'Mọi đề xuất offer từ Trưởng phòng đều phải chờ Quản lý Nhân sự duyệt.',
+};
 
 /* Khung giờ khai lịch rảnh phỏng vấn. Nguồn sự thật là BE (ir.config_parameter);
    ô chọn giờ dựng từ chính danh sách BE trả về nên xem trước luôn khớp cái mà
@@ -395,6 +406,52 @@ export default function RecruitmentConfig() {
       {msg && (
         <div style={{ maxWidth: 760, marginBottom: 12, padding: '9px 13px', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 10, fontSize: 12.5 }}>
           {msg}
+        </div>
+      )}
+
+      {activeTab === 'workflow' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 18, maxWidth: 760 }}>
+          <div>
+            <InfoNote title="Chế độ duyệt CV">
+              Quyết định luồng sàng lọc CV 2 lớp giữa <b>HR User</b> và <b>Trưởng phòng / Giáo vụ</b>.
+            </InfoNote>
+            {data.cvRoutingLabels && (
+              <ModeRadioGroup name="cvRoutingMode" labels={data.cvRoutingLabels}
+                value={data.cvRoutingMode} effects={CV_ROUTING_EFFECT}
+                disabled={savingMode}
+                onPick={(m) => saveSetting('cvRoutingMode', m)} />
+            )}
+          </div>
+
+          <div>
+            <InfoNote title="Chế độ duyệt Đề xuất Offer">
+              Quyết định khi Trưởng phòng đánh giá và gửi đề xuất offer, cấp quyền duyệt đề xuất offer.
+            </InfoNote>
+            {data.offerOrderApprovalLabels && (
+              <ModeRadioGroup name="offerOrderApprovalMode" labels={data.offerOrderApprovalLabels}
+                value={data.offerOrderApprovalMode} effects={OO_APPROVAL_EFFECT}
+                disabled={savingMode}
+                onPick={(m) => saveSetting('offerOrderApprovalMode', m)} />
+            )}
+          </div>
+
+          <div className="card" style={{ padding: '14px 16px' }}>
+            <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', cursor: 'pointer' }}>
+              <input type="checkbox" checked={!!data.allowHrProxy} disabled={savingMode}
+                onChange={(e) => saveSetting('allowHrProxy', e.target.checked)}
+                style={{ marginTop: 3 }} />
+              <div>
+                <div style={{ fontWeight: 700, fontSize: 13.5 }}>
+                  Cho phép HR User thao tác hộ bước của Trưởng phòng (có Audit Log)
+                </div>
+                <div className="muted" style={{ fontSize: 12.5, marginTop: 3 }}>
+                  Khi bật, HR User có thể duyệt CV hộ / nhập kết quả PV hoặc gửi Đề xuất Offer hộ khi
+                  Trưởng phòng bận hoặc phòng ban chưa gán quản lý; mọi thao tác hộ đều tự động ghi dấu
+                  vết vào lịch sử hồ sơ (Chatter).
+                </div>
+              </div>
+            </label>
+          </div>
         </div>
       )}
 
