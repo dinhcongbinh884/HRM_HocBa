@@ -14,25 +14,25 @@ const NAV = [
   { sec: 'Tổng quan', items: [
     { id: 'dashboard', label: 'Dashboard', icon: 'grid', need: 'manage' },
   ]},
-  { sec: 'Quản lý nhân sự', need: 'manage', items: [
-    { id: 'employees', label: 'Nhân viên', icon: 'users', need: 'manage' },
+  { sec: 'Tuyển dụng & Vòng đời NV', need: 'manage', items: [
+    { id: 'recruitment', label: 'Tuyển dụng', icon: 'briefcase', need: 'manage' },
     { id: 'onboarding', label: 'Nhận việc', icon: 'checkCircle', need: 'manage' },
+    { id: 'employees', label: 'Nhân viên', icon: 'users', need: 'manage' },
+    { id: 'offboarding', label: 'Nghỉ việc', icon: 'logout', need: 'manage' },
+  ]},
+  { sec: 'Công, Phép & Lương', need: 'manage', items: [
     { id: 'attendance', label: 'Chấm công', icon: 'clock', need: 'manage' },
     { id: 'timeoff', label: 'Nghỉ phép', icon: 'calendar', need: 'manage' },
-    // Hộp thư yêu cầu/góp ý của nhân viên (HR + Trưởng phòng xử lý).
-    { id: 'service', label: 'Yêu cầu dịch vụ', icon: 'mail', need: 'manage' },
-    { id: 'offboarding', label: 'Nghỉ việc', icon: 'logout', need: 'manage' },
     { id: 'payroll', label: 'Bảng lương', icon: 'wallet', need: 'payroll' },
-    // Đánh giá định kỳ (giảng viên / văn phòng) — HR, trưởng phòng, giáo vụ
-    { id: 'reviews', label: 'Đánh giá', icon: 'star', need: 'manage' },
-    // Trang lịch sử từng người (họp 2026-08-07): thăng tiến + đánh giá +
-    // nhận xét thử việc + vinh danh gộp trong một dòng thời gian.
-    { id: 'career', label: 'Lộ trình sự nghiệp', icon: 'trend', need: 'manage' },
-    { id: 'recruitment', label: 'Tuyển dụng', icon: 'briefcase', need: 'manage' },
-    { id: 'accounts', label: 'Tài khoản', icon: 'idcard', need: 'hr' },
-    { id: 'departments', label: 'Phòng ban', icon: 'building', need: 'hr' },
   ]},
-  { sec: 'Tài chính', need: 'finance', items: [
+  { sec: 'Phát triển & Dịch vụ HR', need: 'manage', items: [
+    { id: 'reviews', label: 'Đánh giá', icon: 'star', need: 'manage' },
+    { id: 'career', label: 'Lộ trình sự nghiệp', icon: 'trend', need: 'manage' },
+    { id: 'service', label: 'Yêu cầu dịch vụ', icon: 'mail', need: 'manage' },
+  ]},
+  { sec: 'Tổ chức & Tài chính', need: 'manage', items: [
+    { id: 'departments', label: 'Phòng ban', icon: 'building', need: 'hr' },
+    { id: 'accounts', label: 'Tài khoản', icon: 'idcard', need: 'hr' },
     { id: 'finance', label: 'Dòng tiền', icon: 'wallet', need: 'finance' },
   ]},
   // Mọi màn cấu hình quy trình gom về đây (need section 'hrm' để HR Manager vẫn

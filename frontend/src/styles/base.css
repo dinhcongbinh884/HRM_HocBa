@@ -1231,3 +1231,17 @@ body {
   color: #3B5BDB;
   font-weight: 700;
 }
+
+
+/* Flat minimalist active pill on Sidebar — zero red/blue left border */
+.sidebar .nav-item,
+.sidebar .nav-item.active {
+  border: none !important;
+  border-left: none !important;
+  box-shadow: none !important;
+  border-radius: 10px !important;
+}
+.sidebar .nav-item.active {
+  background: #EEF2FF !important;
+  color: #3B5BDB !important;
+}
