@@ -20,3 +20,7 @@ from . import test_request_headcount
 from . import test_job_create_quota
 from . import test_job_description_html
 from . import test_job_reuse
+from . import test_rbac_3roles
+from . import test_cv_2layer_duplicate_blacklist
+from . import test_offer_order_workflow
+from . import test_probation_and_ctv_lifecycle
