@@ -83,7 +83,8 @@ export default function JdLibrary({ search }) {
   if (err) return <ErrorState message={err} onRetry={load} />;
   if (!data) return <LoadingState label="Đang tải kho JD…" />;
 
-  const { rows, statusLabels, teachingLevels, departments, isRecruiter, isHr } = data;
+  const { rows, statusLabels, teachingLevels, departments, isHr, capabilities } = data;
+  const canManageJd = capabilities ? !!capabilities.canManageJd : !!isHr;
   const meta = { statusLabels, teachingLevels, departments };
 
   /* Drawer sửa JD xong → cập nhật đúng dòng; vị trí vừa tạo thì chèn lên đầu
@@ -117,7 +118,7 @@ export default function JdLibrary({ search }) {
               {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
             </select>
           )}
-          {isRecruiter && (
+          {canManageJd && (
             <button className="btn btn-primary" onClick={() => setCreating(true)}>
               <Icon name="plus" size={16} />Thêm vị trí</button>
           )}
@@ -163,7 +164,7 @@ export default function JdLibrary({ search }) {
         steps={JD_STEPS} note={JD_GUIDE_NOTE} />
 
       {sel && (
-        <JobDrawer job={sel} meta={meta} isRecruiter={isRecruiter}
+        <JobDrawer job={sel} meta={meta} isRecruiter={canManageJd}
           onClose={() => setSel(null)} onChanged={applyRow} />
       )}
       {creating && (

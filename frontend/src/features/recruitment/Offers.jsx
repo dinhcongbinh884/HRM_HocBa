@@ -1,400 +1,310 @@
-/* Tab "Offer & Nhận việc" — danh sách ứng viên đã Pass phỏng vấn.
-   Hiển thị: họ tên, ngày ứng tuyển, vị trí, bước hiện tại, nội dung offer,
-   ngày nhận việc + gửi mail.
-   Gửi mail: chọn mẫu từ tab Mail mẫu; server tự điền thông tin ứng viên khi render. */
+/* Tab ④ "Offer & Nhận việc" — UX Redesign Option B.
+   Rút từ 10 cột tràn ngang xuống 6 cột gọn + 3 sub-tab theo chặng:
+   ① Đề xuất Offer · ② Gửi Offer & Nhận việc · ③ Thử việc & Bàn giao.
+   Nội dung chi tiết Offer chính thức được chỉnh gọn trong Hồ sơ 360° (ApplicantDrawer). */
 import { useState, useEffect } from 'react';
 import Icon from '../../components/Icon';
+import Badge from '../../components/Badge';
 import { LoadingState, ErrorState, EmptyState } from '../../components/states';
-import { useSort, SortTh } from '../../components/sortable';
 import Pagination, { usePaged } from '../../components/Pagination';
 import { fmtDate } from '../../utils/format';
-import Badge from '../../components/Badge';
-import { fetchCvList, fetchMailTemplates, updateApplicant, createEmployeeFromApplicant } from '../../api/recruitment';
+import {
+  fetchCvList, fetchMailTemplates, updateApplicant, approveOfferOrder,
+  createEmployeeFromApplicant, moveToProbation, completeHandover,
+} from '../../api/recruitment';
 import MailSendModal from './MailSendModal';
-import GuideNote from './GuideNote';
+import ApplicantDrawer from './ApplicantDrawer';
 import { uiAlert, uiConfirm } from '../../utils/dialog';
 
-/* Tiêu chí vào tab: ĐÃ PASS PHỎNG VẤN. Đó mới là lúc có việc để làm ở đây
-   (soạn offer, chốt ngày nhận việc, tạo hồ sơ NV) — chứ không phải lúc ứng viên
-   được kéo tới một bước nào đó. Từ khi bỏ luật "Pass PV → tự sang Gửi Offer",
-   ứng viên Pass đứng lại ở bước Kết quả phỏng vấn, lọc theo bước thì tab này
-   rỗng cho tới khi HR kéo tay.
+const OFFER_STAGE_REFS = ['hb_stage_offer', 'hb_stage_onboarding', 'hb_stage_probation', 'hb_stage_hired'];
+const inOfferScope = (r) => r.interviewResult === 'pass' || OFFER_STAGE_REFS.includes(r.stageRef);
 
-   Vẫn giữ thêm nhánh lọc theo MÃ bước để không đánh rơi ứng viên đã ở Offer /
-   Onboarding mà ô Kết quả PV bỏ trống (dữ liệu cũ, import, tuyển thẳng). Lọc
-   bằng xmlid chứ không bằng tên bước: tên sửa được trên màn Cấu hình, so tên là
-   tab rỗng ngay khi ai đó đổi chữ. Giống CvList/InterviewSlots. */
-const OFFER_STAGE_REFS = ['hb_stage_offer', 'hb_stage_onboarding'];
-const inOfferScope = (r) => r.interviewResult === 'pass'
-  || OFFER_STAGE_REFS.includes(r.stageRef);
+const OO_KIND = { none: 'gray', submitted: 'amber', approved: 'green', returned: 'red' };
 
-/* Màu badge "Bước hiện tại" — theo MÃ bước, đậm dần theo chặng đường: vàng =
-   Pass PV nhưng chưa gửi offer (còn việc phải làm) → xanh dương = đang gửi
-   offer → teal = onboarding → xanh lá = đã bàn giao. Bước lạ (admin thêm bước
-   mới, hoặc ứng viên bị kéo về bước trước) rơi về xám, tên bước vẫn hiện đúng. */
-const STAGE_KIND = {
-  hb_stage_result:     'amber',
-  hb_stage_offer:      'blue',
-  hb_stage_onboarding: 'teal',
-  hb_stage_hired:      'green',
-};
+/* Phân loại chặng cho 3 sub-tab */
+function offerBucket(r) {
+  if (r.employeeId || r.stageRef === 'hb_stage_probation' || r.stageRef === 'hb_stage_hired') {
+    return 'probation';
+  }
+  if (r.offerOrderState === 'approved' || ['hb_stage_offer', 'hb_stage_onboarding'].includes(r.stageRef)) {
+    return 'send';
+  }
+  return 'proposal';
+}
 
-/* Sắp cột "Bước hiện tại" theo chặng đường thật, không theo bảng chữ cái.
-   Bước lạ (admin thêm mới) rơi xuống cuối. */
-const STAGE_ORDER = {
-  hb_stage_result: 1, hb_stage_offer: 2, hb_stage_onboarding: 3, hb_stage_hired: 4,
-};
-
-export default function Offers({ search }) {
+export default function Offers({ search, presetFilter, onSummaryRefresh }) {
   const [cv, setCv] = useState(null);
   const [tmpls, setTmpls] = useState(null);
   const [err, setErr] = useState(null);
-  const [mailFor, setMailFor] = useState(null); // ứng viên đang gửi mail
+  const [subTab, setSubTab] = useState('all'); // 'all' | 'proposal' | 'send' | 'probation'
+  const [fJob, setFJob] = useState('all');
+  const [mailFor, setMailFor] = useState(null);
+  const [drawerFor, setDrawerFor] = useState(null);
+  const [busyId, setBusyId] = useState(null);
 
-  const [savingId, setSavingId] = useState(null);
-  const sort = useSort();
-  const [fStage, setFStage] = useState('all');     // theo mã bước
-  const [fJob, setFJob] = useState('all');         // vị trí ứng tuyển
-  const [fResult, setFResult] = useState('all');   // kết quả nhận việc ('' = chưa xác định)
-  const [fNoOffer, setFNoOffer] = useState(false); // chưa điền nội dung offer
-  const [fNoDate, setFNoDate] = useState(false);   // chưa hẹn ngày nhận việc
-
-  const load = () => { setErr(null); setCv(null); fetchCvList().then(setCv).catch((e) => setErr(e.message)); };
+  const load = () => {
+    setErr(null); setCv(null);
+    fetchCvList().then(setCv).catch((e) => setErr(e.message));
+  };
   useEffect(load, []);
   useEffect(() => { fetchMailTemplates().then(setTmpls).catch(() => setTmpls({ rows: [] })); }, []);
 
-  const [empBusyId, setEmpBusyId] = useState(null);
+  useEffect(() => {
+    if (!presetFilter) return;
+    if (presetFilter.subTab) setSubTab(presetFilter.subTab);
+  }, [presetFilter && presetFilter.nonce]);
 
-  // Lưu 1 trường (offer / ngày nhận việc) rồi cập nhật dòng vào state — chỉ recruiter.
-  const saveField = async (id, patch) => {
-    setSavingId(id);
-    try {
-      const det = await updateApplicant(id, patch);
-      setCv((p) => ({ ...p, rows: p.rows.map((r) => (r.id === id ? det : r)) }));
-    } catch (e) {
-      uiAlert(e.message || 'Không lưu được thay đổi.');
-    } finally { setSavingId(null); }
+  const applyRow = (det) => {
+    setCv((p) => p && ({ ...p, rows: p.rows.map((x) => (x.id === det.id ? det : x)) }));
+    if (onSummaryRefresh) onSummaryRefresh();
   };
 
-  // Tạo hồ sơ nhân viên từ ứng viên đã nhận việc (chống tạo trùng ở backend).
+  const saveField = async (id, patch) => {
+    setBusyId(id);
+    try { applyRow(await updateApplicant(id, patch)); }
+    catch (e) { uiAlert(e.message || 'Không lưu được thay đổi.'); }
+    finally { setBusyId(null); }
+  };
+
+  const quickApproveOO = async (r) => {
+    if (!await uiConfirm(`Phê duyệt Đề xuất Offer cho "${r.name}"?`)) return;
+    setBusyId(r.id);
+    try {
+      applyRow(await approveOfferOrder(r.id));
+      uiAlert('Đã phê duyệt Đề xuất Offer.');
+    } catch (e) { uiAlert(e.message || 'Không duyệt được Đề xuất Offer.'); }
+    finally { setBusyId(null); }
+  };
+
   const createEmployee = async (r) => {
-    if (!await uiConfirm(`Tạo hồ sơ nhân viên (thử việc) cho "${r.name}"?\nBạn sẽ điền nốt CCCD / MST / BHXH ở module Nhân sự.`)) return;
-    setEmpBusyId(r.id);
+    if (!await uiConfirm(`Tạo hồ sơ nhân viên cho "${r.name}"?\nBạn sẽ điền nốt CCCD / MST / BHXH ở module Nhân sự.`)) return;
+    setBusyId(r.id);
     try {
       const res = await createEmployeeFromApplicant(r.id);
-      setCv((p) => ({ ...p, rows: p.rows.map((x) => (x.id === r.id
-        ? { ...x, employeeId: res.employeeId, employeeName: res.employeeName, employeeCode: res.employeeCode } : x)) }));
-      // BE vừa đẩy bước sang Onboarding ⇒ tải lại để cột "Bước hiện tại" đúng.
-      if (res.created) load();
+      if (res.created) { load(); if (onSummaryRefresh) onSummaryRefresh(); }
       uiAlert(res.created
-        ? `Đã tạo hồ sơ nhân viên ${res.employeeCode ? '(' + res.employeeCode + ') ' : ''}cho ${res.employeeName}.`
+        ? `Đã tạo hồ sơ nhân viên ${res.employeeCode ? `(${res.employeeCode}) ` : ''}cho ${res.employeeName}.`
         : (res.message || 'Ứng viên này đã có hồ sơ nhân viên.'));
-    } catch (e) {
-      uiAlert(e.message || 'Không tạo được hồ sơ nhân viên.');
-    } finally { setEmpBusyId(null); }
+    } catch (e) { uiAlert(e.message || 'Không tạo được hồ sơ nhân viên.'); }
+    finally { setBusyId(null); }
   };
 
-  /* Lọc + phân trang đặt TRƯỚC early-return (quy tắc hook — xem Requests.jsx). */
-  const searched = (cv ? cv.rows : [])
+  const toProbation = async (r) => {
+    setBusyId(r.id);
+    try { applyRow(await moveToProbation(r.id)); }
+    catch (e) { uiAlert(e.message || 'Không chuyển được bước Đang thử việc.'); }
+    finally { setBusyId(null); }
+  };
+
+  const doHandover = async (r) => {
+    if (!await uiConfirm(`Xác nhận hoàn tất bàn giao (Hired) cho "${r.name}" (nhóm CTV / Thỉnh giảng / Part-time / TTS)?`)) return;
+    setBusyId(r.id);
+    try {
+      applyRow(await completeHandover(r.id));
+      uiAlert('Đã hoàn tất bàn giao nhân sự và cập nhật chỉ tiêu tuyển.');
+    } catch (e) { uiAlert(e.message || 'Không thể hoàn tất bàn giao.'); }
+    finally { setBusyId(null); }
+  };
+
+  const pool = (cv ? cv.rows : [])
     .filter(inOfferScope)
     .filter((r) => {
       if (!search) return true;
       const q = search.toLowerCase();
-      return [r.name, r.phone, r.email, r.jobName].some((v) => (v || '').toLowerCase().includes(q));
+      return [r.name, r.phone, r.email, r.jobName, r.requestCode].some((v) => (v || '').toLowerCase().includes(q));
     })
-    // Mặc định: hẹn nhận việc gần nhất lên đầu. Bấm tiêu đề cột thì sort đè lên.
+    .filter((r) => fJob === 'all' || r.jobName === fJob)
     .sort((a, b) => (b.startDate || '').localeCompare(a.startDate || ''));
 
-  /* Một hàm lọc duy nhất cho cả bảng lẫn số trên chip, cho phép ghi đè từng
-     tiêu chí. Số trên chip đếm theo các bộ lọc CÒN LẠI đang bật ("bấm chip này
-     thì thấy bao nhiêu dòng") — đếm trên `searched` thì bật thêm bộ lọc khác là
-     chip ghi một đằng, bảng ra một nẻo. Cùng khuôn với Phòng ban / Nhận việc /
-     Nghỉ việc (xem Offboarding.jsx). */
-  const keep = (r, o = {}) => {
-    const stage = 'fStage' in o ? o.fStage : fStage;
-    const job = 'fJob' in o ? o.fJob : fJob;
-    const result = 'fResult' in o ? o.fResult : fResult;
-    const noOffer = 'fNoOffer' in o ? o.fNoOffer : fNoOffer;
-    const noDate = 'fNoDate' in o ? o.fNoDate : fNoDate;
-    if (stage !== 'all' && (r.stageRef || '') !== stage) return false;
-    if (job !== 'all' && r.jobName !== job) return false;
-    // result === '' → lọc đúng nhóm CHƯA xác định kết quả.
-    if (result !== 'all' && (r.onboardResult || '') !== result) return false;
-    if (noOffer && r.offerContent) return false;
-    if (noDate && r.startDate) return false;
-    return true;
-  };
-
-  /* Chip bước dựng từ chính dữ liệu, giữ đúng thứ tự chặng đường. */
-  const stageChips = [];
-  for (const r of searched) {
-    const k = r.stageRef || '';
-    if (!stageChips.find((x) => x.k === k)) {
-      stageChips.push({ k, lbl: r.stage || 'Chưa có bước' });
-    }
-  }
-  for (const c of stageChips) {
-    c.n = searched.filter((r) => keep(r, { fStage: c.k })).length;
-  }
-  stageChips.sort((a, b) => (STAGE_ORDER[a.k] || 99) - (STAGE_ORDER[b.k] || 99));
-  // Chỉ bày vị trí còn dữ liệu sau các bộ lọc khác; vị trí đang chọn luôn giữ
-  // trong danh sách, không thì select rơi về rỗng mà bộ lọc vẫn chạy ngầm.
-  const jobOptions = [...new Set(searched.filter((r) => keep(r, { fJob: 'all' }))
-    .map((r) => r.jobName).filter(Boolean))];
-  if (fJob !== 'all' && !jobOptions.includes(fJob)) jobOptions.push(fJob);
-  jobOptions.sort((a, b) => a.localeCompare(b, 'vi'));
-  const allCount = searched.filter((r) => keep(r, { fStage: 'all' })).length;
-  const noOfferCount = searched.filter((r) => keep(r, { fNoOffer: true })).length;
-  const noDateCount = searched.filter((r) => keep(r, { fNoDate: true })).length;
-
-  const filtered = searched.filter((r) => keep(r));
-  const hasFilter = fStage !== 'all' || fJob !== 'all' || fResult !== 'all' || fNoOffer || fNoDate;
-  const clearFilter = () => {
-    setFStage('all'); setFJob('all'); setFResult('all');
-    setFNoOffer(false); setFNoDate(false);
-  };
-
-  const rows = sort.apply(filtered, {
-    name: (r) => r.name,
-    applied: (r) => r.dateReceived,
-    job: (r) => r.jobName,
-    stage: (r) => STAGE_ORDER[r.stageRef] || 99,
-    start: (r) => r.startDate,
-    // Chưa xác định xuống cuối; còn lại: Đã đến trước, Không nhận việc sau.
-    result: (r) => (r.onboardResult === 'arrived' ? 1
-      : r.onboardResult === 'no_show' ? 2 : null),
-  });
-  const pg = usePaged(rows, [search, fStage, fJob, fResult, fNoOffer, fNoDate,
-    sort.key, sort.dir]);
+  const filtered = pool.filter((r) => subTab === 'all' || offerBucket(r) === subTab);
+  const pg = usePaged(filtered, [subTab, fJob, search]);
 
   if (err) return <ErrorState message={err} onRetry={load} />;
-  if (!cv) return <LoadingState label="Đang tải danh sách offer…" />;
+  if (!cv) return <LoadingState label="Đang tải danh sách Offer & Nhận việc…" />;
 
-  const isRecruiter = cv.isRecruiter;
-  // Nhãn "Đã đến / Không nhận việc" lấy từ payload, không hard-code tiếng Việt.
-  const onboardLabels = cv.onboardResultLabels || {};
+  const caps = cv.capabilities || {};
+  const canManageOffer = 'canManageOffer' in caps ? !!caps.canManageOffer : !!cv.isRecruiter;
+  const canCreateEmp = 'canCreateEmployee' in caps ? !!caps.canCreateEmployee : canManageOffer;
+  const canApproveOO = !!caps.canApproveOfferOrder;
+  const canSubmitOO = !!caps.canSubmitOfferOrder;
+
+  const ooStateLabels = cv.offerOrderStateLabels || {};
+  const ooEmpLabels = cv.offerOrderEmploymentTypeLabels || {};
+  const offerStatusLabels = cv.offerStatusLabels || {};
+  const onboardLabels = cv.onboardResultLabels || { arrived: 'Đã đến nhận việc', no_show: 'Không nhận việc' };
+
+  const allPoolForJobs = (cv.rows || []).filter(inOfferScope);
+  const jobOptions = [...new Set(allPoolForJobs.map((r) => r.jobName).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'vi'));
+
+  const subTabs = [
+    ['all',       'Tất cả',                  pool.length],
+    ['proposal',  '① Đề xuất Offer',         pool.filter((r) => offerBucket(r) === 'proposal').length],
+    ['send',      '② Gửi Offer & Nhận việc', pool.filter((r) => offerBucket(r) === 'send').length],
+    ['probation', '③ Thử việc & Bàn giao',   pool.filter((r) => offerBucket(r) === 'probation').length],
+  ];
+
+  const renderStatus = (r) => {
+    if (r.probationResult === 'failed') return <Badge kind="red" dot>Rớt thử việc</Badge>;
+    if (r.stageRef === 'hb_stage_hired') return <Badge kind="green" dot>Đã bàn giao (Hired)</Badge>;
+    if (r.employeeId) return <Badge kind="teal" dot>{r.employeeCode || 'Đã tạo NV'} · {r.stage || 'Thử việc'}</Badge>;
+    if (r.onboardResult === 'no_show') return <Badge kind="red" dot>Không nhận việc</Badge>;
+    if (r.onboardResult === 'arrived') return <Badge kind="green" dot>Đã đến nhận việc</Badge>;
+    if (r.offerStatus) return <Badge kind="blue" dot>{offerStatusLabels[r.offerStatus] || r.offerStatus}</Badge>;
+    return (
+      <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', alignItems: 'center' }}>
+        <Badge kind={OO_KIND[r.offerOrderState] || 'gray'} dot>
+          {ooStateLabels[r.offerOrderState] || 'Chưa tạo Đề xuất'}
+        </Badge>
+        {r.offerOrderFlags?.overBudget && <Badge kind="red">Vượt khung</Badge>}
+      </div>
+    );
+  };
 
   return (
     <div>
-      <div className="filterbar">
-        <button className={'chip' + (fStage === 'all' ? ' active' : '')}
-          onClick={() => setFStage('all')}>
-          Tất cả <span className="ct">{allCount}</span></button>
-        {/* Chip 0 được ẩn (bấm vào chỉ ra bảng rỗng), trừ chip đang chọn. */}
-        {stageChips.filter((c) => c.n > 0 || fStage === c.k).map((c) => (
-          <button key={c.k} className={'chip' + (fStage === c.k ? ' active' : '')}
-            onClick={() => setFStage(c.k)}>
-            {c.lbl} <span className="ct">{c.n}</span></button>
+      <div className="filterbar" style={{ alignItems: 'center' }}>
+        {subTabs.map(([k, lbl, ct]) => (
+          <button key={k} className={'chip' + (subTab === k ? ' active' : '')} onClick={() => setSubTab(k)}>
+            {lbl} <span className="ct">{ct}</span>
+          </button>
         ))}
-        <button className={'chip' + (fNoOffer ? ' active' : '')}
-          title="Ứng viên chưa được điền nội dung offer"
-          onClick={() => setFNoOffer((v) => !v)}>
-          Chưa điền offer <span className="ct">{noOfferCount}</span></button>
-        <button className={'chip' + (fNoDate ? ' active' : '')}
-          title="Ứng viên chưa chốt ngày nhận việc"
-          onClick={() => setFNoDate((v) => !v)}>
-          Chưa hẹn ngày <span className="ct">{noDateCount}</span></button>
-        <div style={{ marginLeft: 'auto', display: 'flex', gap: 9, alignItems: 'center' }}>
-          <select className="sel" value={fJob} onChange={(e) => setFJob(e.target.value)}>
-            <option value="all">Mọi vị trí</option>
-            {jobOptions.map((j) => <option key={j}>{j}</option>)}
-          </select>
-          <select className="sel" value={fResult} onChange={(e) => setFResult(e.target.value)}>
-            <option value="all">Mọi kết quả nhận việc</option>
-            <option value="">— Chưa xác định —</option>
-            {Object.entries(onboardLabels).map(([k, l]) => (
-              <option key={k} value={k}>{l}</option>
-            ))}
-          </select>
-          {hasFilter && (
-            <button className="btn btn-ghost btn-sm" onClick={clearFilter}>Xoá lọc</button>
+
+        <div style={{ marginLeft: 'auto', display: 'flex', gap: 8, alignItems: 'center' }}>
+          {jobOptions.length > 1 && (
+            <select className="sel" value={fJob} onChange={(e) => setFJob(e.target.value)}>
+              <option value="all">Mọi vị trí</option>
+              {jobOptions.map((j) => <option key={j}>{j}</option>)}
+            </select>
           )}
         </div>
-      </div>
-      <div className="muted" style={{ fontSize: 13, margin: '0 0 10px' }}>
-        {rows.length} ứng viên
-        {hasFilter ? ` (lọc từ ${searched.length} đã Pass phỏng vấn)` : ' đã Pass phỏng vấn'}
       </div>
 
       <div className="card">
         <div className="tbl-wrap tbl-scroll">
           <table className="tbl">
-            {/* Cột Offer không sắp xếp được: ô nhập nhiều dòng, sắp theo nội dung
-                tự do không giúp gì cho người dùng. */}
-            <thead><tr>
-              <SortTh sort={sort} k="name">Họ tên ứng viên</SortTh>
-              <SortTh sort={sort} k="applied">Ngày ứng tuyển</SortTh>
-              <SortTh sort={sort} k="job">Vị trí ứng tuyển</SortTh>
-              <SortTh sort={sort} k="stage">Bước hiện tại</SortTh>
-              <th>Offer</th>
-              <SortTh sort={sort} k="start">Ngày nhận việc</SortTh>
-              <SortTh sort={sort} k="result">Kết quả nhận việc</SortTh>
-              <th></th>
-            </tr></thead>
+            <thead>
+              <tr>
+                <th>Ứng viên</th>
+                <th>Vị trí · Loại hình</th>
+                <th>Mức lương đề xuất</th>
+                <th>Trạng thái Offer</th>
+                <th>Ngày &amp; Kết quả nhận việc</th>
+                <th style={{ textAlign: 'right' }}>Hành động chính</th>
+              </tr>
+            </thead>
             <tbody>
-              {pg.rows.map((r) => (
-                <tr key={r.id}>
-                  <td>
-                    <div className="nm">{r.name || '—'}</div>
-                    <div className="id">{[r.phone, r.email].filter(Boolean).join(' · ') || '—'}</div>
-                  </td>
-                  <td className="muted mono">{fmtDate(r.dateReceived)}</td>
-                  <td>{r.jobName || '—'}</td>
-                  <td style={{ whiteSpace: 'nowrap' }}>
-                    {r.stage
-                      ? <Badge kind={STAGE_KIND[r.stageRef] || 'gray'}>{r.stage}</Badge>
-                      : <span className="muted">—</span>}
-                  </td>
-                  <td style={{ maxWidth: 300 }}>
-                    {isRecruiter ? (
-                      <textarea
-                        defaultValue={r.offerContent || ''}
-                        placeholder="VD: Lương cứng 8tr, thử việc 85%…"
-                        disabled={savingId === r.id}
-                        onBlur={(e) => { if ((e.target.value || '') !== (r.offerContent || '')) saveField(r.id, { offerContent: e.target.value }); }}
-                        style={{
-                          width: 280, minHeight: 38, resize: 'vertical', padding: '6px 9px',
-                          borderRadius: 8, border: '1px solid var(--border-strong)', background: '#fff',
-                          fontSize: 12.5, lineHeight: 1.5, color: 'var(--ink)', outline: 'none', fontFamily: 'inherit',
-                          opacity: savingId === r.id ? 0.6 : 1,
-                        }} />
-                    ) : (r.offerContent
-                      ? <span style={{ fontSize: 12.5, lineHeight: 1.5 }}>{r.offerContent}</span>
-                      : <span className="muted">—</span>)}
-                  </td>
-                  <td>
-                    {isRecruiter ? (
-                      <input type="date"
-                        value={r.startDate ? r.startDate.slice(0, 10) : ''}
-                        disabled={savingId === r.id}
-                        onChange={(e) => saveField(r.id, { startDate: e.target.value || '' })}
-                        style={{
-                          width: 150, padding: '6px 9px', borderRadius: 8,
-                          border: '1px solid var(--border-strong)', background: '#fff',
-                          fontSize: 12.5, color: 'var(--ink)', outline: 'none', fontFamily: 'inherit',
-                          opacity: savingId === r.id ? 0.6 : 1,
-                        }} />
-                    ) : (
-                      <span className="muted mono">{r.startDate ? fmtDate(r.startDate) : '—'}</span>
-                    )}
-                  </td>
-                  {/* Kết quả nhận việc (sheet 7.6) — chốt luồng cuối của tab này:
-                      gửi thư mời xong thì chờ tới ngày hẹn, đến thì đánh "Đã đến"
-                      rồi bấm Onboard, không đến thì đánh "Không nhận việc".
-                      Bỏ trống = chưa xác định, KHÔNG phải một giá trị riêng. */}
-                  <td style={{ whiteSpace: 'nowrap' }}>
-                    {isRecruiter ? (
-                      <select className="sel" value={r.onboardResult || ''}
-                        disabled={savingId === r.id}
-                        onChange={(e) => saveField(r.id, { onboardResult: e.target.value })}
-                        style={{
-                          fontSize: 12.5, minWidth: 148,
-                          opacity: savingId === r.id ? 0.6 : 1,
-                          color: r.onboardResult === 'no_show' ? 'var(--red-600)'
-                            : r.onboardResult === 'arrived' ? 'var(--green)' : undefined,
-                          fontWeight: r.onboardResult ? 700 : 400,
-                        }}>
-                        <option value="">— Chưa xác định —</option>
-                        {Object.entries(onboardLabels).map(([k, l]) => (
-                          <option key={k} value={k}>{l}</option>
-                        ))}
-                      </select>
-                    ) : r.onboardResult ? (
-                      <Badge kind={r.onboardResult === 'arrived' ? 'green' : 'red'} dot>
-                        {onboardLabels[r.onboardResult] || r.onboardResult}</Badge>
-                    ) : <span className="muted">—</span>}
-                  </td>
-                  {/* Hai chỗ đứng CỐ ĐỊNH bề rộng. Trước đây ô căn phải mà phần tử
-                      thứ hai lúc là badge "Đã tạo hồ sơ · HB.357", lúc là nút
-                      Onboard, lúc là chữ "Đã dừng" — mỗi dòng một bề rộng nên nút
-                      Gửi mail bị đẩy so le, nhìn dọc cột thấy răng cưa. */}
-                  <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                    <div style={{ display: 'inline-flex', gap: 8, alignItems: 'center' }}>
-                      {/* Gửi mail đứng trước: gửi offer là việc làm TRƯỚC, onboard
-                          chỉ tới khi ứng viên đã đồng ý. canSend từ payload mail
-                          mẫu — cùng luật với tab Mail mẫu: HR hoặc trưởng phòng.
-                          Tài khoản không được gửi thì không hiện nút (BE cũng đã
-                          chặn /preview + /log-sent). */}
-                      <span style={{ display: 'inline-flex', justifyContent: 'flex-end', minWidth: 104 }}>
-                        {tmpls && tmpls.canSend && (
-                          <button className="btn btn-primary btn-sm" onClick={() => setMailFor(r)}>
-                            <Icon name="mail" size={14} />Gửi mail</button>
+              {pg.rows.map((r) => {
+                const busy = busyId === r.id;
+                const isNonProb = ['teacher_parttime', 'office_ctv', 'intern'].includes(r.offerOrderEmploymentType)
+                  || ['ctv', 'parttime', 'intern', 'advisor'].includes(r.employeeStatus);
+                return (
+                  <tr key={r.id} onClick={() => setDrawerFor(r)} style={{ cursor: 'pointer' }}>
+                    <td>
+                      <div className="nm">{r.name || '—'}</div>
+                      <div className="id">{[r.phone, r.email].filter(Boolean).join(' · ') || '—'}</div>
+                    </td>
+                    <td>
+                      <div style={{ fontWeight: 600, fontSize: 13 }}>{r.jobName || '—'}</div>
+                      <div className="id">{ooEmpLabels[r.offerOrderEmploymentType] || 'Toàn thời gian'}</div>
+                    </td>
+                    <td>
+                      {r.offerOrderSalary > 0 ? (
+                        <div className="mono" style={{ fontWeight: 700, fontSize: 13 }}>
+                          {Number(r.offerOrderSalary).toLocaleString('vi-VN')}đ
+                        </div>
+                      ) : <span className="muted">—</span>}
+                      {r.offerContent && (
+                        <div className="id" style={{ maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={r.offerContent}>
+                          {r.offerContent}
+                        </div>
+                      )}
+                    </td>
+                    <td>{renderStatus(r)}</td>
+                    <td onClick={(e) => e.stopPropagation()}>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                        <span className="mono" style={{ fontSize: 12.5 }}>
+                          {r.startDate ? fmtDate(r.startDate) : (r.offerOrderStartDate ? `DK: ${fmtDate(r.offerOrderStartDate)}` : 'Chưa chốt ngày')}
+                        </span>
+                        {canManageOffer && !r.employeeId && r.offerOrderState === 'approved' && (
+                          <select
+                            className="sel"
+                            value={r.onboardResult || ''}
+                            disabled={busy}
+                            onChange={(e) => saveField(r.id, { onboardResult: e.target.value })}
+                            style={{ fontSize: 12, padding: '3px 7px', maxWidth: 152 }}
+                          >
+                            <option value="">— Kết quả nhận việc —</option>
+                            {Object.entries(onboardLabels).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+                          </select>
                         )}
-                      </span>
-                      <span style={{ display: 'inline-flex', justifyContent: 'flex-start', alignItems: 'center', minWidth: 172 }}>
-                        {r.employeeId ? (
-                          <Badge kind="teal">
-                            <Icon name="check" size={12} /> Đã tạo hồ sơ{r.employeeCode ? ' · ' + r.employeeCode : ''}</Badge>
-                        ) : r.onboardResult === 'no_show' ? (
-                          // Bùng thì không còn hồ sơ nào để tạo — ẩn nút Onboard cho
-                          // khỏi bấm nhầm. BE cũng chặn (BR-OB-02), đây chỉ là lớp mềm.
-                          <span className="muted" style={{ fontSize: 12.5 }}>Đã dừng</span>
-                        ) : r.onboardResult !== 'arrived' ? (
-                          // Chưa chốt "Đã đến" thì chưa có gì để onboard: tới ngày hẹn
-                          // mà chưa biết ứng viên có đến hay không, tạo hồ sơ NV là
-                          // tạo sớm. Bắt HR đánh Kết quả nhận việc trước, nút mới hiện.
-                          <span className="muted" style={{ fontSize: 12.5 }}>Chờ kết quả nhận việc</span>
-                        ) : isRecruiter ? (
-                          <button className="btn btn-soft btn-sm" disabled={empBusyId === r.id} onClick={() => createEmployee(r)}>
-                            <Icon name="user" size={14} />{empBusyId === r.id ? 'Đang tạo…' : 'Onboard'}</button>
-                        ) : null}
-                      </span>
-                    </div>
-                  </td>
-                </tr>
-              ))}
+                      </div>
+                    </td>
+                    <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }} onClick={(e) => e.stopPropagation()}>
+                      <div style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
+                        {r.offerOrderState === 'submitted' && canApproveOO && (
+                          <button className="btn btn-primary btn-sm" disabled={busy}
+                            style={{ background: 'var(--green)', borderColor: 'var(--green)' }}
+                            onClick={() => quickApproveOO(r)}>
+                            <Icon name="checkCircle" size={14} />Duyệt Offer
+                          </button>
+                        )}
+                        {(r.offerOrderState === 'none' || r.offerOrderState === 'returned') && canSubmitOO && (
+                          <button className="btn btn-primary btn-sm" onClick={() => setDrawerFor(r)}>
+                            {r.offerOrderState === 'returned' ? 'Sửa & Gửi lại ĐX' : '+ Tạo Đề xuất'}
+                          </button>
+                        )}
+                        {r.offerOrderState === 'approved' && !r.employeeId && tmpls && tmpls.canSend && (
+                          <button className="btn btn-primary btn-sm" onClick={() => setMailFor(r)}>
+                            <Icon name="mail" size={14} />Gửi mail
+                          </button>
+                        )}
+                        {!r.employeeId && r.onboardResult === 'arrived' && canCreateEmp && (
+                          <button className="btn btn-soft btn-sm" disabled={busy} onClick={() => createEmployee(r)}>
+                            <Icon name="user" size={14} />{busy ? '…' : 'Tạo hồ sơ NV'}
+                          </button>
+                        )}
+                        {r.employeeId && canCreateEmp && r.stageRef === 'hb_stage_onboarding' && !isNonProb && (
+                          <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => toProbation(r)}>
+                            Sang thử việc
+                          </button>
+                        )}
+                        {r.employeeId && canCreateEmp && isNonProb && r.stageRef !== 'hb_stage_hired' && (
+                          <button className="btn btn-soft btn-sm" disabled={busy} onClick={() => doHandover(r)}>
+                            Hoàn tất bàn giao
+                          </button>
+                        )}
+                        <button className="btn btn-ghost btn-sm" onClick={() => setDrawerFor(r)}>
+                          Chi tiết
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
-        {rows.length === 0 && (
-          <EmptyState>
-            {hasFilter || search ? 'Không có ứng viên nào khớp bộ lọc hiện tại.'
-              : 'Chưa có ứng viên nào Pass phỏng vấn.'}
-          </EmptyState>
+        {filtered.length === 0 && (
+          <EmptyState>Không có ứng viên nào ở chặng này.</EmptyState>
         )}
         <Pagination {...pg} />
       </div>
 
-      <GuideNote title="Các bước cần làm ở màn này"
-        steps={STEPS} note={GUIDE_NOTE} />
-
       {mailFor && (
         <MailSendModal applicant={mailFor} templates={(tmpls && tmpls.rows) || []}
-          onSent={load} onClose={() => setMailFor(null)} />
+          onSent={() => { load(); if (onSummaryRefresh) onSummaryRefresh(); }}
+          onClose={() => setMailFor(null)} />
+      )}
+      {drawerFor && (
+        <ApplicantDrawer
+          app={drawerFor}
+          meta={cv}
+          isRecruiter={canManageOffer}
+          initialTab="process"
+          onClose={() => setDrawerFor(null)}
+          onChanged={applyRow}
+        />
       )}
     </div>
   );
 }
-
-/* Hướng dẫn thao tác của tab này — khung dùng chung ở GuideNote.jsx. */
-const STEPS = [
-  ['Xem danh sách',
-   <>Ứng viên <b>Pass phỏng vấn</b> tự vào đây, không cần kéo thẻ kanban. Cột
-     <b> Bước hiện tại</b> màu vàng = chưa gửi offer, còn việc phải làm.</>],
-  ['Điền Offer & Ngày nhận việc',
-   <>Gõ nội dung offer và chọn ngày — tự lưu khi bấm ra ngoài ô. Điền
-     <b> trước</b> khi gửi mail, vì thư mời lấy dữ liệu từ hai ô này và ngày nhận
-     việc là mốc bắt đầu thử việc.</>],
-  ['Gửi thư mời nhận việc',
-   <><b>Gửi mail</b> → mẫu <b>“Thư mời nhận việc”</b> → <b>Xem trước</b> →
-     <b> Mở Gmail</b> → gửi → quay lại bấm <b>“Đã gửi — lưu lịch sử”</b>. Bấm xong
-     ứng viên tự sang bước <b>Gửi Offer</b>.</>],
-  ['Chốt Kết quả nhận việc',
-   <>Tới ngày hẹn mới chốt: <b>Đã đến</b> hoặc <b>Không nhận việc</b> (bỏ trống =
-     chưa xác định). Chọn “Không nhận việc” thì nút Onboard ẩn đi; chọn nhầm đổi
-     lại được.</>],
-  ['Onboard',
-   <>Nút <b>Onboard</b> chỉ hiện khi kết quả là <b>Đã đến</b>. Bấm để tạo hồ sơ
-     nhân viên (<b>Thử việc</b>); bấm hai lần không tạo trùng.</>],
-  ['Hoàn tất hồ sơ',
-   <>Sang module <b>Nhân sự</b> điền CCCD · MST · BHXH — thiếu thì không lên
-     Chính thức được. Khi nhân viên lên Chính thức, ứng viên tự sang bước
-     <b> Bàn giao nhân sự</b> và mới trừ chỉ tiêu tuyển.</>],
-];
-
-const GUIDE_NOTE = (
-  <>Ứng viên <b>từ chối offer</b> thì kéo thẻ trên kanban — hệ thống không tự xử
-    lý. Mọi lần đổi bước đều ghi vào lịch sử hồ sơ, và chỉ đẩy tới chứ không kéo
-    lùi: ai đã đi xa hơn thì đứng yên.</>
-);
-
