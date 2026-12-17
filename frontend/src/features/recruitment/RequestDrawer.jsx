@@ -24,11 +24,13 @@ const ACTIONS_BY_STATE = {
   closed: [],
 };
 
-/* Tách vai: duyệt/từ chối/đóng/mở lại nháp chỉ BP tuyển dụng/HR (canApprove);
-   TBP (người order) chỉ gửi duyệt (isRecruiter). */
-const HR_ACTIONS = new Set(['approve', 'refuse', 'close', 'reset']);
+/* Phân tách vai theo PRD v3.0:
+   - approve / refuse / reset : CHỈ HR Manager (canApprove)
+   - close : HR User / HR Manager (canClose)
+   - submit : Trưởng phòng / Giáo vụ / HR (isRecruiter) */
+const HR_MANAGER_ACTIONS = new Set(['approve', 'refuse', 'reset']);
 
-export default function RequestDrawer({ req, meta, isRecruiter, canApprove, onClose, onChanged }) {
+export default function RequestDrawer({ req, meta, isRecruiter, canApprove, canClose, onClose, onChanged }) {
   const [det, setDet] = useState(null);
   const [derr, setDerr] = useState(null);
   const [editing, setEditing] = useState(false);
@@ -72,8 +74,11 @@ export default function RequestDrawer({ req, meta, isRecruiter, canApprove, onCl
     ['Hình thức làm việc', meta.workTypeLabels[d.workType] || '—'],
   ] : [];
 
-  const actions = (ACTIONS_BY_STATE[d.state] || []).filter(([act]) =>
-    HR_ACTIONS.has(act) ? canApprove : isRecruiter);
+  const actions = (ACTIONS_BY_STATE[d.state] || []).filter(([act]) => {
+    if (HR_MANAGER_ACTIONS.has(act)) return !!canApprove;
+    if (act === 'close') return !!(canClose || canApprove);
+    return !!isRecruiter;
+  });
 
   return (
     <Modal onClose={onClose} lg>

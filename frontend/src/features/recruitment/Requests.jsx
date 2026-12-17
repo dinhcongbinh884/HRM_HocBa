@@ -83,7 +83,8 @@ export default function Requests({ search, focus, onPendingCount }) {
   if (err) return <ErrorState message={err} onRetry={load} />;
   if (!data) return <LoadingState label="Đang tải phiếu yêu cầu…" />;
 
-  const { stateLabels, reasonLabels, levelLabels, educationLabels, workTypeLabels, departments, jobs, isRecruiter, canApprove } = data;
+  const { stateLabels, reasonLabels, levelLabels, educationLabels, workTypeLabels, departments, jobs, isRecruiter, canApprove, canClose, capabilities } = data;
+  const canCloseReq = capabilities ? !!capabilities.canCloseRequest : !!canClose;
   const meta = { stateLabels, reasonLabels, levelLabels, educationLabels, workTypeLabels, departments, jobs };
 
   /* Đổi trạng thái phiếu (duyệt/từ chối/gửi duyệt) → hỏi lại server số phiếu
@@ -150,7 +151,8 @@ export default function Requests({ search, focus, onPendingCount }) {
         steps={REQ_STEPS} note={REQ_GUIDE_NOTE} />
 
       {sel && (
-        <RequestDrawer req={sel} meta={meta} isRecruiter={isRecruiter} canApprove={canApprove}
+        <RequestDrawer req={sel} meta={meta} isRecruiter={isRecruiter}
+          canApprove={canApprove} canClose={canCloseReq}
           onClose={() => setSel(null)} onChanged={applyRow} />
       )}
       {creating && (

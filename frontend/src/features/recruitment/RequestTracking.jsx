@@ -140,7 +140,8 @@ export default function RequestTracking({ search }) {
   if (err) return <ErrorState message={err} onRetry={load} />;
   if (!data) return <LoadingState label="Đang tải tiến độ tuyển dụng…" />;
 
-  const { departments, isHr, isRecruiter } = data;
+  const { departments, isHr, capabilities } = data;
+  const canManageJd = capabilities ? !!capabilities.canManageJd : !!isHr;
 
   const toggle = (id) => setOpen((p) => ({ ...p, [id]: !p[id] }));
 
@@ -300,7 +301,7 @@ export default function RequestTracking({ search }) {
                             <>
                               {r.published && <Badge kind="teal">PUBLISHED</Badge>}
                               {r.published && <CopyLinkBtn url={r.websiteUrl} label="Chép link" />}
-                              {isRecruiter && (
+                              {canManageJd && (
                                 <button className="btn btn-ghost btn-sm" disabled={busyJob === r.jobId}
                                   onClick={() => togglePublish(r.jobId, !r.published)}>
                                   <Icon name={r.published ? 'x' : 'check'} size={14} />

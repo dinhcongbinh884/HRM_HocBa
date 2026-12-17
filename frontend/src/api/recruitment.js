@@ -16,6 +16,24 @@ export const uploadCvFile = (id, file) =>
 export const createEmployeeFromApplicant = (id) =>
   hbPost(`/hocba-hrm/api/recruitment/applicant/${id}/create-employee`, {});
 
+/* PRD v3.0 — Summary KPI, Blacklist, Offer Order 3 điểm chạm & Vòng đời thử việc/CTV */
+export const fetchRecruitmentSummary = () =>
+  hbGet('/hocba-hrm/api/recruitment/summary');
+export const fetchBlacklist = () =>
+  hbGet('/hocba-hrm/api/recruitment/blacklist');
+export const toggleBlacklist = (id, isBlacklisted, reason) =>
+  hbPost(`/hocba-hrm/api/recruitment/applicant/${id}/blacklist`, { isBlacklisted, reason });
+export const submitOfferOrder = (id, payload) =>
+  hbPost(`/hocba-hrm/api/recruitment/applicant/${id}/offer-order/submit`, payload || {});
+export const approveOfferOrder = (id) =>
+  hbPost(`/hocba-hrm/api/recruitment/applicant/${id}/offer-order/approve`, {});
+export const returnOfferOrder = (id, reason) =>
+  hbPost(`/hocba-hrm/api/recruitment/applicant/${id}/offer-order/return`, { reason });
+export const moveToProbation = (id) =>
+  hbPost(`/hocba-hrm/api/recruitment/applicant/${id}/to-probation`, {});
+export const completeHandover = (id) =>
+  hbPost(`/hocba-hrm/api/recruitment/applicant/${id}/complete-handover`, {});
+
 /* Vị trí (hr.job) — dùng cho tab "Theo dõi tuyển dụng" và "Kho quản lý JD" */
 export const fetchJobs = () => hbGet('/hocba-hrm/api/recruitment/jobs');
 export const fetchJob = (id) => hbGet(`/hocba-hrm/api/recruitment/job/${id}`);
