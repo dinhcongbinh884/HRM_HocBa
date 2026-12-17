@@ -133,10 +133,10 @@ function logout() {
 
 const SUB_NAV = {
   attendance: [
-    ['lock', 'Xác nhận & Khóa công'],
     ['mgr', 'Bảng chấm công tổng'],
-    ['requests', 'Đơn từ & Giải trình'],
     ['ot', 'Lịch ca & OT'],
+    ['requests', 'Đơn từ & Giải trình'],
+    ['lock', 'Xác nhận & Khóa công'],
   ],
   payroll: [
     ['batches', 'Kỳ tính lương'],
