@@ -1,5 +1,6 @@
-/* Form Thêm / Sửa CV ứng viên — ngay trong SPA. Dùng chung tạo mới (app=null)
-   và chỉnh sửa. Owner: Việt. Meta (jobs/stages/labels) truyền từ CvList. */
+/* Form Thêm / Sửa CV ứng viên — ngay trong SPA (Option B + allow_hr_proxy guard).
+   Khóa 2 trường chuyên môn (Duyệt CV / Kết quả PV) đối với HR User khi allow_hr_proxy = Tắt
+   và không gửi các trường đó trong payload để tránh chặn nhầm. */
 import { useState } from 'react';
 import Icon from '../../components/Icon';
 import Modal from '../../components/Modal';
@@ -46,18 +47,26 @@ function initForm(a) {
 
 export default function ApplicantForm({ app, meta, onClose, onSaved }) {
   const isEdit = !!app;
+  const caps = (meta && meta.capabilities) || {};
+  const canReviewCv = 'canReviewCv' in caps ? !!caps.canReviewCv : true;
+  const canEval = 'canEvaluateInterview' in caps ? !!caps.canEvaluateInterview : true;
+
   const [f, setF] = useState(() => initForm(app));
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(null);
-  const [cvFile, setCvFile] = useState(null);   // file PDF mới chọn (chưa upload)
+  const [cvFile, setCvFile] = useState(null);
   const set = (k) => (e) => setF((p) => ({ ...p, [k]: e.target.value }));
 
   const submit = async () => {
     if (!f.name.trim()) { setErr('Vui lòng nhập họ tên ứng viên.'); return; }
     setBusy(true); setErr(null);
     try {
-      let det = isEdit ? await updateApplicant(app.id, f) : await createCv(f);
-      // Có chọn file CV → upload sau khi đã có id ứng viên.
+      const payload = { ...f };
+      // Không gửi trường thuộc quyền Trưởng phòng nếu user không có quyền duyệt/chấm
+      if (!canReviewCv) delete payload.cvResult;
+      if (!canEval) delete payload.interviewResult;
+
+      let det = isEdit ? await updateApplicant(app.id, payload) : await createCv(payload);
       if (cvFile) det = await uploadCvFile(det.id, cvFile);
       onSaved(det);
     } catch (e) {
@@ -73,9 +82,11 @@ export default function ApplicantForm({ app, meta, onClose, onSaved }) {
         </div>
         <div style={{ flex: 1 }}>
           <h2 style={{ margin: 0, fontSize: 20, fontWeight: 800, letterSpacing: '-.3px' }}>
-            {isEdit ? 'Chỉnh sửa CV' : 'Thêm CV ứng viên'}</h2>
+            {isEdit ? 'Chỉnh sửa hồ sơ ứng viên' : 'Thêm CV ứng viên'}
+          </h2>
           <div className="muted" style={{ fontSize: 13, marginTop: 2 }}>
-            {isEdit ? app.name : 'Nhập hồ sơ ứng viên mới vào pipeline tuyển dụng'}</div>
+            {isEdit ? app.name : 'Nhập hồ sơ ứng viên mới vào pipeline tuyển dụng'}
+          </div>
         </div>
         <button className="icon-btn" onClick={onClose}><Icon name="x" size={20} /></button>
       </div>
@@ -83,19 +94,20 @@ export default function ApplicantForm({ app, meta, onClose, onSaved }) {
       <div style={{ padding: '22px 24px', maxHeight: '58vh', overflowY: 'auto' }}>
         <Section title="Thông tin ứng viên">
           <Field label="Họ và tên *" full>
-            <input style={inp} value={f.name} onChange={set('name')} placeholder="Nguyễn Văn A" /></Field>
+            <input style={inp} value={f.name} onChange={set('name')} placeholder="Nguyễn Văn A" />
+          </Field>
           <Field label="Số điện thoại">
-            <input style={inp} value={f.phone} onChange={set('phone')} placeholder="09xxxxxxxx" /></Field>
+            <input style={inp} value={f.phone} onChange={set('phone')} placeholder="09xxxxxxxx" />
+          </Field>
           <Field label="Email">
-            <input style={inp} value={f.email} onChange={set('email')} placeholder="a@example.com" /></Field>
+            <input style={inp} value={f.email} onChange={set('email')} placeholder="a@example.com" />
+          </Field>
           <Field label="Vị trí ứng tuyển">
             <select style={inp} value={f.jobId} onChange={set('jobId')}>
               <option value="">— Chọn —</option>
-              {meta.jobs.map((j) => <option key={j.id} value={j.id}>{j.name}</option>)}
-            </select></Field>
-          {/* Đợt tuyển: để trống thì BE tự gắn theo phiếu đang tuyển của vị trí.
-              Danh sách lọc theo vị trí đang chọn để khỏi phải dò giữa hàng chục
-              mã phiếu; chưa chọn vị trí thì hiện hết phiếu đang tuyển. */}
+              {(meta.jobs || []).map((j) => <option key={j.id} value={j.id}>{j.name}</option>)}
+            </select>
+          </Field>
           <Field label="Đợt tuyển (phiếu yêu cầu)">
             <select style={inp} value={f.requestId} onChange={set('requestId')}>
               <option value="">— Tự điền theo vị trí —</option>
@@ -107,24 +119,30 @@ export default function ApplicantForm({ app, meta, onClose, onSaved }) {
                     {q.deadline ? ` · hạn ${q.deadline}` : ''}
                   </option>
                 ))}
-            </select></Field>
+            </select>
+          </Field>
           <Field label="Bước (stage)">
             <select style={inp} value={f.stageId} onChange={set('stageId')}>
               <option value="">— Chọn —</option>
-              {meta.stages.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-            </select></Field>
+              {(meta.stages || []).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            </select>
+          </Field>
           <Field label="Ngày nhận CV">
-            <input type="date" style={inp} value={f.dateReceived || ''} onChange={set('dateReceived')} /></Field>
+            <input type="date" style={inp} value={f.dateReceived || ''} onChange={set('dateReceived')} />
+          </Field>
           <Field label="CTV tuyển dụng">
-            <input style={inp} value={f.ctv} onChange={set('ctv')} placeholder="Tên CTV" /></Field>
+            <input style={inp} value={f.ctv} onChange={set('ctv')} placeholder="Tên CTV" />
+          </Field>
           <Field label="Link CV / Tên file" full>
-            <input style={inp} value={f.cvLink} onChange={set('cvLink')} placeholder="Link Google Drive…" /></Field>
+            <input style={inp} value={f.cvLink} onChange={set('cvLink')} placeholder="Link Google Drive…" />
+          </Field>
           <Field label="File CV (PDF)" full>
             <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
               <input id="cv-pdf-upload" type="file" accept=".pdf,application/pdf" style={{ display: 'none' }}
                 onChange={(e) => setCvFile(e.target.files && e.target.files[0] ? e.target.files[0] : null)} />
               <label htmlFor="cv-pdf-upload" className="btn btn-ghost btn-sm" style={{ cursor: 'pointer' }}>
-                <Icon name="plus" size={14} />Chọn file PDF</label>
+                <Icon name="plus" size={14} />Chọn file PDF
+              </label>
               {cvFile
                 ? <span style={{ fontSize: 12.5, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                     <Icon name="file" size={14} className="faint" />{cvFile.name}</span>
@@ -136,49 +154,75 @@ export default function ApplicantForm({ app, meta, onClose, onSaved }) {
           </Field>
         </Section>
 
-        <Section title="Lọc CV & Gọi điện">
-          <Field label="Kết quả lọc CV">
-            <select style={inp} value={f.cvResult} onChange={set('cvResult')}>
-              <option value="">— Chưa lọc —</option>
-              {Object.entries(meta.cvResultLabels).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-            </select></Field>
+        <Section title="Liên hệ & Ghi chú CV">
           <Field label="Trạng thái gọi điện">
             <select style={inp} value={f.callStatus} onChange={set('callStatus')}>
               <option value="">— Chưa gọi —</option>
-              {Object.entries(meta.callStatusLabels).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-            </select></Field>
+              {Object.entries(meta.callStatusLabels || {}).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+            </select>
+          </Field>
+          {canReviewCv ? (
+            <Field label="Duyệt CV">
+              <select style={inp} value={f.cvResult} onChange={set('cvResult')}>
+                <option value="">— Chưa duyệt —</option>
+                {Object.entries(meta.cvResultLabels || {}).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+              </select>
+            </Field>
+          ) : (
+            <Field label="Duyệt CV (quyền Trưởng phòng)">
+              <input style={{ ...inp, background: 'var(--surface-2)', color: 'var(--muted)' }} disabled
+                value={(meta.cvResultLabels || {})[f.cvResult] || 'Chỉ Trưởng phòng thao tác'} />
+            </Field>
+          )}
           <Field label="Ghi chú CV" full>
-            <textarea style={{ ...inp, minHeight: 64, resize: 'vertical' }} value={f.cvNote} onChange={set('cvNote')} /></Field>
+            <textarea style={{ ...inp, minHeight: 64, resize: 'vertical' }} value={f.cvNote} onChange={set('cvNote')} />
+          </Field>
         </Section>
 
         <Section title="Lịch phỏng vấn">
           <Field label="Ngày hẹn PV">
-            <input type="date" style={inp} value={f.interviewDate || ''} onChange={set('interviewDate')} /></Field>
+            <input type="date" style={inp} value={f.interviewDate || ''} onChange={set('interviewDate')} />
+          </Field>
           <Field label="Giờ hẹn PV">
-            <input style={inp} value={f.interviewTime} onChange={set('interviewTime')} placeholder="VD: 10h30" /></Field>
+            <input style={inp} value={f.interviewTime} onChange={set('interviewTime')} placeholder="VD: 10h30" />
+          </Field>
           <Field label="Người PV">
-            <input style={inp} value={f.interviewer} onChange={set('interviewer')} placeholder="VD: Dunglt" /></Field>
+            <input style={inp} value={f.interviewer} onChange={set('interviewer')} placeholder="VD: Dunglt" />
+          </Field>
           <Field label="Tham gia PV">
             <select style={inp} value={f.attendanceStatus} onChange={set('attendanceStatus')}>
               <option value="">— Chưa ghi nhận —</option>
               {Object.entries(meta.attendanceLabels || {}).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-            </select></Field>
-          <Field label="Kết quả PV">
-            <select style={inp} value={f.interviewResult} onChange={set('interviewResult')}>
-              <option value="">— Chưa có —</option>
-              {Object.entries(meta.interviewResultLabels || {}).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-            </select></Field>
+            </select>
+          </Field>
+          {canEval ? (
+            <Field label="Kết quả PV">
+              <select style={inp} value={f.interviewResult} onChange={set('interviewResult')}>
+                <option value="">— Chưa có —</option>
+                {Object.entries(meta.interviewResultLabels || {}).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+              </select>
+            </Field>
+          ) : (
+            <Field label="Kết quả PV (quyền Trưởng phòng)">
+              <input style={{ ...inp, background: 'var(--surface-2)', color: 'var(--muted)' }} disabled
+                value={(meta.interviewResultLabels || {})[f.interviewResult] || 'Chỉ Trưởng phòng thao tác'} />
+            </Field>
+          )}
         </Section>
 
         <Section title="Offer & Nhận việc">
           <Field label="Ngày nhận việc">
-            <input type="date" style={inp} value={f.startDate || ''} onChange={set('startDate')} /></Field>
+            <input type="date" style={inp} value={f.startDate || ''} onChange={set('startDate')} />
+          </Field>
           <Field label="UV xác nhận mail">
-            <input style={inp} value={f.candidateConfirmed} onChange={set('candidateConfirmed')} placeholder="VD: Đã xác nhận" /></Field>
+            <input style={inp} value={f.candidateConfirmed} onChange={set('candidateConfirmed')} placeholder="VD: Đã xác nhận" />
+          </Field>
           <Field label="Nội dung Offer" full>
-            <textarea style={{ ...inp, minHeight: 60, resize: 'vertical' }} value={f.offerContent} onChange={set('offerContent')} placeholder="VD: Lương cứng 8tr, thử việc 85%..." /></Field>
+            <textarea style={{ ...inp, minHeight: 60, resize: 'vertical' }} value={f.offerContent} onChange={set('offerContent')} placeholder="VD: Lương cứng 8tr, thử việc 85%..." />
+          </Field>
           <Field label="Ghi chú Offer" full>
-            <textarea style={{ ...inp, minHeight: 48, resize: 'vertical' }} value={f.offerNote} onChange={set('offerNote')} /></Field>
+            <textarea style={{ ...inp, minHeight: 48, resize: 'vertical' }} value={f.offerNote} onChange={set('offerNote')} />
+          </Field>
         </Section>
 
         {err && (
