@@ -1269,3 +1269,15 @@ body {
   text-overflow: ellipsis !important;
   font-size: 11.5px !important;
 }
+
+
+/* High-specificity reset to eliminate any legacy red left-border on sidebar active item */
+aside.sidebar nav.nav button.nav-item.active,
+aside.sidebar .nav-item.active {
+  border: 0 !important;
+  border-left: 0 !important;
+  outline: 0 !important;
+  box-shadow: none !important;
+  background: #EEF2FF !important;
+  color: #3B5BDB !important;
+}
