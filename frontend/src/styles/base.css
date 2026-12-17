@@ -964,3 +964,229 @@ body {
   .hb-rpt-kpi-grid { grid-template-columns: 1fr; }
   .hb-rpt-pastel-grid { grid-template-columns: 1fr; }
 }
+
+
+/* ==========================================================================
+   SAMPLE_UI_UX.PDF MINIMALIST ENTERPRISE SAAS THEME (WHOLE SYSTEM)
+   White Topbar + White Sidebar + #F8FAFC Canvas + #3B5BDB Royal Indigo Accent
+   ========================================================================== */
+:root {
+  --bg: #F8FAFC !important;
+  --surface: #FFFFFF !important;
+  --surface-2: #F1F5F9 !important;
+  --border: #E5E7EB !important;
+  --ink: #0F172A !important;
+  --muted: #64748B !important;
+  --accent: #3B5BDB !important;
+  --accent-soft: #EEF2FF !important;
+}
+
+body {
+  background: #F8FAFC !important;
+  color: #0F172A !important;
+}
+
+/* Crisp White Minimalist Topbar (Sample_UI_UX.pdf) */
+.topbar {
+  background: #FFFFFF !important;
+  color: #0F172A !important;
+  border-bottom: 1px solid #E5E7EB !important;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03) !important;
+}
+.topbar .page-title,
+.topbar h1,
+.topbar h2 {
+  color: #0F172A !important;
+}
+.topbar .page-crumb,
+.topbar .sub,
+.topbar small,
+.topbar p {
+  color: #64748B !important;
+}
+.topbar .icon-btn,
+.topbar button.icon-btn {
+  background: #F8FAFC !important;
+  color: #334155 !important;
+  border: 1px solid #E5E7EB !important;
+}
+.topbar .icon-btn:hover {
+  background: #F1F5F9 !important;
+  color: #0F172A !important;
+}
+.topbar .search,
+.topbar .search-box {
+  background: #F1F5F9 !important;
+  border: 1px solid #E2E8F0 !important;
+  color: #0F172A !important;
+}
+
+/* Crisp White Minimalist Sidebar with #3B5BDB Active Pill */
+.sidebar {
+  background: #FFFFFF !important;
+  border-right: 1px solid #E5E7EB !important;
+}
+.sidebar .nav-item.active {
+  background: #EEF2FF !important;
+  color: #3B5BDB !important;
+  border-left: 3px solid #3B5BDB !important;
+}
+.sidebar .nav-item.active .ico,
+.sidebar .nav-item.active svg {
+  color: #3B5BDB !important;
+}
+.sidebar .nav-item:hover:not(.active) {
+  background: #F8FAFC !important;
+  color: #0F172A !important;
+}
+
+/* Minimalist Primary CTA Buttons & Tabs (#3B5BDB) */
+.btn-primary {
+  background: #3B5BDB !important;
+  border-color: #3B5BDB !important;
+  color: #FFFFFF !important;
+  border-radius: 999px !important;
+  box-shadow: 0 2px 6px rgba(59, 91, 219, 0.22) !important;
+}
+.btn-primary:hover {
+  background: #364FC7 !important;
+  border-color: #364FC7 !important;
+}
+.tabs .tab.active {
+  color: #3B5BDB !important;
+  border-bottom-color: #3B5BDB !important;
+}
+.card-head h3::before {
+  background: #3B5BDB !important;
+}
+.hb-hero-banner {
+  background: linear-gradient(135deg, #364FC7 0%, #4C6EF5 100%) !important;
+}
+
+/* Attendance Lock View (Step 1 Gate — Sample_UI_UX.pdf Page 1) */
+.hb-gate-card {
+  background: #FFFFFF;
+  border: 1px solid #E5E7EB;
+  border-radius: 16px;
+  padding: 18px 22px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+.hb-gate-steps {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.hb-gate-step {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.hb-gate-num {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  font-size: 14px;
+  background: #EEF2FF;
+  color: #3B5BDB;
+}
+.hb-gate-step.done .hb-gate-num {
+  background: #ECFDF5;
+  color: #059669;
+}
+.hb-gate-step.locked .hb-gate-num {
+  background: #F1F5F9;
+  color: #94A3B8;
+}
+.hb-gate-kicker {
+  font-size: 11px;
+  font-weight: 700;
+  color: #3B5BDB;
+  letter-spacing: 0.04em;
+}
+.hb-gate-step.locked .hb-gate-kicker { color: #94A3B8; }
+.hb-gate-step.done .hb-gate-kicker { color: #059669; }
+.hb-gate-title {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: #0F172A;
+}
+.hb-gate-line {
+  width: 48px;
+  height: 2px;
+  background: #E2E8F0;
+}
+.hb-gate-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+.hb-gate-warn {
+  font-size: 12px;
+  font-weight: 600;
+  color: #D97706;
+}
+.hb-lock-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 14px;
+  margin-bottom: 16px;
+}
+.hb-lock-kpi {
+  border: 1px solid #E5E7EB;
+  border-radius: 16px;
+  padding: 16px 18px;
+}
+.hb-lock-kpi-h {
+  font-size: 13px;
+  font-weight: 600;
+  color: #475569;
+}
+.hb-lock-kpi-v {
+  font-size: 28px;
+  font-weight: 800;
+  color: #0F172A;
+  margin: 6px 0;
+}
+.hb-lock-kpi-v span {
+  font-size: 15px;
+  font-weight: 600;
+  color: #94A3B8;
+}
+.hb-lock-kpi-s {
+  font-size: 12px;
+  color: #64748B;
+}
+.hb-lock-bar {
+  height: 6px;
+  background: #E2E8F0;
+  border-radius: 999px;
+  overflow: hidden;
+  margin: 6px 0;
+}
+.hb-lock-bar span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+}
+.hb-mini-toast {
+  background: #0F172A;
+  color: #FFFFFF;
+  padding: 10px 16px;
+  border-radius: 10px;
+  font-size: 13px;
+  margin-bottom: 12px;
+}
+@media (max-width: 1000px) {
+  .hb-lock-kpis { grid-template-columns: repeat(2, 1fr); }
+}

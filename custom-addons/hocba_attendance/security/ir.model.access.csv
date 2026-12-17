@@ -19,3 +19,9 @@ access_hocba_attendance_office_location_user,access.hocba.attendance.office.loca
 access_hocba_attendance_office_location_manager,access.hocba.attendance.office.location.manager,model_hocba_attendance_office_location,hr.group_hr_manager,1,1,1,1
 access_hocba_attendance_period_history_user,access.hocba.attendance.period.history.user,model_hocba_attendance_period_history,hr.group_hr_user,1,0,0,0
 access_hocba_attendance_period_history_manager,access.hocba.attendance.period.history.manager,model_hocba_attendance_period_history,hr.group_hr_manager,1,1,1,1
+access_hb_attendance_period_user,access.hb.attendance.period.user,model_hb_attendance_period,base.group_user,1,0,0,0
+access_hb_attendance_period_hr,access.hb.attendance.period.hr,model_hb_attendance_period,hr.group_hr_user,1,1,1,0
+access_hb_attendance_period_mgr,access.hb.attendance.period.mgr,model_hb_attendance_period,hr.group_hr_manager,1,1,1,1
+access_hb_attendance_confirmation_user,access.hb.attendance.confirmation.user,model_hb_attendance_confirmation,base.group_user,1,1,0,0
+access_hb_attendance_confirmation_hr,access.hb.attendance.confirmation.hr,model_hb_attendance_confirmation,hr.group_hr_user,1,1,1,0
+access_hb_attendance_confirmation_mgr,access.hb.attendance.confirmation.mgr,model_hb_attendance_confirmation,hr.group_hr_manager,1,1,1,1

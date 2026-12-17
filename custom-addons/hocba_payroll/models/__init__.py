@@ -15,3 +15,4 @@ from . import payslip_line
 from . import bank_format
 from . import bank_file
 from . import bank_formatter
+from . import hb_teacher_rate

@@ -14,6 +14,7 @@ import AttendanceHistory from './AttendanceHistory';
 import TeachingSchedule from './TeachingSchedule';
 import TeachingCalendar from './TeachingCalendar';
 import OtTable from './OtTable';
+import AttendanceLockView from './AttendanceLockView';
 
 export default function Attendance({ search, onNavigate, onPendingCount, focus }) {
   const [me, setMe] = useState(null);
@@ -68,7 +69,7 @@ export default function Attendance({ search, onNavigate, onPendingCount, focus }
   const isTeacher = !isManager && !!me.isTeacher;
   const isCtv = !isManager && !me.isOfficial && !isTeacher;
   const tabs = isManager
-    ? [['mgr', 'Bảng tổng hợp'], ['day', 'Chấm công ngày'], ['requests', 'Đơn chấm công'], ['ot', 'Lịch ca (OT/CTV)'], ['ot_list', 'Chấm công OT']]
+    ? [['lock', 'Xác nhận & Khóa công (Bước 1)'], ['mgr', 'Bảng tổng hợp'], ['day', 'Chấm công ngày'], ['requests', 'Đơn từ & Giải trình'], ['ot', 'Lịch ca (OT/CTV)'], ['ot_list', 'Chấm công OT']]
     : isTeacher
       ? [['teaching', 'Chấm công hôm nay'], ['cal', 'Lịch tuần'], ['history', 'Lịch sử chấm công'], ['requests', 'Đơn của tôi']]
       : isCtv
@@ -107,6 +108,7 @@ export default function Attendance({ search, onNavigate, onPendingCount, focus }
           <ShiftAttendance me={me} onChanged={load} />
         </div>
       )}
+      {activeTab === 'lock' && <AttendanceLockView onNavigate={onNavigate} />}
       {activeTab === 'mgr' && <ManagerAttendanceBoard search={search} />}
       {activeTab === 'day' && <AttendanceTable search={search} />}
       {activeTab === 'ot_list' && <OtTable />}

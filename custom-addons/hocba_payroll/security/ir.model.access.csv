@@ -30,4 +30,8 @@ access_hb_sale_salary_level_user,access.hb.sale.salary.level.user,model_hb_sale_
 access_hb_sale_salary_level_manager,access.hb.sale.salary.level.manager,model_hb_sale_salary_level,hr.group_hr_manager,1,1,1,1
 access_hb_role_allowance_config_user,access.hb.role.allowance.config.user,model_hb_role_allowance_config,hr.group_hr_user,1,0,0,0
 access_hb_role_allowance_config_manager,access.hb.role.allowance.config.manager,model_hb_role_allowance_config,hr.group_hr_manager,1,1,1,1
+access_hb_teacher_rate_table_user,access.hb.teacher.rate.table.user,model_hb_teacher_rate_table,hr.group_hr_user,1,0,0,0
+access_hb_teacher_rate_table_manager,access.hb.teacher.rate.table.manager,model_hb_teacher_rate_table,hr.group_hr_manager,1,1,1,1
+access_hb_employee_salary_override_user,access.hb.employee.salary.override.user,model_hb_employee_salary_override,hr.group_hr_user,1,0,0,0
+access_hb_employee_salary_override_manager,access.hb.employee.salary.override.manager,model_hb_employee_salary_override,hr.group_hr_manager,1,1,1,1
 

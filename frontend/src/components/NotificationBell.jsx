@@ -65,7 +65,7 @@ export default function NotificationBell({ onOpenNotification }) {
         style={{ position: 'relative' }}>
         <Icon name="bell" size={20} />
         {unread > 0 && (
-          <span style={{ position: 'absolute', top: 1, right: 1, minWidth: 18, height: 18, padding: '0 4px', borderRadius: 9, background: '#FFFFFF', color: '#B91C1C', fontSize: 10.5, fontWeight: 800, display: 'grid', placeItems: 'center', lineHeight: 1, boxShadow: '0 1px 4px rgba(0,0,0,0.28)' }}>
+          <span style={{ position: 'absolute', top: 1, right: 1, minWidth: 18, height: 18, padding: '0 4px', borderRadius: 9, background: '#DC2626', color: '#FFFFFF', fontSize: 10.5, fontWeight: 800, display: 'grid', placeItems: 'center', lineHeight: 1, boxShadow: '0 1px 4px rgba(220,38,38,0.3)' }}>
             {unread > 99 ? '99+' : unread}
           </span>
         )}
