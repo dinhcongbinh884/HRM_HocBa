@@ -1,4 +1,4 @@
-﻿import pytz
+import pytz
 import re
 from datetime import date, datetime, time as dt_time
 from markupsafe import Markup, escape

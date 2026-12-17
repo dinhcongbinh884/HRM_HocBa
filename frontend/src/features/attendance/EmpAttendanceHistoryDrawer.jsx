@@ -4,20 +4,45 @@ import { useState, useEffect } from 'react';
 import Badge from '../../components/Badge';
 import Icon from '../../components/Icon';
 import Modal from '../../components/Modal';
+import DateRangePicker from '../../components/DateRangePicker';
 import { LoadingState, ErrorState, EmptyState } from '../../components/states';
 import { fetchEmpHistory } from '../../api/attendance';
 import { fmtDate } from '../../utils/format';
 import { fmtTime, attStatus, fmtCredit, firstDayOfMonth, lastDayOfMonth } from './util';
 import AttendanceDrawer from './AttendanceDrawer';
 
-function Sum({ val, lbl, col }) {
+function Sum({ val, lbl, sub, col, bg, border }) {
   return (
-    <div className="stat" style={{ padding: '12px 14px' }}>
-      <div style={{ fontSize: 20, fontWeight: 800, lineHeight: 1, color: col || 'inherit' }}>{val}</div>
-      <div className="stat-lbl" style={{ marginTop: 3 }}>{lbl}</div>
+    <div style={{
+      padding: '18px 20px', borderRadius: 16,
+      background: bg || '#FFFFFF', border: `1px solid ${border || '#E2E8F0'}`,
+    }}>
+      <div style={{ fontSize: 13, fontWeight: 600, color: col || '#475569' }}>{lbl}</div>
+      <div style={{ fontSize: 32, fontWeight: 800, lineHeight: 1.15, color: col || '#0F172A', margin: '6px 0 4px', fontVariantNumeric: 'tabular-nums' }}>{val}</div>
+      {sub && <div style={{ fontSize: 12, color: col || '#64748B', opacity: 0.85 }}>{sub}</div>}
     </div>
   );
 }
+
+function formatMinutes(value) {
+  const minutes = Number(value) || 0;
+  if (minutes < 60) return `${minutes}p`;
+  const hours = Math.floor(minutes / 60);
+  const remainder = minutes % 60;
+  return remainder ? `${hours}g ${remainder}p` : `${hours}g`;
+}
+
+function buildMonthOptions() {
+  const opts = [];
+  const now = new Date();
+  for (let i = -1; i <= 12; i += 1) {
+    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    const val = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    opts.push([val, `Tháng ${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`]);
+  }
+  return opts;
+}
+const MONTH_OPTIONS = buildMonthOptions();
 
 const ROW_TYPE_LABEL = { regular: 'Thường', ot: 'OT', ctv: 'CTV' };
 const ROW_TYPE_COLOR = { regular: 'gray', ot: 'amber', ctv: 'blue' };
@@ -29,12 +54,13 @@ const FILTERS = [
   ['ctv', 'CTV'],
 ];
 
-export default function EmpAttendanceHistoryDrawer({ emp, month: initialMonth, onClose, onChanged }) {
+export default function EmpAttendanceHistoryDrawer({ emp, month: initialMonth, from: initialFrom, to: initialTo, useRange: initialUseRange, onClose, onChanged }) {
   const [filter, setFilter] = useState('all');
+  const [viewMode, setViewMode] = useState('table');
   const [month, setMonth] = useState(initialMonth);
-  const [from, setFrom] = useState(firstDayOfMonth());
-  const [to, setTo] = useState(lastDayOfMonth());
-  const [useRange, setUseRange] = useState(false);
+  const [from, setFrom] = useState(initialFrom || firstDayOfMonth());
+  const [to, setTo] = useState(initialTo || lastDayOfMonth());
+  const [useRange, setUseRange] = useState(Boolean(initialUseRange));
   const [data, setData] = useState(null);
   const [err, setErr] = useState(null);
   const [sel, setSel] = useState(null);
@@ -49,43 +75,51 @@ export default function EmpAttendanceHistoryDrawer({ emp, month: initialMonth, o
   return (
     <Modal onClose={onClose} lg>
       {/* Header */}
-      <div className="drawer-head" style={{ background: 'linear-gradient(120deg,var(--red-50),#fff)', flexWrap: 'wrap', gap: '12px 20px', alignItems: 'center' }}>
-        <div style={{ flex: '1 1 240px' }}>
+      <div className="drawer-head attendance-history-head" style={{ background: 'linear-gradient(120deg,#F8FAFF,#fff)', flexWrap: 'wrap', gap: '12px 20px', alignItems: 'center' }}>
+        <div className="attendance-history-identity">
           <h2 style={{ margin: 0, fontSize: 19, fontWeight: 800 }}>{emp.empName}</h2>
           <div className="muted" style={{ fontSize: 13, marginTop: 3 }}>
             {emp.code} · {emp.depName}
           </div>
         </div>
 
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-          <div style={{ display: 'flex', gap: 6, alignItems: 'center', background: 'var(--surface-2)', padding: '4px 10px', borderRadius: 10, border: '1px solid var(--border)' }}>
-            {useRange ? (
-              <>
-                <input type="date" className="sel" value={from} onChange={(e) => setFrom(e.target.value)} style={{ width: 125, border: 'none', background: 'none', padding: '4px 0' }} />
-                <span className="muted" style={{ padding: '0 4px' }}>→</span>
-                <input type="date" className="sel" value={to} onChange={(e) => setTo(e.target.value)} style={{ width: 125, border: 'none', background: 'none', padding: '4px 0' }} />
-              </>
-            ) : (
-              <input type="month" className="sel" value={month} onChange={(e) => setMonth(e.target.value)} style={{ border: 'none', background: 'none', padding: '4px 0' }} />
-            )}
-          </div>
-          <button className="btn btn-ghost btn-sm" onClick={() => setUseRange(!useRange)} title={useRange ? 'Xem theo tháng' : 'Xem theo khoảng ngày'} style={{ height: 36 }}>
-            <Icon name={useRange ? 'calendar' : 'filter'} size={16} />
-          </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <select aria-label="Kỳ xem" value={useRange ? '__range__' : month}
+            onChange={(e) => {
+              if (e.target.value === '__range__') setUseRange(true);
+              else { setUseRange(false); setMonth(e.target.value); }
+            }}
+            style={{
+              padding: '7px 14px', borderRadius: 10, border: '1px solid #E2E8F0',
+              background: '#F8FAFC', fontSize: 13, fontWeight: 700, color: '#0F172A', cursor: 'pointer',
+            }}>
+            {MONTH_OPTIONS.map(([val, lbl]) => <option key={val} value={val}>{lbl}</option>)}
+            <option value="__range__">Tùy chọn khoảng ngày…</option>
+          </select>
+          {useRange && (
+            <DateRangePicker from={from} to={to} onChange={(f, t) => { setFrom(f); setTo(t); }} />
+          )}
         </div>
 
-        <div style={{ marginLeft: 'auto' }}>
+        <div className="attendance-history-close">
           <button className="icon-btn" onClick={onClose}><Icon name="x" size={20} /></button>
         </div>
       </div>
 
-      <div style={{ padding: '16px 20px', maxHeight: '72vh', overflowY: 'auto' }}>
-        {/* Filter tabs */}
-        <div className="tabs" style={{ marginBottom: 14 }}>
-          {FILTERS.map(([id, lbl]) => (
-            <button key={id} className={'tab' + (filter === id ? ' active' : '')}
-              onClick={() => setFilter(id)}>{lbl}</button>
-          ))}
+      <div className="attendance-history-body" style={{ padding: '18px 24px 24px' }}>
+        {/* Filter segmented control + View Mode Switcher (Table / Calendar) */}
+        <div className="between" style={{ marginBottom: 16, gap: 12, flexWrap: 'wrap' }}>
+          <div style={{ display: 'inline-flex', background: '#F1F5F9', padding: 4, borderRadius: 12, gap: 2 }}>
+            {FILTERS.map(([id, lbl]) => (
+              <button key={id} type="button" onClick={() => setFilter(id)}
+                style={{
+                  border: 'none', borderRadius: 9, padding: '6px 16px', fontSize: 13, fontWeight: 600, cursor: 'pointer',
+                  background: filter === id ? '#FFFFFF' : 'transparent',
+                  color: filter === id ? '#4F46E5' : '#64748B',
+                  boxShadow: filter === id ? '0 1px 3px rgba(15,23,42,0.08)' : 'none',
+                }}>{lbl}</button>
+            ))}
+          </div>
         </div>
 
         {err && <ErrorState message={err} onRetry={load} />}
@@ -95,16 +129,18 @@ export default function EmpAttendanceHistoryDrawer({ emp, month: initialMonth, o
           <>
             {/* Summary */}
             {filter === 'all' && (
-              <div className="stat-grid" style={{ gridTemplateColumns: 'repeat(4,1fr)', marginBottom: 14 }}>
-                <Sum val={data.summary.totalCredit} lbl="Tổng công thường" />
-                <Sum val={data.summary.congOt} lbl="Công OT" col="var(--amber)" />
-                <Sum val={data.summary.congCtv} lbl="Công CTV" col="#1D4ED8" />
-                <Sum val={data.summary.deficitCredit} lbl="Công thiếu"
-                  col={data.summary.deficitCredit > 0 ? 'var(--red-600)' : undefined} />
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 14, marginBottom: 18 }}>
+                <Sum val={data.summary.totalCredit} lbl="Tổng công thường" sub="Ngày công đi làm" col="#15803D" bg="#F0FDF4" border="#BBF7D0" />
+                <Sum val={data.summary.congOt} lbl="Công OT" sub="Làm thêm giờ" col="#D97706" bg="#FFFBEB" border="#FDE68A" />
+                <Sum val={data.summary.congCtv} lbl="Công CTV" sub="Ca cộng tác viên" col="#1D4ED8" bg="#EFF6FF" border="#BFDBFE" />
+                <Sum val={data.summary.deficitCredit} lbl="Công thiếu" sub="Cần giải trình"
+                  col={data.summary.deficitCredit > 0 ? '#DC2626' : '#475569'}
+                  bg={data.summary.deficitCredit > 0 ? '#FEF2F2' : '#F8FAFC'}
+                  border={data.summary.deficitCredit > 0 ? '#FECACA' : '#E2E8F0'} />
               </div>
             )}
             {filter === 'regular' && (
-              <div className="stat-grid" style={{ gridTemplateColumns: 'repeat(3,1fr)', marginBottom: 14 }}>
+              <div className="stat-grid attendance-history-summary" style={{ gridTemplateColumns: 'repeat(3,1fr)', marginBottom: 14 }}>
                 <Sum val={data.summary.totalCredit} lbl="Tổng công" />
                 <Sum val={data.summary.deficitCredit} lbl="Công thiếu"
                   col={data.summary.deficitCredit > 0 ? 'var(--amber)' : undefined} />
@@ -112,24 +148,24 @@ export default function EmpAttendanceHistoryDrawer({ emp, month: initialMonth, o
               </div>
             )}
             {filter === 'ot' && (
-              <div className="stat-grid" style={{ gridTemplateColumns: 'repeat(2,1fr)', marginBottom: 14 }}>
+              <div className="stat-grid attendance-history-summary" style={{ gridTemplateColumns: 'repeat(2,1fr)', marginBottom: 14 }}>
                 <Sum val={data.summary.otHours} lbl="Giờ OT" />
                 <Sum val={data.summary.congOt} lbl="Công OT" col="var(--amber)" />
               </div>
             )}
             {filter === 'ctv' && (
-              <div className="stat-grid" style={{ gridTemplateColumns: 'repeat(2,1fr)', marginBottom: 14 }}>
+              <div className="stat-grid attendance-history-summary" style={{ gridTemplateColumns: 'repeat(2,1fr)', marginBottom: 14 }}>
                 <Sum val={data.summary.ctvHours} lbl="Giờ CTV" />
                 <Sum val={data.summary.congCtv} lbl="Công CTV" col="#1D4ED8" />
               </div>
             )}
 
             {/* Table */}
-            <div className="tbl-wrap">
-              <table className="tbl">
+            <div className="tbl-wrap attendance-history-table">
+              <table className="tbl hb-grid-tbl">
                 <thead><tr>
-                  <th>Ngày</th><th>Check-in</th><th>Check-out</th>
-                  <th className="tbl-num">Giờ công</th>
+                  <th>Ngày</th><th>Giờ vào</th><th>Giờ ra</th>
+                  <th className="tbl-num">Giờ làm</th>
                   <th className="tbl-num">Đi trễ</th>
                   <th className="tbl-num">Thiếu</th>
                   <th className="tbl-num">Ngày công</th>
@@ -157,12 +193,12 @@ export default function EmpAttendanceHistoryDrawer({ emp, month: initialMonth, o
                         <td className="tbl-num mono">{r.workingHours || '—'}</td>
                         <td className="tbl-num mono">
                           {r.lateMinutes > 0
-                            ? <span style={{ color: 'var(--amber)', fontWeight: 600 }}>+{r.lateMinutes}'</span>
+                            ? <span title={`${r.lateMinutes} phút`} style={{ color: 'var(--amber)', fontWeight: 600 }}>+{formatMinutes(r.lateMinutes)}</span>
                             : <span className="faint">—</span>}
                         </td>
                         <td className="tbl-num mono">
                           {r.missingMinutes > 0
-                            ? <span style={{ color: 'var(--red-600)', fontWeight: 600 }}>{r.missingMinutes}'</span>
+                            ? <span title={`${r.missingMinutes} phút`} style={{ color: 'var(--red-600)', fontWeight: 600 }}>{formatMinutes(r.missingMinutes)}</span>
                             : <span className="faint">—</span>}
                         </td>
                         <td className="tbl-num mono" style={{ fontWeight: 600 }}>

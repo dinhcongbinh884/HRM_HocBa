@@ -7,6 +7,16 @@ import { fmtDate } from '../../utils/format';
 import { fmtTime, attStatus, fmtCredit } from './util';
 import { editAttendance, deleteAttendance } from '../../api/attendance';
 import RequestForm from './RequestForm';
+import { uiConfirm } from '../../utils/dialog';
+
+function fmtMin(m) {
+  const n = Number(m) || 0;
+  if (!n) return '—';
+  if (n < 60) return `${n} phút`;
+  const h = Math.floor(n / 60);
+  const r = n % 60;
+  return r ? `${h}g ${r}p` : `${h} giờ`;
+}
 
 export default function AttendanceDrawer({ rec, onClose, canManage, onChanged }) {
   const [editing, setEditing] = useState(false);
@@ -33,7 +43,7 @@ export default function AttendanceDrawer({ rec, onClose, canManage, onChanged })
   }
 
   async function remove() {
-    if (!window.confirm('Xóa bản ghi chấm công ngày ' + fmtDate(rec.date) + ' của ' + rec.name + '?')) return;
+    if (!await uiConfirm('Xóa bản ghi chấm công ngày ' + fmtDate(rec.date) + ' của ' + rec.name + '?')) return;
     setBusy(true); setErr(null);
     try {
       await deleteAttendance(rec.id);
@@ -51,44 +61,81 @@ export default function AttendanceDrawer({ rec, onClose, canManage, onChanged })
     return `/web/image/${model}/${id}/${photoField}`;
   };
   return (
-    <Modal onClose={onClose} lg>
-      <div className="drawer-head" style={{ background: 'linear-gradient(120deg,var(--red-50),#fff)' }}>
+    <Modal onClose={onClose}>
+      <div className="drawer-head" style={{ background: '#FFFFFF', borderBottom: '1px solid #F1F5F9', padding: '18px 24px' }}>
         <div style={{ flex: 1 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <h2 style={{ margin: 0, fontSize: 20, fontWeight: 800 }}>{rec.name}</h2>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <h2 style={{ margin: 0, fontSize: 20, fontWeight: 800, color: '#0F172A' }}>{rec.name}</h2>
             <Badge kind={stKind} dot>{stLabel}</Badge>
             {rec.needsReview && <Badge kind="amber" dot>Cần xem lại</Badge>}
           </div>
-          <div className="muted" style={{ fontSize: 13, marginTop: 3 }}>
-            {rec.code} · {rec.depName} · {fmtDate(rec.date)}
+          <div className="muted" style={{ fontSize: 13, marginTop: 4 }}>
+            {rec.code} · {rec.depName} · <strong>{fmtDate(rec.date)}</strong>
           </div>
         </div>
         <button className="icon-btn" onClick={onClose}><Icon name="x" size={20} /></button>
       </div>
 
-      <div style={{ padding: '22px 24px', maxHeight: '60vh', overflowY: 'auto' }}>
-        <div className="grid-2" style={{ rowGap: 16 }}>
-          <div className="kv"><div className="k">Check-in</div><div className="v mono">{fmtTime(rec.checkIn)}{rec.lateMinutes > 0 && <span style={{ color: 'var(--amber)' }}> (+{rec.lateMinutes}')</span>}</div></div>
-          <div className="kv"><div className="k">Check-out</div><div className="v mono">{fmtTime(rec.checkOut)}</div></div>
-          <div className="kv"><div className="k">Giờ công</div><div className="v mono">{rec.workingHours} giờ</div></div>
-          <div className="kv"><div className="k">Ngày công</div><div className="v mono" style={{ fontWeight: 600 }}>{fmtCredit(rec.workCredit)}</div></div>
-          <div className="kv"><div className="k">Giờ ra mong đợi</div><div className="v mono">{fmtTime(rec.expectedCheckOut)}</div></div>
-          <div className="kv"><div className="k">Về sớm</div><div className="v mono">{rec.earlyLeaveMinutes > 0 ? `${rec.earlyLeaveMinutes}'` : '—'}</div></div>
-          <div className="kv"><div className="k">Phút thiếu</div><div className="v mono">{rec.missingMinutes > 0 ? `${rec.missingMinutes}'` : '—'}</div></div>
-          <div className="kv"><div className="k">Cờ kiểm tra</div><div className="v" style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-            {rec.faceSuspect && <Badge kind="red">Khuôn mặt nghi ngờ</Badge>}
-            {rec.outOfZone && <Badge kind="red">Ngoài vùng VP</Badge>}
-            {rec.outOfWindow && <Badge kind="amber">Ngoài khung giờ</Badge>}
-            {!rec.faceSuspect && !rec.outOfZone && !rec.outOfWindow && <span className="faint">Không có</span>}
-          </div></div>
+      <div style={{ padding: '20px 24px', maxHeight: '65vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 16 }}>
+        {/* Visual Check-in -> Check-out Timeline Strip */}
+        <div style={{
+          display: 'grid', gridTemplateColumns: '1fr auto 1fr', alignItems: 'center', gap: 16,
+          padding: '16px 20px', borderRadius: 16, background: '#F8FAFC', border: '1px solid #E2E8F0',
+        }}>
+          <div>
+            <div className="muted" style={{ fontSize: 11.5, fontWeight: 700, textTransform: 'uppercase' }}>Check-in thực tế</div>
+            <div className="mono" style={{ fontSize: 26, fontWeight: 800, color: '#0F172A', marginTop: 2 }}>
+              {fmtTime(rec.checkIn)}
+            </div>
+            {rec.lateMinutes > 0 && (
+              <div style={{ fontSize: 12, fontWeight: 600, color: '#D97706', marginTop: 2 }}>Đi muộn +{fmtMin(rec.lateMinutes)}</div>
+            )}
+          </div>
+
+          <div style={{ textAlign: 'center', padding: '6px 14px', borderRadius: 999, background: '#EEF2FF', color: '#4F46E5', fontSize: 12.5, fontWeight: 700 }}>
+            {rec.workingHours || 0} giờ
+          </div>
+
+          <div style={{ textAlign: 'right' }}>
+            <div className="muted" style={{ fontSize: 11.5, fontWeight: 700, textTransform: 'uppercase' }}>Check-out thực tế</div>
+            <div className="mono" style={{ fontSize: 26, fontWeight: 800, color: '#0F172A', marginTop: 2 }}>
+              {fmtTime(rec.checkOut)}
+            </div>
+            <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
+              Dự kiến ra: {fmtTime(rec.expectedCheckOut)}
+            </div>
+          </div>
+        </div>
+
+        {/* 4 Pastel Metric Tiles */}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 10 }}>
+          <div style={{ padding: '12px 14px', borderRadius: 14, background: '#F0FDF4', border: '1px solid #BBF7D0' }}>
+            <div style={{ fontSize: 11.5, fontWeight: 600, color: '#166534' }}>Ngày công</div>
+            <div className="mono" style={{ fontSize: 20, fontWeight: 800, color: '#15803D', marginTop: 4 }}>{fmtCredit(rec.workCredit) || '—'}</div>
+          </div>
+          <div style={{ padding: '12px 14px', borderRadius: 14, background: '#FFFBEB', border: '1px solid #FDE68A' }}>
+            <div style={{ fontSize: 11.5, fontWeight: 600, color: '#92400E' }}>Về sớm</div>
+            <div className="mono" style={{ fontSize: 20, fontWeight: 800, color: '#D97706', marginTop: 4 }}>{fmtMin(rec.earlyLeaveMinutes)}</div>
+          </div>
+          <div style={{ padding: '12px 14px', borderRadius: 14, background: '#FEF2F2', border: '1px solid #FECACA' }}>
+            <div style={{ fontSize: 11.5, fontWeight: 600, color: '#991B1B' }}>Thiếu công</div>
+            <div className="mono" style={{ fontSize: 20, fontWeight: 800, color: '#DC2626', marginTop: 4 }}>{fmtMin(rec.missingMinutes)}</div>
+          </div>
+          <div style={{ padding: '12px 14px', borderRadius: 14, background: '#F8FAFC', border: '1px solid #E2E8F0' }}>
+            <div style={{ fontSize: 11.5, fontWeight: 600, color: '#475569' }}>Cờ kiểm tra</div>
+            <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 6 }}>
+              {rec.faceSuspect && <Badge kind="red">Mặt nghi ngờ</Badge>}
+              {rec.outOfZone && <Badge kind="red">Ngoài vùng VP</Badge>}
+              {rec.outOfWindow && <Badge kind="amber">Ngoài giờ</Badge>}
+              {!rec.faceSuspect && !rec.outOfZone && !rec.outOfWindow && <span className="muted" style={{ fontSize: 12 }}>Hợp lệ</span>}
+            </div>
+          </div>
         </div>
 
         {rec.notes && (
-          <div style={{ marginTop: 20, padding: 12, background: 'var(--amber-bg)', borderRadius: 10, border: '1px solid var(--amber)' }}>
-            <div className="kv">
-              <div className="k" style={{ color: 'var(--amber-700,#b45309)', fontSize: 11 }}>Lý do / Ghi chú giải trình</div>
-              <div className="v" style={{ whiteSpace: 'pre-wrap', marginTop: 4, fontSize: 13.5 }}>{rec.notes}</div>
-            </div>
+          <div style={{ padding: '14px 16px', background: '#FFFBEB', borderRadius: 14, border: '1px solid #FDE68A' }}>
+            <div style={{ color: '#B45309', fontSize: 11.5, fontWeight: 700, textTransform: 'uppercase', marginBottom: 4 }}>Lý do / Ghi chú giải trình</div>
+            <div style={{ whiteSpace: 'pre-wrap', fontSize: 13.5, color: '#0F172A', lineHeight: 1.5 }}>{rec.notes}</div>
           </div>
         )}
 
@@ -113,9 +160,12 @@ export default function AttendanceDrawer({ rec, onClose, canManage, onChanged })
       </div>
 
         {canManage && !editing && (
-          <div style={{ display: 'flex', gap: 10, padding: '14px 24px', borderTop: '1px solid var(--border)' }}>
-            <button className="btn btn-ghost btn-sm" onClick={() => setEditing(true)}>Sửa</button>
-            <button className="btn btn-ghost btn-sm" style={{ color: 'var(--red-600)' }} disabled={busy} onClick={remove}>Xóa</button>
+          <div className="between" style={{ padding: '14px 24px', borderTop: '1px solid #F1F5F9', background: '#FAFBFD' }}>
+            <button className="btn btn-sm" style={{ color: '#DC2626', borderColor: '#FECACA', background: '#FEF2F2' }} disabled={busy} onClick={remove}>Xóa bản ghi</button>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button className="btn btn-sm" onClick={onClose}>Đóng</button>
+              <button className="btn btn-primary btn-sm" onClick={() => setEditing(true)}>Chỉnh sửa công</button>
+            </div>
           </div>
         )}
         {canManage && editing && (

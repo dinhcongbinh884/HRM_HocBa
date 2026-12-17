@@ -6,6 +6,7 @@ import { fetchHolidays, saveHoliday, deleteHoliday } from '../../api/timeoffConf
 import { LoadingState, ErrorState, EmptyState } from '../../components/states';
 import Modal from '../../components/Modal';
 import Icon from '../../components/Icon';
+import { uiAlert, uiConfirm } from '../../utils/dialog';
 
 const inp = {
   width: '100%', padding: '9px 12px', borderRadius: 10,
@@ -61,12 +62,12 @@ export default function HolidaysTab() {
   };
 
   const onDelete = async (row) => {
-    if (!window.confirm(`Xoá ngày lễ "${row.name}"?`)) return;
+    if (!await uiConfirm(`Xoá ngày lễ "${row.name}"?`)) return;
     try {
       await deleteHoliday(row.id);
       load(year);
     } catch (e) {
-      window.alert(e.message);  // lỗi xoá (ngoài modal) → cảnh báo, không thay cả tab bằng ErrorState
+      uiAlert(e.message);  // lỗi xoá (ngoài modal) → cảnh báo, không thay cả tab bằng ErrorState
     }
   };
 

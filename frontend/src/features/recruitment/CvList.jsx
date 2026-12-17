@@ -10,6 +10,7 @@ import { CV_RESULT_KIND, INTERVIEW_RESULT_KIND } from './util';
 import ApplicantDrawer from './ApplicantDrawer';
 import ApplicantForm from './ApplicantForm';
 import GuideNote from './GuideNote';
+import { uiAlert } from '../../utils/dialog';
 
 /* Hướng dẫn thao tác của tab này — khung dùng chung ở GuideNote.jsx. */
 const CV_STEPS = [
@@ -230,7 +231,7 @@ function TableView({ rows, resetKey, meta, isRecruiter, onOpen, onSaved }) {
     try {
       onSaved(await updateApplicant(id, patch));
     } catch (e) {
-      alert(e.message || 'Không lưu được thay đổi.');
+      uiAlert(e.message || 'Không lưu được thay đổi.');
     } finally {
       setSavingId(null);
     }
@@ -319,7 +320,7 @@ function KanbanView({ rows, stages, isRecruiter, onOpen, onMoved, onError }) {
       // Thẻ đã nhảy sang cột mới theo lối lạc quan; onError() tải lại nên nó tự
       // bật về chỗ cũ. Không báo gì thì HR chỉ thấy thẻ "không chịu sang" —
       // phải nói rõ BE từ chối vì lý do gì (vd chặn kéo lùi khỏi Bàn giao).
-      alert(e.message || 'Không chuyển được bước cho ứng viên này.');
+      uiAlert(e.message || 'Không chuyển được bước cho ứng viên này.');
       onError();
     }
   };

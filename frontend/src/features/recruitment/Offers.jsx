@@ -12,6 +12,7 @@ import Badge from '../../components/Badge';
 import { fetchCvList, fetchMailTemplates, updateApplicant, createEmployeeFromApplicant } from '../../api/recruitment';
 import MailSendModal from './MailSendModal';
 import GuideNote from './GuideNote';
+import { uiAlert, uiConfirm } from '../../utils/dialog';
 
 /* Tiêu chí vào tab: ĐÃ PASS PHỎNG VẤN. Đó mới là lúc có việc để làm ở đây
    (soạn offer, chốt ngày nhận việc, tạo hồ sơ NV) — chứ không phải lúc ứng viên
@@ -71,13 +72,13 @@ export default function Offers({ search }) {
       const det = await updateApplicant(id, patch);
       setCv((p) => ({ ...p, rows: p.rows.map((r) => (r.id === id ? det : r)) }));
     } catch (e) {
-      alert(e.message || 'Không lưu được thay đổi.');
+      uiAlert(e.message || 'Không lưu được thay đổi.');
     } finally { setSavingId(null); }
   };
 
   // Tạo hồ sơ nhân viên từ ứng viên đã nhận việc (chống tạo trùng ở backend).
   const createEmployee = async (r) => {
-    if (!window.confirm(`Tạo hồ sơ nhân viên (thử việc) cho "${r.name}"?\nBạn sẽ điền nốt CCCD / MST / BHXH ở module Nhân sự.`)) return;
+    if (!await uiConfirm(`Tạo hồ sơ nhân viên (thử việc) cho "${r.name}"?\nBạn sẽ điền nốt CCCD / MST / BHXH ở module Nhân sự.`)) return;
     setEmpBusyId(r.id);
     try {
       const res = await createEmployeeFromApplicant(r.id);
@@ -85,11 +86,11 @@ export default function Offers({ search }) {
         ? { ...x, employeeId: res.employeeId, employeeName: res.employeeName, employeeCode: res.employeeCode } : x)) }));
       // BE vừa đẩy bước sang Onboarding ⇒ tải lại để cột "Bước hiện tại" đúng.
       if (res.created) load();
-      alert(res.created
+      uiAlert(res.created
         ? `Đã tạo hồ sơ nhân viên ${res.employeeCode ? '(' + res.employeeCode + ') ' : ''}cho ${res.employeeName}.`
         : (res.message || 'Ứng viên này đã có hồ sơ nhân viên.'));
     } catch (e) {
-      alert(e.message || 'Không tạo được hồ sơ nhân viên.');
+      uiAlert(e.message || 'Không tạo được hồ sơ nhân viên.');
     } finally { setEmpBusyId(null); }
   };
 

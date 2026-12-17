@@ -12,6 +12,7 @@ import SlotForm from './SlotForm';
 import SlotImport from './SlotImport';
 import MailSendModal from './MailSendModal';
 import GuideNote from './GuideNote';
+import { uiAlert, uiConfirm } from '../../utils/dialog';
 
 /* Ba bước thuộc khâu phỏng vấn. Lọc theo MÃ bước (xmlid) chứ không theo tên:
    tên bước sửa được trên màn Cấu hình, so tên là danh sách rỗng ngay khi ai đó
@@ -80,8 +81,8 @@ export default function InterviewSlots() {
   useEffect(() => { fetchMailTemplates().then(setTmpls).catch(() => setTmpls({ rows: [] })); }, []);
 
   const removeSlot = async (id) => {
-    if (!window.confirm('Xoá slot lịch rảnh này?')) return;
-    try { await deleteInterviewSlot(id); load(); } catch (e) { alert(e.message); }
+    if (!await uiConfirm('Xoá slot lịch rảnh này?')) return;
+    try { await deleteInterviewSlot(id); load(); } catch (e) { uiAlert(e.message); }
   };
 
   /* Gỡ ứng viên khỏi slot; lịch PV đã ghi trên hồ sơ ứng viên vẫn giữ nguyên.
@@ -90,9 +91,9 @@ export default function InterviewSlots() {
     const msg = applicant
       ? `Gỡ "${applicant.name || 'ứng viên'}" khỏi slot này?`
       : 'Gỡ hết ứng viên khỏi slot này (trả về Rảnh)?';
-    if (!window.confirm(msg)) return;
+    if (!await uiConfirm(msg)) return;
     try { await unbookInterviewSlot(id, applicant && applicant.id); load(); fetchCvList().then(setCv).catch(() => {}); }
-    catch (e) { alert(e.message); }
+    catch (e) { uiAlert(e.message); }
   };
 
   /* Đóng modal đặt UV → refresh cả lịch (slot → Đã đặt) lẫn danh sách CV (ngày/giờ
@@ -302,7 +303,7 @@ function InterviewApplicants({ cv, setCv, templates, canSend }) {
       const det = await updateApplicant(id, patch);
       setCv((p) => ({ ...p, rows: p.rows.map((r) => (r.id === id ? det : r)) }));
     } catch (e) {
-      alert(e.message || 'Không lưu được thay đổi.');
+      uiAlert(e.message || 'Không lưu được thay đổi.');
     } finally {
       setSavingId(null);
     }

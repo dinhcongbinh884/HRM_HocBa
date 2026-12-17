@@ -6,6 +6,7 @@ import { LoadingState, ErrorState, EmptyState } from '../../components/states';
 import Modal from '../../components/Modal';
 import Icon from '../../components/Icon';
 import Badge from '../../components/Badge';
+import { uiAlert } from '../../utils/dialog';
 
 /* Bậc duyệt = AI được duyệt đơn của loại nghỉ này (backend: _can_decide_leave
    trong hocba_timeoff/controllers/main.py). Dùng lại 3 giá trị của Odoo nhưng
@@ -93,7 +94,7 @@ export default function LeaveTypesTab() {
       await toggleLeaveType(row.id, !row.active);
       load();
     } catch (e) {
-      window.alert(e.message);
+      uiAlert(e.message);
     }
   };
 

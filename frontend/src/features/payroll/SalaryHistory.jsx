@@ -482,7 +482,7 @@ export default function SalaryHistory() {
       {/* table */}
       <div style={{
         flex: '0 1 auto', minHeight: 0,
-        border: '1px solid var(--border,#e5e7eb)', borderRadius: 10,
+        border: '1px solid #E2E8F0', borderRadius: 16,
         background: '#fff', overflow: 'hidden', display: 'flex', flexDirection: 'column',
       }}>
         {!data ? (

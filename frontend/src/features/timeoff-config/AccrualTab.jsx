@@ -6,6 +6,7 @@ import { fetchAccrualPlans, saveAccrualPlan, deleteAccrualPlan } from '../../api
 import { LoadingState, ErrorState, EmptyState } from '../../components/states';
 import Modal from '../../components/Modal';
 import Icon from '../../components/Icon';
+import { uiAlert, uiConfirm } from '../../utils/dialog';
 
 const inp = {
   width: '100%', padding: '9px 12px', borderRadius: 10,
@@ -99,12 +100,12 @@ export default function AccrualTab() {
   };
 
   const onDelete = async (p) => {
-    if (!window.confirm(`Xoá kế hoạch "${p.name}"?`)) return;
+    if (!await uiConfirm(`Xoá kế hoạch "${p.name}"?`)) return;
     try {
       await deleteAccrualPlan(p.id);
       load();
     } catch (e) {
-      window.alert(e.message);  // lỗi xoá (ngoài modal) → cảnh báo, không thay cả tab bằng ErrorState
+      uiAlert(e.message);  // lỗi xoá (ngoài modal) → cảnh báo, không thay cả tab bằng ErrorState
     }
   };
 

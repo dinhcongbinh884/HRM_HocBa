@@ -9,6 +9,7 @@ import { fmtDate } from '../../utils/format';
 import { fetchRequest, requestAction } from '../../api/recruitment';
 import { REQUEST_STATE_KIND } from './util';
 import RequestForm from './RequestForm';
+import { uiPrompt } from '../../utils/dialog';
 
 /* Action khả dụng theo state hiện tại.
    "Mở lại (về nháp)" CHỈ có ở trạng thái Từ chối — backend chặn mọi trạng thái
@@ -43,7 +44,7 @@ export default function RequestDrawer({ req, meta, isRecruiter, canApprove, onCl
   const runAction = async (action) => {
     let extra = {};
     if (action === 'refuse') {
-      const reason = window.prompt('Lý do từ chối / trả về:');
+      const reason = await uiPrompt('Lý do từ chối / trả về:');
       if (reason === null) return;
       extra.refuseReason = reason;
     }

@@ -7,6 +7,7 @@
    User chọn template → preview thay đổi ngay → Ctrl+P / Save PDF.
    ============================================================ */
 import { amountToWords, fmtVND } from './amountToWords';
+import { uiAlert } from './dialog';
 
 /* ── Public API ────────────────────────────────────────────────────── */
 export function printVoucher(voucher, company = {}) {
@@ -17,7 +18,7 @@ export function printVoucher(voucher, company = {}) {
   };
   const html = buildPage(bodies, voucher);
   const w = window.open('', '_blank', 'width=920,height=760,toolbar=0,scrollbars=1');
-  if (!w) { alert('Vui lòng cho phép popup — kiểm tra góc phải thanh địa chỉ trình duyệt.'); return; }
+  if (!w) { uiAlert('Vui lòng cho phép popup — kiểm tra góc phải thanh địa chỉ trình duyệt.'); return; }
   w.document.write(html);
   w.document.close();
 }

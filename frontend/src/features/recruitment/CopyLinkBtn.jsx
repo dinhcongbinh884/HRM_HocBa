@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import Icon from '../../components/Icon';
 import { publicJobUrl, copyText } from './util';
+import { uiPrompt } from '../../utils/dialog';
 
 export default function CopyLinkBtn({ url, label = 'Sao chép link' }) {
   const [done, setDone] = useState(false);
@@ -14,7 +15,7 @@ export default function CopyLinkBtn({ url, label = 'Sao chép link' }) {
       setDone(true);
       setTimeout(() => setDone(false), 1600);
     } else {
-      window.prompt('Không tự sao chép được — copy thủ công link dưới đây:', full);
+      await uiPrompt('Không tự sao chép được — copy thủ công link dưới đây:', full);
     }
   };
   return (

@@ -22,8 +22,8 @@ const NAV = [
   ]},
   { sec: 'Công, Phép & Lương', need: 'manage', items: [
     { id: 'attendance', label: 'Chấm công', icon: 'clock', need: 'manage' },
-    { id: 'timeoff', label: 'Nghỉ phép', icon: 'calendar', need: 'manage' },
     { id: 'payroll', label: 'Bảng lương', icon: 'wallet', need: 'payroll' },
+    { id: 'timeoff', label: 'Nghỉ phép', icon: 'calendar', need: 'manage' },
   ]},
   { sec: 'Phát triển & Dịch vụ HR', need: 'manage', items: [
     { id: 'reviews', label: 'Đánh giá', icon: 'star', need: 'manage' },
@@ -140,10 +140,13 @@ const SUB_NAV = {
   ],
   payroll: [
     ['batches', 'Kỳ tính lương'],
-    ['flexible', 'Lương linh hoạt & 9 khóa'],
     ['history', 'Lịch sử lương'],
     ['bank', 'File chi lương Bank'],
-    ['config', 'Cấu hình lương'],
+    ['flexible', 'Đơn giá & lương cá nhân'],
+    ['sale_levels', 'KPI & hoa hồng'],
+    ['role_allowances', 'Thưởng & phụ cấp'],
+    ['rules', 'Thành phần lương'],
+    ['bank_config', 'Định dạng chuyển khoản'],
   ],
 };
 
@@ -155,10 +158,13 @@ export function Sidebar({ view, setView, me, badges, collapsed }) {
   // trò quản lý — HR/Admin/Giáo vụ — không thấy màn hồ sơ cá nhân.
   const [pwOpen, setPwOpen] = useState(false);
   const [expanded, setExpanded] = useState({ attendance: true, payroll: false });
-  const [subTab, setSubTab] = useState(() => ({
-    attendance: localStorage.getItem('hocba_att_tab') || 'mgr',
-    payroll: localStorage.getItem('hocba_payroll_tab') || 'batches',
-  }));
+  const [subTab, setSubTab] = useState(() => {
+    const savedPayrollTab = localStorage.getItem('hocba_payroll_tab') || 'batches';
+    return {
+      attendance: localStorage.getItem('hocba_att_tab') || 'mgr',
+      payroll: savedPayrollTab === 'config' ? 'flexible' : savedPayrollTab === 'banks' ? 'bank_config' : savedPayrollTab,
+    };
+  });
 
   const toggleGroup = (id) => {
     if (view === id) {
@@ -268,30 +274,28 @@ export function Sidebar({ view, setView, me, badges, collapsed }) {
 export function Topbar({ view, onSearch, onOpenNotification, navCollapsed, onToggleNav }) {
   const m = PAGE_META[view] || { t: '', c: '' };
   return (
-    <header className="topbar">
-      <button className="icon-btn nav-toggle"
-        title={navCollapsed ? 'Mở thanh menu' : 'Thu gọn thanh menu'}
-        aria-label={navCollapsed ? 'Mở thanh menu' : 'Thu gọn thanh menu'}
-        aria-expanded={!navCollapsed}
-        onClick={onToggleNav}>
-        <Icon name="panel-left" size={20} />
-      </button>
-      <div>
-        <div className="page-title">{m.t}</div>
-        <div className="page-crumb">{m.c}</div>
+    <header className="topbar hb-topbar-v2">
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+        <button className="icon-btn nav-toggle"
+          title={navCollapsed ? 'Mở thanh menu' : 'Thu gọn thanh menu'}
+          aria-label={navCollapsed ? 'Mở thanh menu' : 'Thu gọn thanh menu'}
+          aria-expanded={!navCollapsed}
+          onClick={onToggleNav}>
+          <Icon name="panel-left" size={19} />
+        </button>
+        <div className="hb-crumb-pill">
+          <span className="hb-crumb-root">{m.c.split('/')[0]?.trim() || 'HRM'}</span>
+          <span className="hb-crumb-sep">/</span>
+          <span className="hb-crumb-cur">{m.t}</span>
+        </div>
       </div>
-      <label className="search">
-        <Icon name="search" size={17} />
-        <input placeholder="Tìm nhân viên, mã HB, phòng ban…"
-          onChange={(e) => onSearch && onSearch(e.target.value)} />
-      </label>
-      <NotificationBell onOpenNotification={onOpenNotification} />
-      {/* Trước đây là nút mở Odoo backend — người dùng nghiệp vụ không dùng
-          giao diện Odoo, đổi thành Đăng xuất cho đúng nhu cầu. */}
-      <button className="icon-btn" title="Đăng xuất"
-        onClick={logout}>
-        <Icon name="logout" size={20} />
-      </button>
+
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+        <NotificationBell onOpenNotification={onOpenNotification} />
+        <button className="icon-btn" title="Đăng xuất" onClick={logout}>
+          <Icon name="logout" size={19} />
+        </button>
+      </div>
     </header>
   );
 }

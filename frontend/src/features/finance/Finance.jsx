@@ -14,6 +14,7 @@ import Badge from '../../components/Badge';
 import { LoadingState, ErrorState, EmptyState } from '../../components/states';
 import { hbVND, fmtDate } from '../../utils/format';
 import { printVoucher } from '../../utils/printVoucher';
+import { uiAlert, uiConfirm } from '../../utils/dialog';
 
 const STATE_BADGE = {
   draft: ['Nháp', 'gray'], approved: ['Đã duyệt', 'amber'],
@@ -91,13 +92,13 @@ function VouchersTab({ ctx, month, search, onReloadCtx }) {
   useEffect(load, [load]);
 
   const doAction = async (v, action) => {
-    if (action === 'cancel' && !window.confirm(`Huỷ phiếu ${v.name}? Nếu đã ghi sổ, số dư quỹ sẽ được hoàn lại.`)) return;
+    if (action === 'cancel' && !await uiConfirm(`Huỷ phiếu ${v.name}? Nếu đã ghi sổ, số dư quỹ sẽ được hoàn lại.`)) return;
     setBusyId(v.id);
     try {
       await voucherAction(v.id, action);
       load();
       onReloadCtx();               // số dư quỹ có thể đổi sau ghi sổ/huỷ
-    } catch (e) { window.alert(e.message); } finally { setBusyId(0); }
+    } catch (e) { uiAlert(e.message); } finally { setBusyId(0); }
   };
 
   if (err) return <ErrorState message={err} onRetry={load} />;

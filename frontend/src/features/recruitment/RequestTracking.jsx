@@ -21,6 +21,7 @@ import { fetchJobs, updateJob } from '../../api/recruitment';
 import ApplicantsModal, { APPLICANT_GROUPS, GROUP_COLOR } from './ApplicantsModal';
 import CopyLinkBtn from './CopyLinkBtn';
 import GuideNote from './GuideNote';
+import { uiAlert } from '../../utils/dialog';
 
 const TRACK_STEPS = [
   ['Đọc bảng',
@@ -155,7 +156,7 @@ export default function RequestTracking({ search }) {
         requests: p.requests.map((q) => (q.jobId === det.id
           ? { ...q, published: det.published, jobStatus: det.status } : q)),
       }));
-    } catch (e) { alert(e.message || 'Không đổi được trạng thái đăng tuyển.'); }
+    } catch (e) { uiAlert(e.message || 'Không đổi được trạng thái đăng tuyển.'); }
     finally { setBusyJob(null); }
   };
 

@@ -9,6 +9,7 @@ import Icon from '../../components/Icon';
 import Badge from '../../components/Badge';
 import { useSort, SortTh } from '../../components/sortable';
 import { LoadingState, ErrorState, EmptyState } from '../../components/states';
+import { uiAlert, uiConfirm } from '../../utils/dialog';
 
 export default function Departments({ search = '' }) {
   const [data, setData] = useState(null);
@@ -33,11 +34,11 @@ export default function Departments({ search = '' }) {
   const onArchive = async (d) => {
     const next = !d.active;
     if (next === false && d.employeeCount > 0
-        && !window.confirm(`Phòng "${d.name}" còn ${d.employeeCount} nhân viên. Vẫn lưu trữ?`)) return;
+        && !await uiConfirm(`Phòng "${d.name}" còn ${d.employeeCount} nhân viên. Vẫn lưu trữ?`)) return;
     try {
       await archiveDepartment(d.id, next);
       load();
-    } catch (e) { window.alert(e.message); }
+    } catch (e) { uiAlert(e.message); }
   };
 
   if (err) return <ErrorState message={err} onRetry={load} />;

@@ -4,6 +4,7 @@
    ============================================================ */
 import { useState, useCallback } from 'react';
 import Icon from '../../components/Icon';
+import { uiAlert, uiConfirm } from '../../utils/dialog';
 import {
   createFund, updateFund, deleteFund,
   createCategory, updateCategory, deleteCategory,
@@ -114,12 +115,12 @@ function FundsSection({ ctx, onReload }) {
   };
 
   const doDelete = async (f) => {
-    if (!window.confirm(`Ẩn quỹ "${f.name}"? Quỹ sẽ không hiển thị nữa nhưng dữ liệu vẫn giữ.`)) return;
+    if (!await uiConfirm(`Ẩn quỹ "${f.name}"? Quỹ sẽ không hiển thị nữa nhưng dữ liệu vẫn giữ.`)) return;
     try {
       await deleteFund(f.id);
       onReload();
     } catch (e) {
-      window.alert(e.message);
+      uiAlert(e.message);
     }
   };
 
@@ -282,12 +283,12 @@ function CategoriesSection({ ctx, onReload }) {
   };
 
   const doDelete = async (c) => {
-    if (!window.confirm(`Ẩn mục "${c.name}"? Mục sẽ không hiển thị trong form tạo phiếu nữa.`)) return;
+    if (!await uiConfirm(`Ẩn mục "${c.name}"? Mục sẽ không hiển thị trong form tạo phiếu nữa.`)) return;
     try {
       await deleteCategory(c.id);
       onReload();
     } catch (e) {
-      window.alert(e.message);
+      uiAlert(e.message);
     }
   };
 

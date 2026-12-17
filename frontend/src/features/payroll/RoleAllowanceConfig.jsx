@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { fetchRoleAllowanceConfigs, createRoleAllowanceConfig, deleteRoleAllowanceConfig } from '../../api/payroll';
 import { fetchFormMeta } from '../../api/employees';
 import Icon from '../../components/Icon';
+import { uiAlert, uiConfirm } from '../../utils/dialog';
 
 const TYPE_CONFIG = {
   position_allowance: { label: 'Phụ cấp Chức vụ', bg: '#eff6ff', color: '#1d4ed8', border: '#bfdbfe', icon: 'shield' },
@@ -279,11 +280,11 @@ export default function RoleAllowanceConfig() {
 
   const handleSave = async () => {
     if (!form.name.trim()) {
-      alert('Vui lòng nhập Tên khoản Thưởng / Phụ cấp!');
+      uiAlert('Vui lòng nhập Tên khoản Thưởng / Phụ cấp!');
       return;
     }
     if (form.amount <= 0) {
-      alert('Số tiền phụ cấp phải lớn hơn 0!');
+      uiAlert('Số tiền phụ cấp phải lớn hơn 0!');
       return;
     }
     setSaving(true);
@@ -300,19 +301,19 @@ export default function RoleAllowanceConfig() {
       setShowModal(false);
       loadData();
     } catch (err) {
-      alert('Lỗi lưu cấu hình: ' + err.message);
+      uiAlert('Lỗi lưu cấu hình: ' + err.message);
     } finally {
       setSaving(false);
     }
   };
 
   const handleDelete = async (item) => {
-    if (!confirm(`Bạn có chắc chắn muốn xóa cấu hình phụ cấp "${item.name}" không?`)) return;
+    if (!await uiConfirm(`Bạn có chắc chắn muốn xóa cấu hình phụ cấp "${item.name}" không?`)) return;
     try {
       await deleteRoleAllowanceConfig(item.id);
       loadData();
     } catch (err) {
-      alert('Lỗi xóa cấu hình: ' + err.message);
+      uiAlert('Lỗi xóa cấu hình: ' + err.message);
     }
   };
 

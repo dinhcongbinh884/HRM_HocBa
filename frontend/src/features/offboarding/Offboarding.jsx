@@ -12,6 +12,7 @@ import { useSort, SortTh } from '../../components/sortable';
 import { fmtDate } from '../../utils/format';
 import { fetchOffboarding, offboardingAction } from '../../api/offboarding';
 import OffboardingForm from './OffboardingForm';
+import { uiAlert, uiConfirm } from '../../utils/dialog';
 
 const REASON_LABEL = {
   voluntary: 'Tự nguyện', performance: 'Không đạt',
@@ -39,12 +40,12 @@ export default function Offboarding({ search, onQueueChanged }) {
   if (err) return <ErrorState message={err} onRetry={load} />;
   if (!data) return <LoadingState label="Đang tải dữ liệu nghỉ việc…" />;
 
-  const act = (row, action, confirmMsg) => {
-    if (confirmMsg && !window.confirm(confirmMsg)) return;
+  const act = async (row, action, confirmMsg) => {
+    if (confirmMsg && !(await uiConfirm(confirmMsg))) return;
     setBusy(row.id);
     offboardingAction(row.id, action)
       .then(() => { load(); if (onQueueChanged) onQueueChanged(); })
-      .catch((e) => alert('Không thực hiện được: ' + e.message))
+      .catch((e) => uiAlert('Không thực hiện được: ' + e.message))
       .finally(() => setBusy(null));
   };
 

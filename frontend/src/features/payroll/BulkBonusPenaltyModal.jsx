@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { applyBulkBonusPenalty } from '../../api/payroll';
 import Icon from '../../components/Icon';
+import { uiAlert, uiConfirm } from '../../utils/dialog';
 
 export default function BulkBonusPenaltyModal({ month, year, employees, onClose, onSuccess }) {
   const [bonusAmount, setBonusAmount] = useState(0);
@@ -65,13 +66,13 @@ export default function BulkBonusPenaltyModal({ month, year, employees, onClose,
 
   const handleApply = async () => {
     if (bonusAmount <= 0 && penaltyAmount <= 0) {
-      alert('Vui lòng nhập số tiền Thưởng (>0) hoặc Phạt (>0) để áp dụng!');
+      uiAlert('Vui lòng nhập số tiền Thưởng (>0) hoặc Phạt (>0) để áp dụng!');
       return;
     }
 
     const targetIds = selectedPayslipIds.length > 0 ? selectedPayslipIds : filteredEmployees.map((e) => e.payslip_id || e.id);
     if (!targetIds.length) {
-      alert('Không có nhân viên nào phù hợp để áp dụng!');
+      uiAlert('Không có nhân viên nào phù hợp để áp dụng!');
       return;
     }
 
@@ -79,7 +80,7 @@ export default function BulkBonusPenaltyModal({ month, year, employees, onClose,
       ? `Bạn có XÁC NHẬN áp dụng Thưởng/Phạt cho ${selectedPayslipIds.length} nhân viên được chọn không?`
       : `Bạn có XÁC NHẬN áp dụng Thưởng/Phạt cho TẤT CẢ ${filteredEmployees.length} nhân viên theo bộ lọc không?`;
 
-    if (!confirm(targetMsg)) return;
+    if (!await uiConfirm(targetMsg)) return;
 
     setSaving(true);
     try {
@@ -91,11 +92,11 @@ export default function BulkBonusPenaltyModal({ month, year, employees, onClose,
         penaltyReason,
       });
 
-      alert(res.message || '🎉 Áp dụng thưởng/phạt thành công!');
+      uiAlert(res.message || '🎉 Áp dụng thưởng/phạt thành công!');
       if (onSuccess) onSuccess();
       onClose();
     } catch (err) {
-      alert('Lỗi áp dụng Thưởng/Phạt: ' + err.message);
+      uiAlert('Lỗi áp dụng Thưởng/Phạt: ' + err.message);
     } finally {
       setSaving(false);
     }

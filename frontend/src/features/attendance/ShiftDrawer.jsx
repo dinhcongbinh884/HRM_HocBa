@@ -13,7 +13,7 @@ const STATE_KIND = { pending: 'amber', approved: 'green', rejected: 'red' };
 
 export default function ShiftDrawer({ shift, canManage, onClose, onChanged }) {
   const isPending = shift.state === 'pending';
-  const canAct = !shift.locked && shift.state !== 'rejected';   // duyệt/sửa/từ chối được
+  const canAct = !shift.locked && isPending;   // chỉ duyệt/từ chối khi đang Chờ duyệt
   const [start, setStart] = useState(shift.start ? shift.start.slice(0, 16) : '');
   const [end, setEnd] = useState(shift.end ? shift.end.slice(0, 16) : '');
   const [stype, setStype] = useState(shift.shiftType);
@@ -23,6 +23,10 @@ export default function ShiftDrawer({ shift, canManage, onClose, onChanged }) {
   const [err, setErr] = useState(null);
 
   async function decide(approve) {
+    if (!approve && !note.trim()) {
+      setErr('Vui lòng nhập lý do từ chối vào ô Ghi chú duyệt.');
+      return;
+    }
     setBusy(true); setErr(null);
     try {
       const body = approve
@@ -45,90 +49,108 @@ export default function ShiftDrawer({ shift, canManage, onClose, onChanged }) {
 
   return (
     <Modal onClose={onClose}>
-      <div className="drawer-head" style={{ background: 'linear-gradient(120deg,var(--red-50),#fff)' }}>
-        <div style={{ flex: 1 }}>
+      <div style={{ padding: '18px 22px', borderBottom: '1px solid #E2E8F0', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
+        <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <h2 style={{ margin: 0, fontSize: 18, fontWeight: 800 }}>{shift.empName}</h2>
+            <h2 style={{ margin: 0, fontSize: 17, fontWeight: 700, color: '#0F172A' }}>{shift.empName}</h2>
             <Badge kind={STATE_KIND[shift.state]} dot>{STATE_LABEL[shift.state]}</Badge>
           </div>
           <div className="muted" style={{ fontSize: 13, marginTop: 3 }}>
             {shift.code} · {shift.depName}
           </div>
         </div>
-        <button className="icon-btn" onClick={onClose}><Icon name="x" size={20} /></button>
+        <button type="button" className="icon-btn" onClick={onClose}
+          style={{ width: 32, height: 32, borderRadius: 8, border: 'none', background: '#F1F5F9', cursor: 'pointer', flexShrink: 0 }}>
+          <Icon name="x" size={18} />
+        </button>
       </div>
 
-      <div style={{ padding: '20px 24px' }}>
-        <div className="grid-2" style={{ rowGap: 14 }}>
-          <div className="kv"><div className="k">Bắt đầu</div><div className="v mono">{fmtDate(shift.start.slice(0, 10))} {fmtTime(shift.start)}</div></div>
-          <div className="kv"><div className="k">Kết thúc</div><div className="v mono">{fmtTime(shift.end)}</div></div>
-          <div className="kv"><div className="k">Loại ca</div><div className="v">{shift.shiftType === 'ctv' ? 'CTV' : 'Tăng ca (OT)'}</div></div>
-          <div className="kv"><div className="k">Hệ số</div><div className="v mono" style={{ fontWeight: 600 }}>×{shift.rate}</div></div>
+      <div style={{ padding: '18px 22px', display: 'flex', flexDirection: 'column', gap: 14 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 10 }}>
+          <div style={{ background: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: 12, padding: '10px 12px' }}>
+            <div className="muted" style={{ fontSize: 11, fontWeight: 600 }}>Bắt đầu</div>
+            <div className="mono" style={{ fontSize: 13, fontWeight: 700, marginTop: 3 }}>{fmtDate(shift.start.slice(0, 10))} {fmtTime(shift.start)}</div>
+          </div>
+          <div style={{ background: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: 12, padding: '10px 12px' }}>
+            <div className="muted" style={{ fontSize: 11, fontWeight: 600 }}>Kết thúc</div>
+            <div className="mono" style={{ fontSize: 13, fontWeight: 700, marginTop: 3 }}>{fmtTime(shift.end)}</div>
+          </div>
+          <div style={{ background: '#EEF2FF', border: '1px solid #C7D2FE', borderRadius: 12, padding: '10px 12px' }}>
+            <div style={{ fontSize: 11, fontWeight: 600, color: '#4338CA' }}>Loại ca</div>
+            <div style={{ fontSize: 13, fontWeight: 700, color: '#312E81', marginTop: 3 }}>{shift.shiftType === 'ctv' ? 'Ca CTV' : 'Tăng ca (OT)'}</div>
+          </div>
+          <div style={{ background: '#F0FDF4', border: '1px solid #BBF7D0', borderRadius: 12, padding: '10px 12px' }}>
+            <div style={{ fontSize: 11, fontWeight: 600, color: '#166534' }}>Hệ số</div>
+            <div className="mono" style={{ fontSize: 13, fontWeight: 700, color: '#15803D', marginTop: 3 }}>×{shift.rate}</div>
+          </div>
         </div>
-        {shift.reason && <div className="muted" style={{ fontSize: 12.5, marginTop: 12 }}>Lý do: "{shift.reason}"</div>}
+
+        {shift.reason && (
+          <div style={{ background: '#FFFBEB', border: '1px solid #FDE68A', borderRadius: 12, padding: '10px 14px' }}>
+            <div style={{ fontSize: 11, fontWeight: 700, color: '#92400E', textTransform: 'uppercase', marginBottom: 3 }}>Lý do đăng ký</div>
+            <div style={{ fontSize: 13.5, color: '#78350F' }}>{shift.reason}</div>
+          </div>
+        )}
 
         {(shift.checkIn || shift.checkOut) && (
-          <div style={{ marginTop: 20, padding: '14px 16px', background: 'var(--surface-2)', borderRadius: 10, border: '1px solid var(--border)' }}>
-            <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 10 }}>Dữ liệu chấm công thực tế</div>
-            <div style={{ display: 'flex', gap: 20 }}>
-              <div className="kv"><div className="k">Giờ vào</div><div className="v mono">{fmtTime(shift.checkIn)}</div></div>
-              <div className="kv"><div className="k">Giờ ra</div><div className="v mono">{fmtTime(shift.checkOut)}</div></div>
+          <div style={{ padding: '12px 14px', background: '#F8FAFC', borderRadius: 12, border: '1px solid #E2E8F0' }}>
+            <div style={{ fontWeight: 700, fontSize: 12.5, marginBottom: 8, color: '#334155' }}>Dữ liệu chấm công thực tế</div>
+            <div style={{ display: 'flex', gap: 24 }}>
+              <div><span className="muted" style={{ fontSize: 12 }}>Giờ vào: </span><b className="mono">{fmtTime(shift.checkIn)}</b></div>
+              <div><span className="muted" style={{ fontSize: 12 }}>Giờ ra: </span><b className="mono">{fmtTime(shift.checkOut)}</b></div>
             </div>
             {shift.notes && (
-              <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px solid var(--border)' }}>
-                <div className="k" style={{ color: 'var(--amber-700)', fontSize: 11 }}>Ghi chú giải trình</div>
-                <div className="v" style={{ whiteSpace: 'pre-wrap', marginTop: 4, fontSize: 13 }}>{shift.notes}</div>
+              <div style={{ marginTop: 8, paddingTop: 8, borderTop: '1px solid #E2E8F0', fontSize: 13, color: '#475569' }}>
+                {shift.notes}
               </div>
             )}
           </div>
         )}
 
         {!canManage && !isPending && shift.reviewNote && (
-          <div className="muted" style={{ fontSize: 12.5, marginTop: 8 }}>Ghi chú duyệt: {shift.reviewNote}</div>
+          <div className="muted" style={{ fontSize: 12.5 }}>Ghi chú duyệt: {shift.reviewNote}</div>
+        )}
+
+        {shift.locked && (
+          <div className="muted" style={{ fontSize: 12.5 }}>
+            Đã quá hạn thao tác (trước giờ bắt đầu 1 phút) — không thể sửa/duyệt/từ chối.
+          </div>
+        )}
+
+        {canManage && canAct && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, paddingTop: 12, borderTop: '1px solid #E2E8F0' }}>
+            <label style={{ display: 'block', fontSize: 12.5, fontWeight: 600, color: '#334155' }}>
+              Ghi chú duyệt / Lý do từ chối
+            </label>
+            <textarea rows={2} placeholder="Nhập ghi chú duyệt (hoặc bắt buộc nhập lý do nếu từ chối)..." value={note} onChange={(e) => setNote(e.target.value)}
+              style={{ width: '100%', padding: '9px 12px', borderRadius: 10, border: '1px solid #CBD5E1', fontSize: 13.5, boxSizing: 'border-box' }} />
+            {err && <div style={{ color: '#DC2626', fontSize: 12.5 }}>{err}</div>}
+          </div>
         )}
       </div>
 
-      {shift.locked && (
-        <div className="muted" style={{ padding: '0 24px 14px', fontSize: 12.5 }}>
-          Đã quá hạn thao tác (trước giờ bắt đầu 1 phút) — không thể sửa/duyệt/từ chối.
-        </div>
-      )}
-      {canManage && canAct && (
-        <div style={{ padding: '14px 24px', borderTop: '1px solid var(--border)', display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <label style={{ fontSize: 12 }}>Bắt đầu
-              <input type="datetime-local" className="sel" value={start} onChange={(e) => setStart(e.target.value)} />
-            </label>
-            <label style={{ fontSize: 12 }}>Kết thúc
-              <input type="datetime-local" className="sel" value={end} onChange={(e) => setEnd(e.target.value)} />
-            </label>
-            <label style={{ fontSize: 12 }}>Loại
-              <select className="sel" value={stype} onChange={(e) => setStype(e.target.value)}>
-                <option value="ot">OT</option><option value="ctv">CTV</option>
-              </select>
-            </label>
-            <label style={{ fontSize: 12 }}>Mức hệ số
-              <select className="sel" value={level} onChange={(e) => setLevel(e.target.value)}>
-                <option value="100">100%</option>
-                <option value="150">150%</option>
-                <option value="300">300%</option>
-              </select>
-            </label>
+      <div style={{ padding: '14px 22px', borderTop: '1px solid #E2E8F0', background: '#F8FAFC', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <button type="button" className="btn" onClick={onClose}>Đóng</button>
+        {canManage && canAct && (
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button type="button" className="btn" disabled={busy}
+              style={{ background: '#FEF2F2', color: '#DC2626', borderColor: '#FECACA', fontWeight: 600 }}
+              onClick={() => decide(false)}>
+              Từ chối
+            </button>
+            <button type="button" className="btn btn-primary" disabled={busy} onClick={() => decide(true)}>
+              Duyệt ca
+            </button>
           </div>
-          <input className="sel" placeholder="Ghi chú duyệt" value={note} onChange={(e) => setNote(e.target.value)} />
-          {err && <div style={{ color: 'var(--red-600)', fontSize: 12.5 }}>{err}</div>}
-          <div style={{ display: 'flex', gap: 10 }}>
-            <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => decide(true)}>Duyệt</button>
-            <button className="btn btn-ghost btn-sm" style={{ color: 'var(--red-600)' }} disabled={busy} onClick={() => decide(false)}>Từ chối</button>
-          </div>
-        </div>
-      )}
-      {!canManage && isPending && !shift.locked && (
-        <div style={{ padding: '14px 24px', borderTop: '1px solid var(--border)' }}>
-          {err && <div style={{ color: 'var(--red-600)', fontSize: 12.5, marginBottom: 8 }}>{err}</div>}
-          <button className="btn btn-ghost btn-sm" style={{ color: 'var(--red-600)' }} disabled={busy} onClick={cancel}>Hủy ca</button>
-        </div>
-      )}
+        )}
+        {!canManage && isPending && !shift.locked && (
+          <button type="button" className="btn" disabled={busy}
+            style={{ background: '#FEF2F2', color: '#DC2626', borderColor: '#FECACA', fontWeight: 600 }}
+            onClick={cancel}>
+            Hủy ca
+          </button>
+        )}
+      </div>
     </Modal>
   );
 }

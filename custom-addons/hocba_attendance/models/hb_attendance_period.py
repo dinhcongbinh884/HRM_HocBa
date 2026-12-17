@@ -29,10 +29,10 @@ class HbAttendancePeriod(models.Model):
     month = fields.Integer(string='Tháng', required=True)
     year = fields.Integer(string='Năm', required=True)
     state = fields.Selection([
-        ('draft', 'Nháp'),
+        ('draft', 'Chưa gửi'),
         ('confirming', 'Đang đối soát'),
         ('locked', 'Đã khóa'),
-    ], string='Trạng thái', default='confirming', required=True)
+    ], string='Trạng thái', default='draft', required=True)
     deadline = fields.Datetime(string='Hạn xác nhận')
     locked_by = fields.Many2one('res.users', string='Người khóa', readonly=True)
     locked_at = fields.Datetime(string='Thời điểm khóa', readonly=True)
@@ -51,14 +51,32 @@ class HbAttendancePeriod(models.Model):
         for rec in self:
             rec.name = f'Tháng {rec.month:02d}/{rec.year}' if rec.month and rec.year else 'Kỳ công mới'
 
-    def action_lock(self):
-        """Khóa bảng công tháng — chặn nếu còn khiếu nại mở."""
+    def action_send(self, deadline=None):
+        """Gửi bảng công cho nhân sự đối soát (Bước 1 → Bước 2)."""
         for rec in self:
+            vals = {'state': 'confirming'}
+            if deadline:
+                vals['deadline'] = deadline
+            rec.write(vals)
+
+    def action_lock(self):
+        """Khóa bảng công tháng — chặn nếu chưa gửi hoặc còn khiếu nại mở."""
+        for rec in self:
+            if rec.state == 'draft':
+                raise UserError(
+                    'Vui lòng gửi bảng công cho nhân sự đối soát trước khi khóa bảng công tháng.'
+                )
             disputed = rec.confirmation_ids.filtered(lambda c: c.state == 'disputed')
             if disputed:
                 raise UserError(
                     f'Không thể khóa bảng công: vẫn còn {len(disputed)} nhân sự đang báo sai sót chưa xử lý.'
                 )
+            pending = rec.confirmation_ids.filtered(lambda c: c.state == 'pending')
+            if pending:
+                pending.write({
+                    'state': 'auto_confirmed',
+                    'confirmed_at': fields.Datetime.now(),
+                })
             rec.write({
                 'state': 'locked',
                 'locked_by': self.env.user.id,

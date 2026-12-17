@@ -11,35 +11,21 @@ import Modal from '../../components/Modal';
 import { LoadingState, ErrorState, EmptyState } from '../../components/states';
 import SalaryRuleForm from './SalaryRuleForm';
 import TblWrap from '../../components/TblWrap';
+import PaginationBar from '../../components/PaginationBar';
 import SaleLevelConfig from './SaleLevelConfig';
+import KpiCommissionConfig from './KpiCommissionConfig';
 import RoleAllowanceConfig from './RoleAllowanceConfig';
+import FlexibleSalaryConfig from './FlexibleSalaryConfig';
+import { uiAlert, uiConfirm } from '../../utils/dialog';
 
 const TYPE_LABEL = { fixed: 'Số tiền cố định', formula: 'Công thức tính toán', lookup: 'Tra bảng biểu / Định mức' };
-const SUB_TABS = [
-  ['rules', 'Thành phần lương'],
-  ['sale_levels', 'Lương Sale Level KPI'],
-  ['role_allowances', 'Thưởng/PC theo Role'],
-  ['banks', 'Mẫu file Bank'],
-  ['confirm', 'Quy trình chốt lương'],
-  ['mail', 'Mẫu Email gửi phiếu lương'],
-];
-
-const segWrap = {
-  display: 'inline-flex', gap: 0, background: 'var(--gray-100)',
-  borderRadius: 8, padding: 3, marginBottom: 16,
-};
-const segBtn = (active) => ({
-  padding: '7px 18px', borderRadius: 6, fontSize: 13, fontWeight: 600,
-  border: 'none', cursor: 'pointer', transition: 'all .15s',
-  background: active ? '#fff' : 'transparent',
-  color: active ? 'var(--ink)' : 'var(--muted)',
-  boxShadow: active ? '0 1px 3px rgba(0,0,0,.1)' : 'none',
-});
-
-export default function ConfigView() {
-  const [tab, setTab] = useState('rules');
+export default function ConfigView({ initialTab = 'flexible' }) {
+  const [tab, setTab] = useState(initialTab);
+  useEffect(() => { setTab(initialTab); }, [initialTab]);
 
   const [rules, setRules] = useState(null);
+  const [rulePage, setRulePage] = useState(1);
+  const RULE_PAGE_SIZE = 15;
   const [ruleForm, setRuleForm] = useState(null);
   const [ruleBusy, setRuleBusy] = useState(null);
   const [err, setErr] = useState(null);
@@ -47,6 +33,7 @@ export default function ConfigView() {
   /* unified bank list state */
   const [banks, setBanks] = useState(null);
   const [bankSearch, setBankSearch] = useState('');
+  const [bankPage, setBankPage] = useState(1);
   const [bankEditing, setBankEditing] = useState(null);   // id or 'new'
   const [bankEditForm, setBankEditForm] = useState({ code: '', name: '', transfer_type: 'normal' });
   const [bankBusy, setBankBusy] = useState(null);
@@ -65,6 +52,7 @@ export default function ConfigView() {
   const [cfmAutoMail, setCfmAutoMail] = useState(false);
   const [cfmSaving, setCfmSaving] = useState(false);
   const [cfmMsg, setCfmMsg] = useState('');
+  const [showCfmModal, setShowCfmModal] = useState(false);
 
   /* drag state */
   const dragIdx = useRef(null);
@@ -110,12 +98,19 @@ export default function ConfigView() {
     }).catch(() => {});
   };
   useEffect(() => { loadAllConfig(); }, []);
+  useEffect(() => {
+    const handleConfigNav = (event) => {
+      if (event.detail?.tab) setTab(event.detail.tab);
+    };
+    window.addEventListener('hocba:payroll-config', handleConfigNav);
+    return () => window.removeEventListener('hocba:payroll-config', handleConfigNav);
+  }, []);
 
   const delRule = async (r) => {
-    if (!confirm(`Xoá rule "${r.name}" (${r.code})?`)) return;
+    if (!await uiConfirm(`Xoá rule "${r.name}" (${r.code})?`)) return;
     setRuleBusy(r.id);
     try { await deleteSalaryRule(r.id); loadRules(); }
-    catch (e) { alert('Xoá thất bại: ' + e.message); }
+    catch (e) { uiAlert('Xoá thất bại: ' + e.message); }
     finally { setRuleBusy(null); }
   };
 
@@ -140,14 +135,14 @@ export default function ConfigView() {
       }
       setBankEditing(null);
       loadBanks();
-    } catch (e) { alert('Lưu thất bại: ' + e.message); }
+    } catch (e) { uiAlert('Lưu thất bại: ' + e.message); }
     finally { setBankBusy(null); }
   };
   const delBank = async (entry) => {
-    if (!confirm(`Xoá "${entry.name}"?`)) return;
+    if (!await uiConfirm(`Xoá "${entry.name}"?`)) return;
     setBankBusy(entry.id);
     try { await deleteBankFormat(entry.id); loadBanks(); }
-    catch (e) { alert('Xoá thất bại: ' + e.message); }
+    catch (e) { uiAlert('Xoá thất bại: ' + e.message); }
     finally { setBankBusy(null); }
   };
 
@@ -185,32 +180,32 @@ export default function ConfigView() {
     }
   };
 
-  if (err) return <ErrorState message={err} onRetry={() => { setErr(null); loadRules(); loadBanks(); }} />;
-  if (!rules || !banks) return <LoadingState label="Đang tải cấu hình..." />;
+  const needsBaseCfg = ['rules', 'banks', 'confirm', 'mail'].includes(tab);
+  if (err && needsBaseCfg) return <ErrorState message={err} onRetry={() => { setErr(null); loadRules(); loadBanks(); }} />;
 
   /* filtered bank list */
-  const filteredBanks = banks.filter((b) =>
+  const filteredBanks = (banks || []).filter((b) =>
     !bankSearch
     || (b.name || '').toLowerCase().includes(bankSearch.toLowerCase())
     || (b.code || '').toLowerCase().includes(bankSearch.toLowerCase())
   );
+  const BANK_PAGE_SIZE = 15;
+  const bankTotalPages = Math.max(1, Math.ceil(filteredBanks.length / BANK_PAGE_SIZE));
+  const safeBankPage = Math.min(bankPage, bankTotalPages);
+  const pagedBanks = filteredBanks.slice((safeBankPage - 1) * BANK_PAGE_SIZE, safeBankPage * BANK_PAGE_SIZE);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
-      {/* ── Segment toggle ── */}
-      <div style={{ ...segWrap, flexShrink: 0 }}>
-        {SUB_TABS.map(([id, l]) => (
-          <button key={id} style={segBtn(tab === id)} onClick={() => setTab(id)}>{l}</button>
-        ))}
-      </div>
+    <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0, minHeight: 0, width: '100%' }}>
+      {tab === 'flexible' && <FlexibleSalaryConfig />}
+      {needsBaseCfg && (!rules || !banks) && <LoadingState label="Đang tải cấu hình..." />}
 
       {/* ════════════════════════════════════════════════════════
           TAB: QUY TẮC LƯƠNG
           ════════════════════════════════════════════════════════ */}
-      {tab === 'rules' && (
+      {tab === 'rules' && rules && (
         <div style={{
           flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column',
-          border: '1px solid #e5e7eb', borderRadius: 10,
+          border: '1px solid #E2E8F0', borderRadius: 16,
           background: '#fff', overflow: 'hidden',
         }}>
           <div style={{ padding: '14px 20px', borderBottom: '1px solid #e5e7eb', display: 'flex', alignItems: 'center', gap: 12, flexShrink: 0 }}>
@@ -218,9 +213,14 @@ export default function ConfigView() {
               <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700 }}>Thành phần lương (Pay Components)</h3>
               <div style={{ fontSize: 12.5, color: '#6b7280', marginTop: 2 }}>Kéo hoặc dùng mũi tên để sắp xếp thứ tự tính các thành phần lương</div>
             </div>
-            <button className="btn btn-primary btn-sm" onClick={() => setRuleForm('new')}>
-              <Icon name="plus" size={14} />Thêm thành phần
-            </button>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <button type="button" className="btn btn-sm" onClick={() => setShowCfmModal(true)}>
+                <Icon name="settings" size={14} /> Hạn chốt lương (N{cfmStartDay}–N{cfmEndDay})
+              </button>
+              <button className="btn btn-primary btn-sm" onClick={() => setRuleForm('new')}>
+                <Icon name="plus" size={14} />Thêm thành phần
+              </button>
+            </div>
           </div>
           {rules.length === 0 ? (
             <div style={{ padding: 28, textAlign: 'center' }}><EmptyState>Chưa có thành phần lương.</EmptyState></div>
@@ -239,7 +239,9 @@ export default function ConfigView() {
                     </tr>
                   </thead>
                   <tbody>
-                    {rules.map((r, i) => (
+                    {rules.slice((Math.min(rulePage, Math.max(1, Math.ceil(rules.length / RULE_PAGE_SIZE))) - 1) * RULE_PAGE_SIZE, Math.min(rulePage, Math.max(1, Math.ceil(rules.length / RULE_PAGE_SIZE))) * RULE_PAGE_SIZE).map((r, relIdx) => {
+                      const i = (Math.min(rulePage, Math.max(1, Math.ceil(rules.length / RULE_PAGE_SIZE))) - 1) * RULE_PAGE_SIZE + relIdx;
+                      return (
                       <tr
                         key={r.id}
                         draggable
@@ -311,17 +313,19 @@ export default function ConfigView() {
                           </div>
                         </td>
                       </tr>
-                    ))}
+                      );
+                    })}
                   </tbody>
                 </table>
               </TblWrap>
             </div>
           )}
+          <PaginationBar page={rulePage} pageSize={RULE_PAGE_SIZE} total={(rules || []).length} onChange={setRulePage} unit="thành phần" />
         </div>
       )}
 
       {/* ── TAB: LƯƠNG SALE LEVEL KPI ── */}
-      {tab === 'sale_levels' && <SaleLevelConfig />}
+      {tab === 'sale_levels' && <KpiCommissionConfig />}
 
       {/* ── TAB: THƯỞNG / PHỤ CẤP THEO ROLE ── */}
       {tab === 'role_allowances' && <RoleAllowanceConfig />}
@@ -329,10 +333,10 @@ export default function ConfigView() {
       {/* ════════════════════════════════════════════════════════
           TAB: NGÂN HÀNG (unified)
           ════════════════════════════════════════════════════════ */}
-      {tab === 'banks' && (
+      {tab === 'banks' && banks && (
         <div style={{
           flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column',
-          border: '1px solid #e5e7eb', borderRadius: 10,
+          border: '1px solid #E2E8F0', borderRadius: 16,
           background: '#fff', overflow: 'hidden',
         }}>
           <div style={{ padding: '14px 20px', borderBottom: '1px solid #e5e7eb', display: 'flex', alignItems: 'center', gap: 12, flexShrink: 0 }}>
@@ -340,7 +344,7 @@ export default function ConfigView() {
               <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700 }}>Danh sách mẫu file Bank</h3>
               <div style={{ fontSize: 12.5, color: '#6b7280', marginTop: 2 }}>
                 Mẫu file ngân hàng dùng cho chi trả lương
-                <span style={{ marginLeft: 6, fontWeight: 600 }}>({banks.length} ngân hàng)</span>
+                <span style={{ marginLeft: 6, fontWeight: 600 }}>({(banks || []).length} ngân hàng)</span>
               </div>
             </div>
             <input
@@ -406,7 +410,7 @@ export default function ConfigView() {
                       </td>
                     </tr>
                   )}
-                  {filteredBanks.map((entry) => (
+                  {pagedBanks.map((entry) => (
                     bankEditing === entry.id ? (
                       /* Inline edit row */
                       <tr key={entry.id} style={{ background: '#eff6ff' }}>
@@ -479,6 +483,25 @@ export default function ConfigView() {
               </table>
             </TblWrap>
           </div>
+          {filteredBanks.length > BANK_PAGE_SIZE && (
+            <div style={{
+              padding: '10px 18px', borderTop: '1px solid #E2E8F0', background: '#F8FAFC',
+              display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 13,
+            }}>
+              <span className="muted">
+                Hiển thị {(safeBankPage - 1) * BANK_PAGE_SIZE + 1}–{Math.min(safeBankPage * BANK_PAGE_SIZE, filteredBanks.length)} / {filteredBanks.length} ngân hàng
+              </span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <button type="button" className="btn btn-sm" disabled={safeBankPage <= 1}
+                  onClick={() => setBankPage(safeBankPage - 1)}>‹ Trước</button>
+                <span style={{ fontWeight: 600, padding: '0 8px', color: '#334155' }}>
+                  Trang {safeBankPage} / {bankTotalPages}
+                </span>
+                <button type="button" className="btn btn-sm" disabled={safeBankPage >= bankTotalPages}
+                  onClick={() => setBankPage(safeBankPage + 1)}>Sau ›</button>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -760,6 +783,58 @@ export default function ConfigView() {
             </div>
           </div>
         </div>
+      )}
+
+      {showCfmModal && (
+        <Modal onClose={() => setShowCfmModal(false)}>
+          <div style={{ padding: '18px 22px', borderBottom: '1px solid #E2E8F0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div>
+              <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: '#0F172A' }}>Cấu hình hạn chốt &amp; phản hồi phiếu lương</h3>
+              <div className="muted" style={{ fontSize: 12.5, marginTop: 2 }}>Thiết lập khoảng ngày nhân viên xác nhận phiếu lương hàng tháng</div>
+            </div>
+            <button type="button" className="icon-btn" onClick={() => setShowCfmModal(false)}
+              style={{ width: 32, height: 32, borderRadius: 8, border: 'none', background: '#F1F5F9', cursor: 'pointer' }}>✕</button>
+          </div>
+          <div style={{ padding: '18px 22px', display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+              <div>
+                <label style={{ display: 'block', fontSize: 12.5, fontWeight: 600, color: '#334155', marginBottom: 5 }}>Ngày bắt đầu gửi mail</label>
+                <select value={cfmStartDay} onChange={(e) => { setCfmStartDay(Number(e.target.value)); setCfmMsg(''); }}
+                  style={{ width: '100%', padding: '8px 12px', borderRadius: 10, border: '1px solid #CBD5E1', fontSize: 13.5, background: '#FFFFFF' }}>
+                  {Array.from({ length: 28 }, (_, i) => i + 1).map((d) => (
+                    <option key={d} value={d}>Ngày {String(d).padStart(2, '0')}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label style={{ display: 'block', fontSize: 12.5, fontWeight: 600, color: '#334155', marginBottom: 5 }}>Ngày kết thúc (Auto-confirm)</label>
+                <select value={cfmEndDay} onChange={(e) => { setCfmEndDay(Number(e.target.value)); setCfmMsg(''); }}
+                  style={{ width: '100%', padding: '8px 12px', borderRadius: 10, border: '1px solid #CBD5E1', fontSize: 13.5, background: '#FFFFFF' }}>
+                  {Array.from({ length: 28 }, (_, i) => i + 1).map((d) => (
+                    <option key={d} value={d}>Ngày {String(d).padStart(2, '0')}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            <div style={{ background: '#F0FDF4', border: '1px solid #BBF7D0', borderRadius: 12, padding: '10px 14px', fontSize: 12.5, color: '#166534' }}>
+              Khoảng phản hồi: <b>Từ ngày {String(cfmStartDay).padStart(2, '0')} đến ngày {String(cfmEndDay).padStart(2, '0')} hàng tháng</b>. Sau ngày {String(cfmEndDay).padStart(2, '0')}, hệ thống tự động xác nhận 100%.
+            </div>
+            {cfmMsg && <div style={{ fontSize: 12.5, color: '#059669', fontWeight: 600 }}>{cfmMsg}</div>}
+          </div>
+          <div style={{ padding: '14px 22px', borderTop: '1px solid #E2E8F0', background: '#F8FAFC', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <button type="button" className="btn" onClick={() => setShowCfmModal(false)}>Đóng</button>
+            <button type="button" className="btn btn-primary" disabled={cfmSaving} onClick={async () => {
+              setCfmSaving(true); setCfmMsg('');
+              try {
+                await saveConfirmConfig({ confirm_start_day: cfmStartDay, confirm_end_day: cfmEndDay, confirm_period_days: Math.max(1, cfmEndDay - cfmStartDay), auto_send_mail: cfmAutoMail });
+                setCfmMsg('Đã lưu cấu hình hạn chốt lương!');
+              } catch (e) { setCfmMsg(e.message || 'Lỗi lưu cấu hình'); }
+              finally { setCfmSaving(false); }
+            }}>
+              {cfmSaving ? 'Đang lưu...' : 'Lưu cấu hình'}
+            </button>
+          </div>
+        </Modal>
       )}
 
       {/* ── Modals ── */}

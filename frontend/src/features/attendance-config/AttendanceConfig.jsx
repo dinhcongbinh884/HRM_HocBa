@@ -4,6 +4,7 @@ import { LoadingState, ErrorState } from '../../components/states';
 import Icon from '../../components/Icon';
 import CycleTab from './CycleTab';
 import PolicyTab from './PolicyTab';
+import { uiAlert } from '../../utils/dialog';
 
 const TABS = [
   { id: 'cycle', label: 'Chu kỳ tính công', icon: 'rotateCcw' },
@@ -59,10 +60,10 @@ export default function AttendanceConfig() {
         setHistory(res.history || []);
         setDeletedIds([]);
         setSaving(false);
-        alert('Đã lưu cấu hình thành công!');
+        uiAlert('Đã lưu cấu hình thành công!');
       })
       .catch((e) => {
-        alert('Lỗi: ' + e.message);
+        uiAlert('Lỗi: ' + e.message);
         setSaving(false);
       });
   };

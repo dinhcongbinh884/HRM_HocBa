@@ -12,6 +12,7 @@ import {
   fetchServiceConfig, saveRequestType, toggleRequestType, saveServiceParams,
 } from '../../api/service';
 import { RECIPIENT_LABEL, inp } from './svcMeta';
+import { uiAlert } from '../../utils/dialog';
 
 const EMPTY = {
   id: null, name: '', code: '', sequence: 50, defaultRecipient: 'hr',
@@ -92,7 +93,7 @@ export default function ConfigPanel({ onChanged }) {
     try {
       applySaved(await toggleRequestType(row.id, !row.active));
     } catch (e) {
-      window.alert(e.message);
+      uiAlert(e.message);
     }
   };
 

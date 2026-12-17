@@ -6,6 +6,7 @@ import Modal from '../../components/Modal';
 import { LoadingState, ErrorState, EmptyState } from '../../components/states';
 import TblWrap from '../../components/TblWrap';
 import * as XLSX from 'xlsx-js-style';
+import { uiAlert } from '../../utils/dialog';
 
 /* ── helpers ── */
 const today = new Date();
@@ -68,13 +69,13 @@ function FileList({ onSelect }) {
       }
       const data = await fetchTransferList(params);
       if (!data || data.employees.length === 0) {
-        alert('Không có dữ liệu để xuất.');
+        uiAlert('Không có dữ liệu để xuất.');
         return;
       }
       const desc = `Hoc Ba thanh toan luong T${pad(file.batch_month)}-${file.batch_year}`;
       buildAndDownloadExcel(data.employees, desc, file.batch_month, file.batch_year);
     } catch (e) {
-      alert(e.message || 'Lỗi xuất Excel');
+      uiAlert(e.message || 'Lỗi xuất Excel');
     } finally {
       setExportingId(null);
     }
@@ -82,28 +83,51 @@ function FileList({ onSelect }) {
 
   if (err) return <ErrorState message={err} onRetry={loadFiles} />;
 
+  const list = files || [];
+  const totalAmount = list.reduce((s, f) => s + (Number(f.total_amount) || 0), 0);
+  const totalRecs = list.reduce((s, f) => s + (Number(f.record_count) || 0), 0);
+  const latestPeriod = list[0]?.batch_month && list[0]?.batch_year
+    ? `${pad(list[0].batch_month)}/${list[0].batch_year}` : '—';
+
   return (
-    <>
-      {/* ── Toolbar ── */}
-      <div className="filterbar" style={{ marginBottom: 14 }}>
-        <div style={{ fontWeight: 600, fontSize: 15 }}>Danh sách file chi lương Bank</div>
-        <div style={{ flex: 1 }} />
-        <button
-          onClick={() => setShowModal(true)}
-          style={{
-            display: 'inline-flex', alignItems: 'center', gap: 5,
-            padding: '6px 14px', borderRadius: 6, border: 'none',
-            background: '#2563eb', color: '#fff', fontSize: 13,
-            fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap',
-          }}
-        >
-          <Icon name="plus" size={14} />
-          Tạo file chi lương Bank
-        </button>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      {/* 4 thẻ KPI pastel đồng bộ phong cách hiện đại */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 14 }}>
+        <div style={{ background: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: 16, padding: '16px 20px' }}>
+          <div style={{ fontSize: 13, fontWeight: 600, color: '#475569' }}>Tổng file chi lương</div>
+          <div style={{ fontSize: 30, fontWeight: 800, color: '#0F172A', margin: '6px 0 4px', lineHeight: 1.1 }}>{list.length}</div>
+          <div style={{ fontSize: 12, color: '#64748B' }}>File chuyển khoản ngân hàng</div>
+        </div>
+        <div style={{ background: '#F0FDF4', border: '1px solid #BBF7D0', borderRadius: 16, padding: '16px 20px' }}>
+          <div style={{ fontSize: 13, fontWeight: 600, color: '#166534' }}>Tổng giá trị chi trả</div>
+          <div style={{ fontSize: 24, fontWeight: 800, color: '#15803D', margin: '8px 0 4px', lineHeight: 1.15 }}>
+            {totalAmount.toLocaleString('vi-VN')}đ
+          </div>
+          <div style={{ fontSize: 12, color: '#15803D' }}>Cộng dồn các file đã tạo</div>
+        </div>
+        <div style={{ background: '#EFF6FF', border: '1px solid #BFDBFE', borderRadius: 16, padding: '16px 20px' }}>
+          <div style={{ fontSize: 13, fontWeight: 600, color: '#1E40AF' }}>Tổng lượt chi trả</div>
+          <div style={{ fontSize: 30, fontWeight: 800, color: '#1D4ED8', margin: '6px 0 4px', lineHeight: 1.1 }}>{totalRecs}</div>
+          <div style={{ fontSize: 12, color: '#1D4ED8' }}>Bản ghi nhân sự / giảng viên</div>
+        </div>
+        <div style={{ background: '#FFFBEB', border: '1px solid #FDE68A', borderRadius: 16, padding: '16px 20px' }}>
+          <div style={{ fontSize: 13, fontWeight: 600, color: '#92400E' }}>Kỳ chi gần nhất</div>
+          <div style={{ fontSize: 30, fontWeight: 800, color: '#D97706', margin: '6px 0 4px', lineHeight: 1.1 }}>{latestPeriod}</div>
+          <div style={{ fontSize: 12, color: '#B45309' }}>Xuất Excel chuẩn Internet Banking</div>
+        </div>
       </div>
 
       {/* ── File list ── */}
-      <div className="card">
+      <div className="card" style={{ borderRadius: 16, overflow: 'hidden' }}>
+        <div className="card-head" style={{ padding: '14px 18px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <h3 style={{ margin: 0 }}>Danh sách file chi lương Bank</h3>
+            <span className="sub">{list.length} file</span>
+          </div>
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => setShowModal(true)}>
+            <Icon name="plus" size={14} /> Tạo file chi lương Bank
+          </button>
+        </div>
         {!files ? (
           <LoadingState label="Đang tải danh sách file..." />
         ) : files.length === 0 ? (
@@ -112,7 +136,7 @@ function FileList({ onSelect }) {
           </div>
         ) : (
           <TblWrap id="bank-file-list">
-            <table className="tbl">
+            <table className="tbl hb-grid-tbl" style={{ tableLayout: 'auto' }}>
               <thead>
                 <tr>
                   <th style={{ width: 50 }}>STT</th>
@@ -193,7 +217,7 @@ function FileList({ onSelect }) {
           onCreated={() => { setShowModal(false); loadFiles(); }}
         />
       )}
-    </>
+    </div>
   );
 }
 
@@ -223,7 +247,7 @@ function CreateFileModal({ onClose, onCreated }) {
       await createTransferFile(month, year, payloadCodes);
       onCreated();
     } catch (e) {
-      alert(e.message || 'Lỗi tạo file');
+      uiAlert(e.message || 'Lỗi tạo file');
     } finally {
       setCreating(false);
     }
@@ -465,6 +489,10 @@ function TransferDetail({ file, onBack }) {
   const [data, setData] = useState(null);
   const [err, setErr] = useState(null);
   const [exporting, setExporting] = useState(false);
+  const [page, setPage] = useState(1);
+  const [q, setQ] = useState('');
+  const [bankFilter, setBankFilter] = useState('all'); // 'all' | 'has' | 'missing'
+  const PAGE_SIZE = 20;
 
   const load = useCallback(() => {
     setErr(null);
@@ -492,62 +520,77 @@ function TransferDetail({ file, onBack }) {
   const emps = data?.employees || [];
   const totalNet = emps.reduce((s, e) => s + (e.net_amount || 0), 0);
   const missingBank = emps.filter((e) => !e.bank_account);
+  const hasBank = emps.length - missingBank.length;
+
+  const kw = q.trim().toLowerCase();
+  const filteredEmps = emps.filter((e) => {
+    if (bankFilter === 'has' && !e.bank_account) return false;
+    if (bankFilter === 'missing' && e.bank_account) return false;
+    if (kw && !(`${e.name || ''} ${e.bank_account || ''} ${e.bank_name || ''}`.toLowerCase().includes(kw))) return false;
+    return true;
+  });
+  const totalPages = Math.max(1, Math.ceil(filteredEmps.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
 
   return (
-    <>
-      {/* ── Header bar ── */}
-      <div className="filterbar" style={{ marginBottom: 14 }}>
-        <button
-          onClick={onBack}
-          style={{
-            display: 'inline-flex', alignItems: 'center', gap: 4,
-            padding: '5px 12px', borderRadius: 6,
-            border: '1px solid #d1d5db', background: '#fff',
-            color: '#374151', fontSize: 13, cursor: 'pointer',
-          }}
-        >
-          <Icon name="arrow-left" size={14} />
-          Quay lại
-        </button>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      {/* 4 thẻ KPI pastel đồng bộ phong cách hiện đại */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 14 }}>
+        <div style={{ background: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: 16, padding: '14px 18px', cursor: 'pointer' }}
+          onClick={() => { setBankFilter('all'); setPage(1); }}>
+          <div style={{ fontSize: 12.5, fontWeight: 600, color: '#475569' }}>Tổng nhân sự chi trả</div>
+          <div style={{ fontSize: 28, fontWeight: 800, color: '#0F172A', margin: '4px 0 2px', lineHeight: 1.1 }}>{emps.length}</div>
+          <div style={{ fontSize: 12, color: '#64748B' }}>{file.name}</div>
+        </div>
+        <div style={{ background: '#F0FDF4', border: '1px solid #BBF7D0', borderRadius: 16, padding: '14px 18px' }}>
+          <div style={{ fontSize: 12.5, fontWeight: 600, color: '#166534' }}>Tổng tiền chuyển khoản</div>
+          <div style={{ fontSize: 22, fontWeight: 800, color: '#15803D', margin: '6px 0 2px', lineHeight: 1.15 }}>
+            {totalNet.toLocaleString('vi-VN')}đ
+          </div>
+          <div style={{ fontSize: 12, color: '#15803D' }}>
+            {file.batch_month && file.batch_year ? `Kỳ lương ${pad(file.batch_month)}/${file.batch_year}` : 'Tổng thực chi'}
+          </div>
+        </div>
+        <div style={{ background: '#EFF6FF', border: '1px solid #BFDBFE', borderRadius: 16, padding: '14px 18px', cursor: 'pointer' }}
+          onClick={() => { setBankFilter(bankFilter === 'has' ? 'all' : 'has'); setPage(1); }}>
+          <div style={{ fontSize: 12.5, fontWeight: 600, color: '#1E40AF' }}>Đủ số tài khoản</div>
+          <div style={{ fontSize: 28, fontWeight: 800, color: '#1D4ED8', margin: '4px 0 2px', lineHeight: 1.1 }}>{hasBank}</div>
+          <div style={{ fontSize: 12, color: '#1D4ED8' }}>Sẵn sàng chuyển khoản Bank</div>
+        </div>
+        <div style={{ background: missingBank.length > 0 ? '#FFFBEB' : '#F8FAFC', border: `1px solid ${missingBank.length > 0 ? '#FDE68A' : '#E2E8F0'}`, borderRadius: 16, padding: '14px 18px', cursor: 'pointer' }}
+          onClick={() => { setBankFilter(bankFilter === 'missing' ? 'all' : 'missing'); setPage(1); }}>
+          <div style={{ fontSize: 12.5, fontWeight: 600, color: missingBank.length > 0 ? '#92400E' : '#475569' }}>Thiếu số tài khoản</div>
+          <div style={{ fontSize: 28, fontWeight: 800, color: missingBank.length > 0 ? '#D97706' : '#0F172A', margin: '4px 0 2px', lineHeight: 1.1 }}>{missingBank.length}</div>
+          <div style={{ fontSize: 12, color: missingBank.length > 0 ? '#B45309' : '#64748B' }}>Bấm để lọc nhân sự thiếu STK →</div>
+        </div>
+      </div>
 
-        <div style={{ fontWeight: 600, fontSize: 14, marginLeft: 10 }}>
-          {file.name}
+      {/* Thanh điều khiển & lọc 1 hàng gọn gàng */}
+      <div className="card" style={{ padding: '12px 18px', borderRadius: 16, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <button type="button" className="btn btn-sm" onClick={onBack}>
+            <Icon name="arrow-left" size={14} /> Quay lại
+          </button>
+          <input type="search" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }}
+            placeholder="Tìm theo tên, số tài khoản, ngân hàng..."
+            style={{ width: 260, padding: '7px 12px', borderRadius: 10, border: '1px solid #E2E8F0', fontSize: 13 }} />
         </div>
 
-        <span style={{ fontSize: 12, color: '#6b7280', marginLeft: 8 }}>
-          {file.batch_month && file.batch_year
-            ? `Tháng ${pad(file.batch_month)}/${file.batch_year}`
-            : ''}
-          {file.bank_codes ? ` — NH: ${file.bank_codes === 'ALL' ? 'Tất cả' : file.bank_codes}` : ''}
-        </span>
-
-        <div style={{ flex: 1 }} />
-
-        {missingBank.length > 0 && (
-          <span style={{ color: 'var(--orange-600)', fontSize: 13, marginRight: 12, display: 'flex', alignItems: 'center', gap: 4 }}>
-            <Icon name="alert-triangle" size={14} />
-            {missingBank.length} NV thiếu STK
-          </span>
-        )}
-
-        <button
-          onClick={handleExport}
-          disabled={exporting || emps.length === 0}
-          style={{
-            display: 'inline-flex', alignItems: 'center', gap: 5,
-            padding: '5px 12px', borderRadius: 6, border: 'none',
-            background: '#059669', color: '#fff', fontSize: 13,
-            fontWeight: 600, cursor: exporting || emps.length === 0 ? 'not-allowed' : 'pointer',
-            opacity: exporting || emps.length === 0 ? 0.5 : 1,
-          }}
-        >
-          <Icon name="download" size={14} />
-          {exporting ? 'Đang xuất...' : 'Xuất Excel'}
-        </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <select value={bankFilter} onChange={(e) => { setBankFilter(e.target.value); setPage(1); }}
+            style={{ width: 'auto', padding: '7px 14px', borderRadius: 10, border: '1px solid #E2E8F0', fontSize: 13, background: '#FFFFFF' }}>
+            <option value="all">Tất cả ({emps.length})</option>
+            <option value="has">Đủ STK ({hasBank})</option>
+            <option value="missing">Thiếu STK ({missingBank.length})</option>
+          </select>
+          <button type="button" className="btn btn-primary btn-sm" onClick={handleExport} disabled={exporting || emps.length === 0}>
+            <Icon name="download" size={14} /> {exporting ? 'Đang xuất...' : 'Xuất Excel Bank'}
+          </button>
+        </div>
       </div>
 
       {/* ── Table ── */}
-      <div className="card">
+      <div className="card" style={{ borderRadius: 16, overflow: 'hidden' }}>
         {err ? (
           <ErrorState message={err} onRetry={load} />
         ) : !data ? (
@@ -557,22 +600,23 @@ function TransferDetail({ file, onBack }) {
             <EmptyState>Không có dữ liệu chuyển khoản cho file này.</EmptyState>
           </div>
         ) : (
+          <>
           <TblWrap id="transfer-detail">
-            <table className="tbl">
+            <table className="tbl hb-grid-tbl" style={{ tableLayout: 'auto' }}>
               <thead>
                 <tr>
-                  <th style={{ width: 50 }}>STT</th>
-                  <th style={{ width: 160 }}>Số tài khoản</th>
-                  <th>Tên đơn vị thụ hưởng</th>
-                  <th>Ngân hàng thụ hưởng</th>
-                  <th style={{ width: 140, textAlign: 'right' }}>Số tiền (VNĐ)</th>
-                  <th style={{ width: 80, textAlign: 'center' }}>TT</th>
+                  <th style={{ width: 55 }}>STT</th>
+                  <th style={{ minWidth: 150 }}>Số tài khoản</th>
+                  <th style={{ minWidth: 190 }}>Tên đơn vị thụ hưởng</th>
+                  <th style={{ minWidth: 180 }}>Ngân hàng thụ hưởng</th>
+                  <th style={{ minWidth: 140, textAlign: 'right' }}>Số tiền (VNĐ)</th>
+                  <th style={{ width: 70, textAlign: 'center' }}>TT</th>
                 </tr>
               </thead>
               <tbody>
-                {emps.map((e, i) => (
-                  <tr key={e.employee_id} style={!e.bank_account ? { background: 'var(--orange-50, #fff7ed)' } : undefined}>
-                    <td style={{ textAlign: 'center' }}>{i + 1}</td>
+                {filteredEmps.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE).map((e, i) => (
+                  <tr key={e.employee_id} style={!e.bank_account ? { background: '#FFFBEB' } : undefined}>
+                    <td style={{ textAlign: 'center' }}>{(safePage - 1) * PAGE_SIZE + i + 1}</td>
                     <td style={{ fontFamily: 'monospace' }}>
                       {e.bank_account || <span style={{ color: 'var(--orange-500)', fontSize: 12 }}>Chưa có</span>}
                     </td>
@@ -591,8 +635,8 @@ function TransferDetail({ file, onBack }) {
                 ))}
               </tbody>
               <tfoot>
-                <tr style={{ fontWeight: 700 }}>
-                  <td colSpan={4} style={{ textAlign: 'right' }}>Tổng cộng:</td>
+                <tr style={{ fontWeight: 700, background: '#F8FAFC' }}>
+                  <td colSpan={4} style={{ textAlign: 'right' }}>Tổng cộng ({emps.length} nhân sự):</td>
                   <td style={{ textAlign: 'right', fontFamily: 'monospace' }}>
                     {totalNet.toLocaleString('vi-VN')}
                   </td>
@@ -601,9 +645,27 @@ function TransferDetail({ file, onBack }) {
               </tfoot>
             </table>
           </TblWrap>
+          {filteredEmps.length > PAGE_SIZE && (
+            <div style={{
+              padding: '10px 18px', borderTop: '1px solid #E2E8F0', background: '#F8FAFC',
+              display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 13,
+            }}>
+              <span className="muted">
+                Hiển thị {(safePage - 1) * PAGE_SIZE + 1}–{Math.min(safePage * PAGE_SIZE, filteredEmps.length)} / {filteredEmps.length} nhân sự
+              </span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <button type="button" className="btn btn-sm" disabled={safePage <= 1} onClick={() => setPage(safePage - 1)}>‹ Trước</button>
+                <span style={{ fontWeight: 600, padding: '0 8px', color: '#334155' }}>
+                  Trang {safePage} / {totalPages}
+                </span>
+                <button type="button" className="btn btn-sm" disabled={safePage >= totalPages} onClick={() => setPage(safePage + 1)}>Sau ›</button>
+              </div>
+            </div>
+          )}
+          </>
         )}
       </div>
-    </>
+    </div>
   );
 }
 

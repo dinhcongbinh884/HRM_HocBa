@@ -5736,7 +5736,7 @@ class HocBaHRM(http.Controller):
         Conf = env['hb.attendance.confirmation'].sudo()
         period = Period.search([('month', '=', month), ('year', '=', year)], limit=1)
         if not period:
-            period = Period.create({'month': month, 'year': year, 'state': 'confirming'})
+            period = Period.create({'month': month, 'year': year, 'state': 'draft'})
         existing_eids = set(period.confirmation_ids.mapped('employee_id').ids)
         emps = env['hr.employee'].sudo().search([('active', '=', True)])
         to_create = []
@@ -5750,7 +5750,7 @@ class HocBaHRM(http.Controller):
                 'employee_id': e.id,
                 'work_group': 'teacher' if is_teacher else 'office',
                 'summary_text': 'Đang tổng hợp từ CMS' if is_teacher else 'Công hành chính tháng',
-                'state': 'confirmed',
+                'state': 'pending',
             })
         if to_create:
             Conf.create(to_create)
@@ -5785,11 +5785,41 @@ class HocBaHRM(http.Controller):
                 'month': period.month,
                 'year': period.year,
                 'state': period.state,
+                'deadline': period.deadline.strftime('%d/%m/%Y %H:%M') if period.deadline else '',
                 'lockedBy': period.locked_by.name if period.locked_by else '',
                 'lockedAt': period.locked_at.strftime('%d/%m/%Y %H:%M') if period.locked_at else '',
                 'unlockReason': period.unlock_reason or '',
             },
             'rows': rows,
+        })
+
+    @http.route('/hocba-hrm/api/attendance/period/send', type='http', auth='user', methods=['POST'], csrf=False)
+    def api_attendance_period_send(self, **kw):
+        env = request.env
+        if not (env.user.has_group('hr.group_hr_manager') or env.user.has_group('base.group_system')):
+            return request.make_json_response({'error': 'forbidden', 'message': 'Chỉ HR Manager hoặc Admin được gửi bảng công.'}, status=403)
+        payload = json.loads(request.httprequest.get_data(as_text=True) or '{}')
+        period = self._get_or_create_period(env, int(payload.get('month', 12)), int(payload.get('year', 2026)))
+        period.action_send()
+        return request.make_json_response({
+            'ok': True,
+            'state': period.state,
+            'sentCount': len(period.confirmation_ids),
+            'message': f'Đã gửi bảng công {period.name} đến {len(period.confirmation_ids)} nhân sự để đối soát.',
+        })
+
+    @http.route('/hocba-hrm/api/attendance/period/remind', type='http', auth='user', methods=['POST'], csrf=False)
+    def api_attendance_period_remind(self, **kw):
+        env = request.env
+        if not (env.user.has_group('hr.group_hr_manager') or env.user.has_group('base.group_system')):
+            return request.make_json_response({'error': 'forbidden', 'message': 'Không có quyền gửi nhắc.'}, status=403)
+        payload = json.loads(request.httprequest.get_data(as_text=True) or '{}')
+        period = self._get_or_create_period(env, int(payload.get('month', 12)), int(payload.get('year', 2026)))
+        pending = period.confirmation_ids.filtered(lambda c: c.state == 'pending')
+        return request.make_json_response({
+            'ok': True,
+            'remindedCount': len(pending),
+            'message': f'Đã gửi thông báo nhắc xác nhận công đến {len(pending)} nhân sự chưa phản hồi.',
         })
 
     @http.route('/hocba-hrm/api/attendance/period/lock', type='http', auth='user', methods=['POST'], csrf=False)
@@ -5825,10 +5855,25 @@ class HocBaHRM(http.Controller):
         conf = env['hb.attendance.confirmation'].sudo().browse(int(payload.get('id', 0)))
         if not conf.exists():
             return request.make_json_response({'error': 'not_found'}, status=404)
+        now = fields.Datetime.now()
+        ts = now.strftime('%d/%m/%Y %H:%M')
+        actor = env.user.name or 'HR'
+        hr_note = (payload.get('note') or '').strip()
+        prev_note = (conf.dispute_note or '').strip()
+        lines = []
+        if prev_note:
+            if not prev_note.startswith('['):
+                lines.append(f'[NV báo sai] {prev_note}')
+            else:
+                lines.append(prev_note)
+        if conf.state == 'disputed':
+            lines.append(f'[HR xử lý · {ts} · {actor}] {hr_note or "Đã sửa công & chốt"}')
+        else:
+            lines.append(f'[HR xác nhận hộ · {ts} · {actor}] {hr_note or "Đã đối chiếu và xác nhận công"}')
         conf.write({
             'state': payload.get('state', 'confirmed'),
-            'dispute_note': payload.get('note', ''),
-            'confirmed_at': fields.Datetime.now(),
+            'dispute_note': '\n'.join(lines),
+            'confirmed_at': now,
         })
         return request.make_json_response({'ok': True})
 

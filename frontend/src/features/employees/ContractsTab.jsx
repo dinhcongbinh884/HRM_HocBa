@@ -10,6 +10,7 @@ import Badge from '../../components/Badge';
 import { EmptyState } from '../../components/states';
 import { fmtDate, hbVND } from '../../utils/format';
 import ContractForm from './ContractForm';
+import { uiAlert, uiConfirm } from '../../utils/dialog';
 
 const STATE_KIND = {
   open: 'green', draft: 'gray', close: 'gray', cancel: 'red',
@@ -49,10 +50,10 @@ export default function ContractsTab({ det, onUpdated }) {
   const canEdit = det.canEditContract && onUpdated;
 
   const remove = async (c) => {
-    if (!window.confirm(`Xoá hợp đồng "${c.name}" khỏi hồ sơ ${det.name}?`)) return;
+    if (!await uiConfirm(`Xoá hợp đồng "${c.name}" khỏi hồ sơ ${det.name}?`)) return;
     setBusy(c.id);
     try { onUpdated(await deleteContract(c.id)); }
-    catch (e) { alert(e.message); }
+    catch (e) { uiAlert(e.message); }
     finally { setBusy(0); }
   };
 

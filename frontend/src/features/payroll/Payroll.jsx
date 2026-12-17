@@ -4,21 +4,17 @@ import BankFile from './BankFile';
 import ConfigView from './ConfigView';
 import SalaryHistory from './SalaryHistory';
 import MyPayslipsView from './MyPayslipsView';
-import FlexibleSalaryConfig from './FlexibleSalaryConfig';
-
-const TABS = [
-  ['batches', 'Kỳ tính lương'],
-  ['flexible', 'Lương linh hoạt & 9 khóa học'],
-  ['history', 'Lịch sử lương'],
-  ['bank', 'File chi lương Bank'],
-  ['config', 'Cấu hình lương'],
-];
 
 export default function Payroll({ search, me }) {
   const params = new URLSearchParams(window.location.search);
   const payslipIdFromUrl = params.get('payslip_id');
 
-  const [tab, setTab] = useState(() => localStorage.getItem('hocba_payroll_tab') || 'batches');
+  const [tab, setTab] = useState(() => {
+    const saved = localStorage.getItem('hocba_payroll_tab') || 'batches';
+    if (saved === 'config') return 'flexible';
+    if (saved === 'banks') return 'bank_config';
+    return saved;
+  });
 
   useEffect(() => {
     const h = (e) => {
@@ -27,8 +23,6 @@ export default function Payroll({ search, me }) {
     window.addEventListener('hocba:subtab', h);
     return () => window.removeEventListener('hocba:subtab', h);
   }, []);
-
-  const select = (id) => { setTab(id); localStorage.setItem('hocba_payroll_tab', id); };
 
   // Regular employees (teachers/staff) see their own payslips view
   if (me && !me.canManage) {
@@ -43,10 +37,9 @@ export default function Payroll({ search, me }) {
     }}>
       <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: (tab === 'batches' || tab === 'history') ? 'hidden' : 'auto' }}>
         {tab === 'batches' && <BatchList search={search} />}
-        {tab === 'flexible' && <FlexibleSalaryConfig />}
         {tab === 'history' && <SalaryHistory />}
         {tab === 'bank' && <BankFile />}
-        {tab === 'config' && <ConfigView />}
+        {['flexible', 'sale_levels', 'role_allowances', 'rules', 'confirm', 'bank_config', 'mail'].includes(tab) && <ConfigView key={tab} initialTab={tab === 'bank_config' ? 'banks' : tab} />}
       </div>
     </div>
   );

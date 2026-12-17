@@ -95,8 +95,8 @@ export default function Attendance({ search, onNavigate, onPendingCount, focus }
   };
 
   const SUB_TITLES = {
-    lock: ['Xác nhận & khóa bảng công cuối tháng', 'Hoàn tất Bước 1 để mở Bước 2 tính lương. Mọi khiếu nại và đơn chờ duyệt phải được xử lý trước khi khóa.'],
-    mgr: ['Bảng chấm công tổng', 'Tổng hợp ngày công hành chính, đi muộn/về sớm, OT và buổi dạy CMS theo tháng'],
+    lock: ['Xác nhận & khóa bảng công cuối tháng', 'Gửi bảng công, xử lý khiếu nại và khóa công tháng để mở kỳ tính lương.'],
+    mgr: ['Bảng chấm công tổng', 'Tổng hợp ngày công theo tháng hoặc khoảng ngày đã chọn'],
     day: ['Chấm công ngày', 'Theo dõi chi tiết lượt Check-in / Check-out trong ngày'],
     requests: ['Quản lý đơn từ & giải trình chấm công', 'Quy trình duyệt 2 cấp: Cấp 1 (Trưởng phòng / Giáo vụ) → Cấp 2 (HR)'],
     ot: ['Lịch ca & OT', 'Quản lý lịch ca CTV và đăng ký làm thêm giờ (OT)'],
@@ -111,6 +111,14 @@ export default function Attendance({ search, onNavigate, onPendingCount, focus }
           <h1>{pageTitle}</h1>
           <p>{pageSub}</p>
         </div>
+        {isManager && activeTab === 'mgr' && (
+          <div className="actions" style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            <button type="button" className="btn btn-sm"
+              onClick={() => window.dispatchEvent(new CustomEvent('hocba:export-att-csv'))}>
+              Xuất Excel
+            </button>
+          </div>
+        )}
       </div>
 
       {!isManager && (

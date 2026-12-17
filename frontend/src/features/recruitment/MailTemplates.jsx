@@ -10,6 +10,7 @@ import MailTemplateImport from './MailTemplateImport';
 import SendMailModal from './SendMailModal';
 import GuideNote from './GuideNote';
 import { toFriendly } from './mailTokens';
+import { uiAlert, uiConfirm } from '../../utils/dialog';
 
 /* Cắt bớt phần chữ dài mà vẫn giữ nguyên nghĩa: tiêu đề dài ngắn khác nhau từng
    mẫu, để trôi tự do thì thẻ cao thấp lệch nhau và nút "Gửi mail" mỗi thẻ một
@@ -59,13 +60,13 @@ export default function MailTemplates({ search }) {
   useEffect(load, []);
 
   const remove = async (t) => {
-    if (!window.confirm(`Xoá mail mẫu "${t.name}"?\nHành động này không hoàn tác được.`)) return;
+    if (!await uiConfirm(`Xoá mail mẫu "${t.name}"?\nHành động này không hoàn tác được.`)) return;
     setDeletingId(t.id);
     try {
       await deleteMailTemplate(t.id);
       setData((p) => ({ ...p, rows: p.rows.filter((r) => r.id !== t.id) }));
     } catch (e) {
-      alert(e.message || 'Không xoá được mẫu.');
+      uiAlert(e.message || 'Không xoá được mẫu.');
     } finally { setDeletingId(null); }
   };
 

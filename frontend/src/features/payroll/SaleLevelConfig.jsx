@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { fetchSaleSalaryLevels, createSaleSalaryLevel, updateSaleSalaryLevel, deleteSaleSalaryLevel } from '../../api/payroll';
 import Icon from '../../components/Icon';
+import { uiAlert, uiConfirm } from '../../utils/dialog';
 
 export default function SaleLevelConfig() {
   const [levels, setLevels] = useState([]);
@@ -59,7 +60,7 @@ export default function SaleLevelConfig() {
 
   const handleSave = async () => {
     if (!form.name || !form.levelCode) {
-      alert('Vui lòng điền mã và tên Level!');
+      uiAlert('Vui lòng điền mã và tên Level!');
       return;
     }
     setSaving(true);
@@ -72,19 +73,19 @@ export default function SaleLevelConfig() {
       setShowModal(false);
       loadData();
     } catch (err) {
-      alert('Lỗi lưu Level: ' + err.message);
+      uiAlert('Lỗi lưu Level: ' + err.message);
     } finally {
       setSaving(false);
     }
   };
 
   const handleDelete = async (id) => {
-    if (!confirm('Bạn có chắc chắn muốn xóa Level sale này không?')) return;
+    if (!await uiConfirm('Bạn có chắc chắn muốn xóa Level sale này không?')) return;
     try {
       await deleteSaleSalaryLevel(id);
       loadData();
     } catch (err) {
-      alert('Lỗi xóa Level: ' + err.message);
+      uiAlert('Lỗi xóa Level: ' + err.message);
     }
   };
 

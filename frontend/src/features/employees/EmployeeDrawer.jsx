@@ -17,6 +17,7 @@ import AccountForm from './AccountForm';
 import { SalaryJourneyChart, CriteriaRadar } from './PromoCharts';
 import { EmptyState } from '../../components/states';
 import { fmtDate, hbVND, hbStatusKind, HB_CERT } from '../../utils/format';
+import { uiAlert, uiConfirm } from '../../utils/dialog';
 
 export default function EmployeeDrawer({ emp, onClose, onChanged, isHr, isMgr,
   canEdit = isHr, canManageAccount = isHr, canSeeSalary = isMgr,
@@ -106,18 +107,18 @@ export function InfoTab({ det, isHr, isMgr, editable, depEditable = editable, on
   const [depForm, setDepForm] = useState(null); // null | 'new' | <dependent>
   const [certForm, setCertForm] = useState(null); // null | 'new' | <cert>
   const delDep = async (d) => {
-    if (!window.confirm(`Xoá người phụ thuộc "${d.name}"?`)) return;
+    if (!await uiConfirm(`Xoá người phụ thuộc "${d.name}"?`)) return;
     try { onUpdated && onUpdated(await deleteDependent(d.id)); }
-    catch (e) { alert(e.message); }
+    catch (e) { uiAlert(e.message); }
   };
   const toggleVerify = async (c) => {
     try { onUpdated && onUpdated(await verifyCert(c.id, !c.verified)); }
-    catch (e) { alert(e.message); }
+    catch (e) { uiAlert(e.message); }
   };
   const delCert = async (c) => {
-    if (!window.confirm(`Xoá chứng chỉ "${c.skill}"?`)) return;
+    if (!await uiConfirm(`Xoá chứng chỉ "${c.skill}"?`)) return;
     try { onUpdated && onUpdated(await deleteCert(c.id)); }
-    catch (e) { alert(e.message); }
+    catch (e) { uiAlert(e.message); }
   };
   const rows = [
     ['Mã nhân sự', det.code], ['Họ và tên', det.name],
@@ -247,10 +248,10 @@ export function AssetsTab({ det, editable, onUpdated }) {
   const canAct = editable && onUpdated;
 
   const remove = async (a) => {
-    if (!window.confirm(`Gỡ tài sản ${a.code} khỏi hồ sơ ${det.name}?`)) return;
+    if (!await uiConfirm(`Gỡ tài sản ${a.code} khỏi hồ sơ ${det.name}?`)) return;
     setBusy(a.id);
     try { onUpdated(await deleteAsset(a.id)); }
-    catch (e) { alert(e.message); }
+    catch (e) { uiAlert(e.message); }
     finally { setBusy(0); }
   };
 

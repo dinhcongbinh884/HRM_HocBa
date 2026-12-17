@@ -28,6 +28,10 @@ services:
       - ./tools/fix_stale_assets.py:/fix_stale_assets.py:ro
     command: >
       bash -c "python3 /fix_stale_assets.py; exec odoo
+      --db_host=${DB_HOST}
+      --db_port=${DB_PORT:-5432}
+      --db_user=${DB_USER}
+      --db_password=${DB_PASSWORD}
       --database=${DB_NAME:-neondb}
       --addons-path=/mnt/extra-addons
       -u hocba_payroll,hocba_hrm

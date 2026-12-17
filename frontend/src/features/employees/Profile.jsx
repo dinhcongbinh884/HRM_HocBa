@@ -11,6 +11,7 @@ import { LoadingState, ErrorState, EmptyState } from '../../components/states';
 import { hbStatusKind } from '../../utils/format';
 import { InfoTab, ProbationTab, AssetsTab, PromoTab } from './EmployeeDrawer';
 import ProfileEditForm from './ProfileEditForm';
+import { uiAlert } from '../../utils/dialog';
 
 export default function Profile() {
   const [det, setDet] = useState(null);
@@ -31,7 +32,7 @@ export default function Profile() {
     const file = ev.target.files && ev.target.files[0];
     ev.target.value = '';
     if (!file) return;
-    if (file.size > 8 * 1024 * 1024) { alert('Ảnh tối đa 8MB.'); return; }
+    if (file.size > 8 * 1024 * 1024) { uiAlert('Ảnh tối đa 8MB.'); return; }
     const reader = new FileReader();
     reader.onload = () => {
       const dataUrl = reader.result;
@@ -39,7 +40,7 @@ export default function Profile() {
       setPhotoBusy(true);
       updateMyPhoto(dataUrl)
         .then((d) => setDet(d))
-        .catch((e) => { setPhotoPreview(null); alert(e.message || 'Tải ảnh thất bại.'); })
+        .catch((e) => { setPhotoPreview(null); uiAlert(e.message || 'Tải ảnh thất bại.'); })
         .finally(() => setPhotoBusy(false));
     };
     reader.readAsDataURL(file);

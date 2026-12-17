@@ -12,6 +12,7 @@ export default defineConfig({
   server: {
     proxy: {
       '/hocba-hrm/api': { target: 'http://127.0.0.1:8070', changeOrigin: false },
+      '/hocba/payroll': { target: 'http://127.0.0.1:8070', changeOrigin: false },
       '/hocba-hrm': { target: 'http://127.0.0.1:8070', changeOrigin: false },
       '/hocba_employees/static': { target: 'http://127.0.0.1:8070', changeOrigin: false },
       '/web': { target: 'http://127.0.0.1:8070', changeOrigin: false },

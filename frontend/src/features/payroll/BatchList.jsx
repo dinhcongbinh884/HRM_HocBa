@@ -7,6 +7,7 @@ import BulkBonusPenaltyModal from './BulkBonusPenaltyModal';
 import { LoadingState, ErrorState, EmptyState } from '../../components/states';
 import { hbVND } from '../../utils/format';
 import { currentMonth, currentYear, monthOptions, yearOptions } from './util';
+import { uiAlert, uiConfirm } from '../../utils/dialog';
 
 /* ── localStorage v2 ── */
 const LS_KEY = 'hb_payroll_col_v2';
@@ -171,7 +172,7 @@ function SalaryDetail({ emp, columns, onClose, onChanged }) {
   const canReset = emp.payslip_id && localStatus !== 'pending';
 
   const handleReset = async () => {
-    if (!confirm('Bỏ xác nhận để tính lại lương cho nhân viên này?')) return;
+    if (!await uiConfirm('Bỏ xác nhận để tính lại lương cho nhân viên này?')) return;
     setBusy(true); setErr(null);
     try {
       await resetPayslipConfirm(emp.payslip_id);
@@ -413,13 +414,13 @@ export default function BatchList({ search }) {
           clearInterval(pollTimer);
           setComputeProgress(null);
           setComputing(false);
-          alert(`🎉 Đã tính toán lương hoàn tất cho ${st.computed || 0} nhân viên!`);
+          uiAlert(`🎉 Đã tính toán lương hoàn tất cho ${st.computed || 0} nhân viên!`);
           load();
         } else if (st.status === 'failed') {
           clearInterval(pollTimer);
           setComputeProgress(null);
           setComputing(false);
-          alert('Lỗi tính lương: ' + (st.error || 'Lỗi không xác định'));
+          uiAlert('Lỗi tính lương: ' + (st.error || 'Lỗi không xác định'));
         }
       } catch {
         /* ignore transient poll network errors */
@@ -534,13 +535,13 @@ export default function BatchList({ search }) {
         setComputing(false);
         const msg = `Đã tính lương cho ${res.computed || 0} nhân viên`
           + (res.created ? `, tạo mới ${res.created} phiếu` : '');
-        alert(msg);
+        uiAlert(msg);
         load();
       }
     } catch (e) {
       setComputeProgress(null);
       setComputing(false);
-      alert('Lỗi tính lương: ' + e.message);
+      uiAlert('Lỗi tính lương: ' + e.message);
     }
   };
 
@@ -558,13 +559,13 @@ export default function BatchList({ search }) {
       const sampleNames = noEmailEmps.slice(0, 10).map((e) => `• ${e.name}`).join('\n');
       const moreCount = noEmailEmps.length > 10 ? `\n... và ${noEmailEmps.length - 10} nhân viên khác.` : '';
       const confirmMsg = `Phát hiện ${noEmailEmps.length} nhân viên CHƯA CÓ EMAIL:\n${sampleNames}${moreCount}\n\nBạn có XÁC NHẬN GỬI MAIL cho ${validEmps.length} nhân viên CÓ EMAIL không?\n(Những nhân viên chưa có email sẽ tự động được bỏ qua).`;
-      if (!window.confirm(confirmMsg)) {
+      if (!await uiConfirm(confirmMsg)) {
         return;
       }
     }
 
     if (validEmps.length === 0) {
-      alert('Không có nhân viên nào trong danh sách được chọn có địa chỉ email!');
+      uiAlert('Không có nhân viên nào trong danh sách được chọn có địa chỉ email!');
       return;
     }
 
@@ -615,16 +616,16 @@ export default function BatchList({ search }) {
         }
 
         if (errors.length === 0 && sentIds.length > 0) {
-          alert(`🎉 Đã gửi thành công ${sentIds.length} email phiếu lương!`);
+          uiAlert(`🎉 Đã gửi thành công ${sentIds.length} email phiếu lương!`);
           setChecked({});
           load();
           return;
         }
 
         // Fallback to Odoo backend mail engine
-        if (confirm(`Gửi mail qua EmailJS có ${errors.length} lỗi:\n${errors.join('\n')}\n\nBạn có muốn chuyển sang phát hành mail trực tiếp qua Backend Odoo cho ${validPayslipIds.length} phiếu lương không?`)) {
+        if (await uiConfirm(`Gửi mail qua EmailJS có ${errors.length} lỗi:\n${errors.join('\n')}\n\nBạn có muốn chuyển sang phát hành mail trực tiếp qua Backend Odoo cho ${validPayslipIds.length} phiếu lương không?`)) {
           const res = await sendPayslipMail(validPayslipIds);
-          alert(res?.message || `Đã phát hành email phiếu lương thành công cho ${sentIds.length || validPayslipIds.length} nhân viên!`);
+          uiAlert(res?.message || `Đã phát hành email phiếu lương thành công cho ${sentIds.length || validPayslipIds.length} nhân viên!`);
           setChecked({});
           load();
           return;
@@ -632,12 +633,12 @@ export default function BatchList({ search }) {
       } else {
         // Direct backend send if EmailJS is not configured
         const res = await sendPayslipMail(validPayslipIds);
-        alert(res?.message || `Đã phát hành email phiếu lương thành công cho ${validPayslipIds.length} nhân viên!`);
+        uiAlert(res?.message || `Đã phát hành email phiếu lương thành công cho ${validPayslipIds.length} nhân viên!`);
         setChecked({});
         load();
       }
     } catch (e) {
-      alert(e.message || 'Lỗi gửi mail');
+      uiAlert(e.message || 'Lỗi gửi mail');
     } finally {
       setSending(false);
     }
@@ -665,14 +666,14 @@ export default function BatchList({ search }) {
 
   const handleSaveHistory = async () => {
     if (!canSaveHistory || saving) return;
-    if (!confirm(`Lưu lịch sử lương tháng ${month}/${year}? Sau khi lưu sẽ không thể chỉnh sửa.`)) return;
+    if (!await uiConfirm(`Lưu lịch sử lương tháng ${month}/${year}? Sau khi lưu sẽ không thể chỉnh sửa.`)) return;
     setSaving(true);
     try {
       await closeBatchByPeriod(Number(month), Number(year));
-      alert(`Đã lưu lịch sử lương tháng ${month}/${year} thành công!`);
+      uiAlert(`Đã lưu lịch sử lương tháng ${month}/${year} thành công!`);
       load();
     } catch (e) {
-      alert('Lỗi: ' + e.message);
+      uiAlert('Lỗi: ' + e.message);
     } finally {
       setSaving(false);
     }
@@ -687,7 +688,7 @@ export default function BatchList({ search }) {
       await computePayslip(emp.payslip_id);
       load();
     } catch (err) {
-      alert('Lỗi tính lương: ' + err.message);
+      uiAlert('Lỗi tính lương: ' + err.message);
     } finally {
       setComputing(false);
     }
@@ -699,10 +700,10 @@ export default function BatchList({ search }) {
     setSending(true);
     try {
       await sendPayslipMail([emp.payslip_id]);
-      alert(`Đã phát hành email phiếu lương và khởi tạo/gia hạn thời hạn phản hồi cho ${emp.name}!`);
+      uiAlert(`Đã phát hành email phiếu lương và khởi tạo/gia hạn thời hạn phản hồi cho ${emp.name}!`);
       load();
     } catch (err) {
-      alert('Lỗi gửi mail: ' + err.message);
+      uiAlert('Lỗi gửi mail: ' + err.message);
     } finally {
       setSending(false);
     }
@@ -711,12 +712,12 @@ export default function BatchList({ search }) {
   const handleSingleResetConfirm = async (emp, e) => {
     if (e) e.stopPropagation();
     if (!emp.payslip_id) return;
-    if (!confirm(`Reset trạng thái xác nhận của ${emp.name} về "Chờ xác nhận"?`)) return;
+    if (!await uiConfirm(`Reset trạng thái xác nhận của ${emp.name} về "Chờ xác nhận"?`)) return;
     try {
       await resetPayslipConfirm(emp.payslip_id);
       load();
     } catch (err) {
-      alert('Lỗi reset: ' + err.message);
+      uiAlert('Lỗi reset: ' + err.message);
     }
   };
 
@@ -726,7 +727,7 @@ export default function BatchList({ search }) {
     const msg = pids.length > 0
       ? `Phát hiện ${pids.length} nhân viên được tích chọn.\n\nBạn có XÁC NHẬN RESET trạng thái xác nhận về "Chờ xác nhận" cho ${pids.length} nhân viên này không?`
       : `Bạn có XÁC NHẬN RESET trạng thái xác nhận của TẤT CẢ nhân viên trong tháng ${month}/${year} về "Chờ xác nhận" không?`;
-    if (!confirm(msg)) return;
+    if (!await uiConfirm(msg)) return;
 
     setResetting(true);
     try {
@@ -734,11 +735,11 @@ export default function BatchList({ search }) {
         ? { payslip_ids: pids }
         : { month: Number(month), year: Number(year) };
       const res = await bulkResetPayslipConfirm(payload);
-      alert(`🎉 ${res.message || 'Đã reset thành công!'}`);
+      uiAlert(`🎉 ${res.message || 'Đã reset thành công!'}`);
       setChecked({});
       load();
     } catch (err) {
-      alert('Lỗi reset: ' + err.message);
+      uiAlert('Lỗi reset: ' + err.message);
     } finally {
       setResetting(false);
     }
@@ -799,14 +800,44 @@ export default function BatchList({ search }) {
 
   const total = emps.length;
   const withSlip = emps.filter((e) => e.payslip_id).length;
+  const confirmedCnt = emps.filter((e) => e.employee_confirm === 'confirmed').length;
+  const rejectedCnt = emps.filter((e) => e.employee_confirm === 'rejected').length;
+  const pendingCnt = Math.max(0, withSlip - confirmedCnt - rejectedCnt);
+  const totalNet = emps.reduce((s, e) => s + (Number(e.amounts?.thuc_lanh) || 0), 0);
 
   const P = { padding: '10px 14px', fontSize: 13.5, whiteSpace: 'nowrap', lineHeight: '20px', overflow: 'hidden', textOverflow: 'ellipsis' };
   const dataDefW = 110;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, gap: 14 }}>
+      {/* 4 thẻ KPI pastel đồng bộ Bảng chấm công tổng */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 14, flexShrink: 0 }}>
+        <div style={{ background: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: 16, padding: '14px 18px' }}>
+          <div style={{ fontSize: 12.5, fontWeight: 600, color: '#475569' }}>Nhân sự kỳ lương</div>
+          <div style={{ fontSize: 28, fontWeight: 800, color: '#0F172A', margin: '4px 0 2px', lineHeight: 1.1 }}>{total}</div>
+          <div style={{ fontSize: 12, color: '#64748B' }}>{withSlip} đã có phiếu · Tháng {month}/{year}</div>
+        </div>
+        <div style={{ background: '#F0FDF4', border: '1px solid #BBF7D0', borderRadius: 16, padding: '14px 18px' }}>
+          <div style={{ fontSize: 12.5, fontWeight: 600, color: '#166534' }}>Tổng quỹ thực lĩnh</div>
+          <div style={{ fontSize: 22, fontWeight: 800, color: '#15803D', margin: '6px 0 2px', lineHeight: 1.15 }}>
+            {hbVND(totalNet)}
+          </div>
+          <div style={{ fontSize: 12, color: '#15803D' }}>Tổng thực chi cho kỳ lương</div>
+        </div>
+        <div style={{ background: '#EFF6FF', border: '1px solid #BFDBFE', borderRadius: 16, padding: '14px 18px' }}>
+          <div style={{ fontSize: 12.5, fontWeight: 600, color: '#1E40AF' }}>Đã xác nhận phiếu lương</div>
+          <div style={{ fontSize: 28, fontWeight: 800, color: '#1D4ED8', margin: '4px 0 2px', lineHeight: 1.1 }}>{confirmedCnt}</div>
+          <div style={{ fontSize: 12, color: '#1D4ED8' }}>{pendingCnt} đang chờ phản hồi</div>
+        </div>
+        <div style={{ background: rejectedCnt > 0 ? '#FEF2F2' : '#FFFBEB', border: `1px solid ${rejectedCnt > 0 ? '#FECACA' : '#FDE68A'}`, borderRadius: 16, padding: '14px 18px' }}>
+          <div style={{ fontSize: 12.5, fontWeight: 600, color: rejectedCnt > 0 ? '#991B1B' : '#92400E' }}>Khiếu nại phiếu lương</div>
+          <div style={{ fontSize: 28, fontWeight: 800, color: rejectedCnt > 0 ? '#DC2626' : '#D97706', margin: '4px 0 2px', lineHeight: 1.1 }}>{rejectedCnt}</div>
+          <div style={{ fontSize: 12, color: rejectedCnt > 0 ? '#B91C1C' : '#B45309' }}>Cần kiểm tra trước khi khóa lương</div>
+        </div>
+      </div>
+
       {/* 2-Tier Responsive Toolbar */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 10, flexShrink: 0 }}>
+      <div className="card" style={{ padding: '12px 16px', borderRadius: 16, display: 'flex', flexDirection: 'column', gap: 10, flexShrink: 0 }}>
         {/* Tier 1: Search, Filter & Metrics Bar */}
         <div style={{
           display: 'flex', alignItems: 'center', justifyContent: 'space-between',
