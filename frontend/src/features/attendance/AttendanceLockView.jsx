@@ -119,6 +119,15 @@ export default function AttendanceLockView({ onNavigate }) {
   };
 
   const handleLock = async () => {
+    if (stats.pending > 0) {
+      const dl = period?.deadline ? ` (hạn đối soát: ${period.deadline})` : '';
+      const ok = window.confirm(
+        `Vẫn còn ${stats.pending} nhân sự chưa phản hồi${dl}.\n` +
+        `Hệ thống sẽ tự động xác nhận cho ${stats.pending} nhân sự này theo quy định sau hạn.\n` +
+        `Bạn có chắc chắn muốn khóa bảng công tháng ${month} không?`
+      );
+      if (!ok) return;
+    }
     try {
       await apiJson('/hocba-hrm/api/attendance/period/lock', {
         method: 'POST',

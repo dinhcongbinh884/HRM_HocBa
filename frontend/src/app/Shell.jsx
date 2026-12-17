@@ -140,13 +140,12 @@ const SUB_NAV = {
   ],
   payroll: [
     ['batches', 'Kỳ tính lương'],
-    ['history', 'Lịch sử lương'],
     ['bank', 'File chi lương Bank'],
+    ['history', 'Lịch sử lương'],
     ['flexible', 'Đơn giá & lương cá nhân'],
     ['sale_levels', 'KPI & hoa hồng'],
     ['role_allowances', 'Thưởng & phụ cấp'],
     ['rules', 'Thành phần lương'],
-    ['bank_config', 'Định dạng chuyển khoản'],
   ],
 };
 

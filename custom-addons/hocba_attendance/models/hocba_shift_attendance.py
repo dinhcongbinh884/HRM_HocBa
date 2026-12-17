@@ -38,11 +38,17 @@ class ShiftAttendance(models.Model):
         'Mỗi ca chỉ có một bản ghi chấm công.',
     )
 
-    @api.depends('check_in', 'check_out')
+    @api.depends('check_in', 'check_out', 'shift_id.start', 'shift_id.end')
     def _compute_worked_hours(self):
+        """Chỉ tính phần thời gian thực làm nằm trong khung ca đã duyệt (min thực tế & ca duyệt)."""
         for rec in self:
             if rec.check_in and rec.check_out:
-                rec.worked_hours = (rec.check_out - rec.check_in).total_seconds() / 3600.0
+                eff_in = rec.check_in
+                eff_out = rec.check_out
+                if rec.shift_id and rec.shift_id.start and rec.shift_id.end:
+                    eff_in = max(eff_in, rec.shift_id.start)
+                    eff_out = min(eff_out, rec.shift_id.end)
+                rec.worked_hours = max(0.0, (eff_out - eff_in).total_seconds() / 3600.0)
             else:
                 rec.worked_hours = 0.0
 

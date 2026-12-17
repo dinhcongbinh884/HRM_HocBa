@@ -1245,18 +1245,8 @@ def _request_create(env, body):
         'reason': reason,
     }
 
-    if request_count < 2:
-        # Auto-approve
-        req_vals.update({
-            'state': 'approved',
-            'review_note': 'Hệ thống tự động duyệt (2 lần đầu trong tháng).',
-            'decision_date': fields.Datetime.now(),
-        })
-        req = env['hocba.attendance.request'].sudo().create(req_vals)
-        # Apply the changes to attendance record
-        _request_apply(env, req, req.proposed_check_in, req.proposed_check_out)
-    else:
-        req = env['hocba.attendance.request'].sudo().create(req_vals)
+    # Mục 4.2 Tài liệu nghiệp vụ: mọi đơn giải trình phải qua phê duyệt, không tự động duyệt
+    req = env['hocba.attendance.request'].sudo().create(req_vals)
 
     return _req_row(req)
 

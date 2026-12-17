@@ -101,10 +101,23 @@ class BankFileWizard(models.TransientModel):
         invalid_format = []
 
         for slip in batch.slip_ids.filtered(lambda s: s.state == 'done'):
+            # #09: Bỏ qua nhân sự có thực lĩnh <= 0đ (không cần chuyển khoản)
+            net_line = slip.line_ids.filtered(lambda l: l.code in ('thuc_lanh', 'NET'))[:1]
+            net_amt = net_line.amount if net_line else (getattr(slip, 'net_wage', 0) or 0)
+            if net_amt <= 0:
+                continue
             emp = slip.employee_id
             bank_acc = self._get_employee_bank(emp)
             if not bank_acc or not bank_acc.acc_number:
-                missing.append(f'{emp.name} ({getattr(emp, "x_employee_code", "N/A")})')
+                missing.append(f'{emp.name} ({getattr(emp, "x_employee_code", "N/A")}) — thiếu STK')
+                continue
+            # #10: Kiểm tra đủ Ngân hàng & Tên chủ tài khoản
+            if not bank_acc.bank_id:
+                missing.append(f'{emp.name} ({getattr(emp, "x_employee_code", "N/A")}) — thiếu Ngân hàng')
+                continue
+            holder = (getattr(bank_acc, 'acc_holder_name', '') or '').strip()
+            if not holder:
+                missing.append(f'{emp.name} ({getattr(emp, "x_employee_code", "N/A")}) — thiếu Tên chủ tài khoản')
                 continue
             if regex and not re.match(regex, bank_acc.acc_number.strip()):
                 invalid_format.append(

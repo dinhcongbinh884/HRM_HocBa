@@ -231,8 +231,7 @@ export default function ConfigView({ initialTab = 'flexible' }) {
                   <thead>
                     <tr>
                       <th style={{ width: 70 }}>Thứ tự</th>
-                      <th>Mã</th>
-                      <th>Tên</th>
+                      <th>Tên thành phần</th>
                       <th>Loại tính</th>
                       <th>Giá trị / Công thức</th>
                       <th style={{ width: 100 }}>Thao tác</th>
@@ -280,7 +279,6 @@ export default function ConfigView({ initialTab = 'flexible' }) {
                             <span style={{ fontSize: 12, color: '#6b7280', marginLeft: 4 }}>{i + 1}</span>
                           </div>
                         </td>
-                        <td style={{ fontSize: 12.5, fontFamily: 'monospace' }}>{r.code}</td>
                         <td style={{ fontWeight: 600 }}>{r.name}</td>
                         <td>
                           <span style={{
@@ -348,64 +346,59 @@ export default function ConfigView({ initialTab = 'flexible' }) {
               </div>
             </div>
             <input
-              type="text"
-              className="inp"
-              placeholder="Tìm ngân hàng..."
+              type="search"
+              placeholder="Tìm mã hoặc tên ngân hàng..."
               value={bankSearch}
-              onChange={(e) => setBankSearch(e.target.value)}
-              style={{ width: 220, padding: '6px 10px', fontSize: 13 }}
+              onChange={(e) => { setBankSearch(e.target.value); setBankPage(1); }}
+              style={{ width: 240, padding: '8px 14px', fontSize: 13, borderRadius: 10, border: '1px solid #E2E8F0', background: '#F8FAFC', outline: 'none' }}
             />
-            <button className="btn btn-primary btn-sm" onClick={startBankAdd}>
-              <Icon name="plus" size={14} />Thêm
+            <button type="button" className="btn btn-primary btn-sm" style={{ borderRadius: 10, padding: '8px 14px' }} onClick={startBankAdd}>
+              <Icon name="plus" size={14} /> Thêm ngân hàng
             </button>
           </div>
           <div style={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
             <TblWrap id="cfg-banks">
-              <table className="tbl">
+              <table className="tbl hb-grid-tbl" style={{ tableLayout: 'auto' }}>
                 <thead>
                   <tr>
-                    <th style={{ width: 120 }}>Mã</th>
+                    <th style={{ width: 130 }}>Mã</th>
                     <th>Tên ngân hàng</th>
-                    <th style={{ width: 280 }}>Hình thức chuyển</th>
-                    <th style={{ width: 100 }}>Thao tác</th>
+                    <th style={{ width: 220 }}>Hình thức chuyển</th>
+                    <th style={{ width: 140, textAlign: 'right' }}>Thao tác</th>
                   </tr>
                 </thead>
                 <tbody>
                   {/* Inline add row */}
                   {bankEditing === 'new' && (
-                    <tr style={{ background: '#f0fdf4' }}>
+                    <tr style={{ background: '#F0FDF4' }}>
                       <td>
-                        <input type="text" className="inp" value={bankEditForm.code}
+                        <input type="text" value={bankEditForm.code}
                           onChange={(e) => setBankEditForm((f) => ({ ...f, code: e.target.value.toUpperCase() }))}
                           placeholder="VD: ACB"
-                          style={{ width: '100%', padding: '5px 8px', fontSize: 13 }}
+                          style={{ width: '100%', padding: '7px 10px', fontSize: 13, borderRadius: 9, border: '1px solid #86EFAC', background: '#FFFFFF', boxSizing: 'border-box' }}
                           autoFocus
                         />
                       </td>
                       <td>
-                        <input type="text" className="inp" value={bankEditForm.name}
+                        <input type="text" value={bankEditForm.name}
                           onChange={(e) => setBankEditForm((f) => ({ ...f, name: e.target.value }))}
-                          placeholder="VD: ACB - Ngan hang TMCP A Chau"
-                          style={{ width: '100%', padding: '5px 8px', fontSize: 13 }}
+                          placeholder="VD: ACB - Ngân hàng TMCP Á Châu"
+                          style={{ width: '100%', padding: '7px 10px', fontSize: 13, borderRadius: 9, border: '1px solid #86EFAC', background: '#FFFFFF', boxSizing: 'border-box' }}
                         />
                       </td>
                       <td>
-                        <select className="sel" value={bankEditForm.transfer_type}
+                        <select value={bankEditForm.transfer_type}
                           onChange={(e) => setBankEditForm((f) => ({ ...f, transfer_type: e.target.value }))}
-                          style={{ width: '100%', padding: '5px 8px', fontSize: 13 }}
+                          style={{ width: '100%', padding: '7px 10px', fontSize: 13, borderRadius: 9, border: '1px solid #86EFAC', background: '#FFFFFF' }}
                         >
                           <option value="normal">CK THƯỜNG</option>
                           <option value="fast_247">CK NHANH 24/7</option>
                         </select>
                       </td>
-                      <td>
-                        <div style={{ display: 'flex', gap: 4 }}>
-                          <button className="icon-btn" title="Lưu" onClick={saveBankEntry} disabled={bankBusy === 'new'}>
-                            <Icon name="check" size={15} style={{ color: 'var(--green-600)' }} />
-                          </button>
-                          <button className="icon-btn" title="Huỷ" onClick={cancelBankEdit}>
-                            <Icon name="x" size={15} />
-                          </button>
+                      <td style={{ textAlign: 'right' }}>
+                        <div style={{ display: 'inline-flex', gap: 6 }}>
+                          <button type="button" className="btn btn-primary btn-sm" onClick={saveBankEntry} disabled={bankBusy === 'new'}>Lưu</button>
+                          <button type="button" className="btn btn-sm" onClick={cancelBankEdit}>Hủy</button>
                         </div>
                       </td>
                     </tr>

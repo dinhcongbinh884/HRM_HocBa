@@ -23,11 +23,11 @@ const saveWidths = (w) => localStorage.setItem(LS_WIDTHS, JSON.stringify(w));
 
 /* 5 cot co ban */
 const BASE = [
-  { key: 'stt',        label: 'STT',        w: 40  },
-  { key: 'code',       label: 'Ma NV',      w: 76  },
-  { key: 'name',       label: 'Ho va ten',  w: 150 },
-  { key: 'job_title',  label: 'Chuc vu',    w: 110 },
-  { key: 'department', label: 'Phong ban',   w: 115 },
+  { key: 'stt',        label: 'STT',        w: 44  },
+  { key: 'code',       label: 'Mã NV',      w: 84  },
+  { key: 'name',       label: 'Họ và tên',  w: 165 },
+  { key: 'job_title',  label: 'Chức vụ',    w: 120 },
+  { key: 'department', label: 'Phòng ban',  w: 125 },
 ];
 
 /* ── Column-config Modal ── */
@@ -913,16 +913,30 @@ export default function BatchList({ search }) {
               value={confirmFilter}
               onChange={(e) => { setConfirmFilter(e.target.value); setChecked({}); }}
               style={{
-                padding: '6px 12px', borderRadius: 8, fontSize: 12.5, fontWeight: 600,
-                border: '1px solid #d1d5db', background: '#fff', color: '#374151',
-                cursor: 'pointer', outline: 'none', boxShadow: '0 1px 2px rgba(0,0,0,0.03)',
+                padding: '7px 12px', borderRadius: 10, fontSize: 13, fontWeight: 600,
+                border: '1px solid #E2E8F0', background: '#fff', color: '#334155',
+                cursor: 'pointer', outline: 'none',
               }}
             >
-              <option value="">Tất cả trạng thái</option>
+              <option value="">Trạng thái: Tất cả</option>
               <option value="pending_unsent">Chưa gửi mail</option>
               <option value="pending_sent">Đã gửi (Chờ XN)</option>
               <option value="confirmed">Đã xác nhận</option>
               <option value="rejected">Từ chối / Khiếu nại</option>
+            </select>
+            <select
+              value={localSearch}
+              onChange={(e) => setLocalSearch(e.target.value)}
+              style={{
+                padding: '7px 12px', borderRadius: 10, fontSize: 13, fontWeight: 500,
+                border: '1px solid #E2E8F0', background: '#fff', color: '#334155',
+                cursor: 'pointer', outline: 'none',
+              }}
+            >
+              <option value="">Phòng ban: Tất cả</option>
+              {[...new Set((data?.employees || []).map((e) => e.department).filter(Boolean))].sort().map((dep) => (
+                <option key={dep} value={dep}>{dep}</option>
+              ))}
             </select>
           </div>
 

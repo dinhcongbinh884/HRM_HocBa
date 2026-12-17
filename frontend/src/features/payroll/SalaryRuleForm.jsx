@@ -123,7 +123,7 @@ export default function SalaryRuleForm({ item, structureId, nextSequence = 10, o
           <label style={{ fontWeight: 600, fontSize: 13.5, marginBottom: 5, display: 'block' }}>Mã (tự sinh từ tên)</label>
           <input type="text" style={{ ...inp, background: 'var(--gray-50)', color: 'var(--muted)' }}
             value={form.code} readOnly />
-          <div style={hint}>Tự động tạo slug từ tên: không dấu, viết thường, dấu cách → _</div>
+          <div style={hint}>Mã tự tạo từ tên khoản lương. Ví dụ: "Ăn ca" sẽ có mã "an_ca".</div>
         </div>
 
         <div style={{ marginBottom: 16 }}>
@@ -176,7 +176,7 @@ const FUNC_BUTTONS = [
 ];
 
 const FUNC_HELP = [
-  { name: 'Mã rule',              desc: 'Ghi trực tiếp mã slug của rule để lấy giá trị đã tính.',                          example: 'luong_thoi_gian * 0.08' },
+  { name: 'Mã khoản lương',       desc: 'Ghi trực tiếp mã khoản lương để lấy giá trị đã tính.',                           example: 'luong_thoi_gian * 0.08' },
   { name: 'IF(đk, đúng, sai)',    desc: 'Nếu điều kiện đúng trả về giá trị đúng, ngược lại trả về giá trị sai.',          example: 'IF(tong_thu_nhap > 0, tong_thu_nhap - khau_tru_nv, 0)' },
   { name: 'SUM(a, b)',            desc: 'Cộng tất cả rule từ mã a đến mã b theo thứ tự (bao gồm cả a và b).',             example: 'SUM(luong_thoi_gian, thuong_khac)' },
   { name: 'MAX(a, b)',            desc: 'Trả về giá trị lớn nhất trong các tham số.',                                       example: 'MAX(tong_thu_nhap - khau_tru_nv, 0)' },
@@ -321,15 +321,17 @@ function SearchSelect({ value, options, onChange, placeholder, disabled }) {
         <span style={{ fontSize: 10, color: 'var(--muted)' }}>▾</span>
       </div>
       {open && !disabled && (
+        <>
+        <div style={{ position: 'fixed', inset: 0, zIndex: 55 }} onClick={() => setOpen(false)} />
         <div style={{
           position: 'absolute', top: '105%', left: 0, right: 0, zIndex: 60,
-          background: '#fff', border: '1px solid var(--border)', borderRadius: 8,
+          background: '#fff', border: '1px solid var(--border)', borderRadius: 10,
           boxShadow: '0 8px 24px rgba(0,0,0,.12)', overflow: 'hidden',
         }}>
           <div style={{ padding: 8, borderBottom: '1px solid var(--border)' }}>
             <input autoFocus value={q} onChange={(e) => setQ(e.target.value)}
               placeholder="Tìm nhanh..."
-              style={{ width: '100%', padding: '7px 10px', borderRadius: 6, border: '1px solid var(--border)', fontSize: 13 }} />
+              style={{ width: '100%', padding: '7px 10px', borderRadius: 8, border: '1px solid var(--border)', fontSize: 13, boxSizing: 'border-box' }} />
           </div>
           <div style={{ maxHeight: 240, overflowY: 'auto' }}>
             {filtered.length === 0 && (
@@ -338,19 +340,20 @@ function SearchSelect({ value, options, onChange, placeholder, disabled }) {
             {filtered.map(([v, l]) => (
               <div key={v} onClick={() => { onChange(v); setOpen(false); }}
                 style={{
-                  display: 'flex', alignItems: 'baseline', gap: 8,
-                  padding: '8px 12px', fontSize: 13.5, cursor: 'pointer',
-                  background: v === value ? 'var(--red-50,#fef2f2)' : '#fff',
+                  display: 'flex', alignItems: 'center', gap: 8,
+                  padding: '9px 12px', fontSize: 13.5, cursor: 'pointer',
+                  background: v === value ? '#EEF2FF' : '#fff',
+                  color: v === value ? '#4F46E5' : '#0F172A',
                   fontWeight: v === value ? 600 : 400,
                 }}
-                onMouseEnter={(e) => { e.currentTarget.style.background = '#f3f4f6'; }}
-                onMouseLeave={(e) => { e.currentTarget.style.background = v === value ? 'var(--red-50,#fef2f2)' : '#fff'; }}>
+                onMouseEnter={(e) => { e.currentTarget.style.background = '#F8FAFC'; }}
+                onMouseLeave={(e) => { e.currentTarget.style.background = v === value ? '#EEF2FF' : '#fff'; }}>
                 <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{l}</span>
-                <span style={{ marginLeft: 'auto', flexShrink: 0, color: 'var(--muted)', fontSize: 11, fontFamily: 'monospace' }}>{v}</span>
               </div>
             ))}
           </div>
         </div>
+        </>
       )}
     </div>
   );

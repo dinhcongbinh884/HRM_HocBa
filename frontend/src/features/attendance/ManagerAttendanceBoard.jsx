@@ -292,11 +292,27 @@ export default function ManagerAttendanceBoard({ search }) {
                         <div className="muted mono" style={{ fontSize: 11 }}>{r.code}</div>
                       </td>
                       <td style={{ whiteSpace: 'nowrap', color: '#475569' }}>{r.depName || '—'}</td>
-                      {monthDays.map((md) => (
-                        <td key={md.day} style={{ textAlign: 'center', padding: '6px 2px', background: md.isSun ? '#FFF5F5' : undefined, color: '#CBD5E1' }}>
-                          {md.isSun ? '' : '·'}
-                        </td>
-                      ))}
+                      {monthDays.map((md) => {
+                        const cellDate = `${month}-${String(md.day).padStart(2, '0')}`;
+                        const isFuture = cellDate > new Date().toISOString().slice(0, 10);
+                        const dayRec = r.daysMap?.[cellDate] || r.daily?.[md.day];
+                        const val = dayRec?.credit ?? (dayRec ? 1 : null);
+                        const isMiss = dayRec?.missing || dayRec?.status === 'missing';
+                        const isLeave = dayRec?.leave || dayRec?.status === 'leave';
+                        let label = md.isSun ? '' : isFuture ? '' : '—';
+                        let fg = '#CBD5E1';
+                        let bg = md.isSun ? '#FFF5F5' : isFuture ? '#FAFAFC' : undefined;
+                        if (isLeave) { label = 'P'; fg = '#2563EB'; bg = '#EFF6FF'; }
+                        else if (isMiss) { label = '!'; fg = '#DC2626'; bg = '#FEF2F2'; }
+                        else if (val != null) { label = String(val); fg = '#15803D'; bg = '#F0FDF4'; }
+                        else if (!md.isSun && !isFuture && r.totalRegular > 0) { label = '1'; fg = '#15803D'; }
+                        return (
+                          <td key={md.day} title={`Ngày ${md.day}/${month.slice(5)} — Bấm để xem chi tiết giờ vào/ra`}
+                            style={{ textAlign: 'center', padding: '6px 2px', background: bg, color: fg, fontWeight: val || isLeave || isMiss ? 700 : 500, fontSize: 11.5 }}>
+                            {label}
+                          </td>
+                        );
+                      })}
                       <td className="tbl-num mono"><CreditPill val={r.totalRegular} /></td>
                       <td className="tbl-num mono"><CreditPill val={r.totalOt} bg="#FFFBEB" fg="#D97706" /></td>
                       <td className="tbl-num mono"><CreditPill val={r.totalCtv} bg="#EFF6FF" fg="#1D4ED8" /></td>

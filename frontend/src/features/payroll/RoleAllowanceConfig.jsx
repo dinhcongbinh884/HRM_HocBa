@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { fetchRoleAllowanceConfigs, createRoleAllowanceConfig, deleteRoleAllowanceConfig } from '../../api/payroll';
 import { fetchFormMeta } from '../../api/employees';
 import Icon from '../../components/Icon';
+import PaginationBar from '../../components/PaginationBar';
 import { uiAlert, uiConfirm } from '../../utils/dialog';
 
 const TYPE_CONFIG = {
@@ -216,6 +217,8 @@ export default function RoleAllowanceConfig() {
   const [departments, setDepartments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [page, setPage] = useState(1);
+  const PAGE_SIZE = 12;
   const [showModal, setShowModal] = useState(false);
   const [editingItem, setEditingItem] = useState(null);
 
@@ -293,7 +296,9 @@ export default function RoleAllowanceConfig() {
         id: form.id || undefined,
         name: form.name.trim(),
         jobIds: form.jobIds,
+        job_ids: form.jobIds,
         departmentIds: form.departmentIds,
+        department_ids: form.departmentIds,
         allowanceType: form.allowanceType,
         amount: parseFloat(form.amount) || 0,
         notes: form.notes.trim(),
@@ -416,7 +421,7 @@ export default function RoleAllowanceConfig() {
               </tr>
             </thead>
             <tbody>
-              {configs.map((item) => {
+              {configs.slice((Math.min(page, Math.max(1, Math.ceil(configs.length / PAGE_SIZE))) - 1) * PAGE_SIZE, Math.min(page, Math.max(1, Math.ceil(configs.length / PAGE_SIZE))) * PAGE_SIZE).map((item) => {
                 const typeInfo = TYPE_CONFIG[item.allowanceType] || TYPE_CONFIG.other;
                 return (
                   <tr key={item.id} style={{ borderBottom: '1px solid #f1f5f9', transition: 'background 0.15s' }}>
@@ -506,6 +511,7 @@ export default function RoleAllowanceConfig() {
               })}
             </tbody>
           </table>
+          <PaginationBar page={page} pageSize={PAGE_SIZE} total={configs.length} onChange={setPage} unit="khoản phụ cấp" />
         </div>
       )}
 
@@ -569,8 +575,8 @@ export default function RoleAllowanceConfig() {
                 />
               </div>
 
-              {/* Grid: Job Position & Department Multi-Selects */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+              {/* Job Position & Department Multi-Selects — full-width dọc để không tràn viền */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                 <MultiSelectPicker
                   label="Chức vụ áp dụng"
                   items={jobs}

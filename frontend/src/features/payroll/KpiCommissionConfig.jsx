@@ -1,6 +1,6 @@
 /* Màn Cơ chế KPI & Hoa hồng — đầy đủ 7 vị trí theo file (PL 02 / PL 04 / PL 02.2) Học Bá Education.
    Hỗ trợ chỉnh sửa trực tiếp tất cả thông số, lưu cấu hình & tính thử COM tức thì. */
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 
 const LS_KEY = 'hb_kpi_commission_cfg_v1';
 const fmtVnd = (n) => `${Math.round(Number(n) || 0).toLocaleString('vi-VN')}đ`;
@@ -151,11 +151,24 @@ function loadSaved() {
 
 export default function KpiCommissionConfig() {
   const [cfg, setCfg] = useState(loadSaved);
+  const [meta, setMeta] = useState(null);
   const [dirty, setDirty] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState('');
   const [role, setRole] = useState('sale');
   const [simRev, setSimRev] = useState(150000000);
   const [simMere, setSimMere] = useState(16);
+
+  useEffect(() => {
+    fetch('/hocba/payroll/api/kpi-config', { credentials: 'same-origin' })
+      .then((r) => r.json())
+      .then((res) => {
+        const d = res?.data || res;
+        if (d?.config) setCfg({ ...DEFAULT_CFG, ...d.config });
+        if (d?.meta) setMeta(d.meta);
+      })
+      .catch(() => {});
+  }, []);
 
   const flash = (m) => { setToast(m); setTimeout(() => setToast(''), 3000); };
 
@@ -177,10 +190,27 @@ export default function KpiCommissionConfig() {
     setDirty(true);
   };
 
-  const handleSave = () => {
-    localStorage.setItem(LS_KEY, JSON.stringify(cfg));
-    setDirty(false);
-    flash('Đã lưu cấu hình KPI & Hoa hồng thành công!');
+  const handleSave = async () => {
+    setSaving(true);
+    try {
+      const res = await fetch('/hocba/payroll/api/kpi-config', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ config: cfg }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || json.success === false) throw new Error(json.message || 'Lỗi lưu database');
+      const d = json.data || json;
+      if (d?.meta) setMeta(d.meta);
+      localStorage.setItem(LS_KEY, JSON.stringify(cfg));
+      setDirty(false);
+      flash('Đã lưu cấu hình KPI & Hoa hồng chung vào database!');
+    } catch (e) {
+      flash(e.message || 'Lỗi lưu cấu hình KPI.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleReset = () => {
@@ -229,9 +259,14 @@ export default function KpiCommissionConfig() {
         </div>
 
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          {meta?.updatedBy && (
+            <span className="muted" style={{ fontSize: 11.5 }}>
+              Lưu bởi <b>{meta.updatedBy}</b> · {meta.updatedAt}
+            </span>
+          )}
           <button type="button" className="btn btn-sm" onClick={handleReset}>Khôi phục mặc định</button>
-          <button type="button" className={`btn btn-sm ${dirty ? 'btn-primary' : ''}`} onClick={handleSave}>
-            {dirty ? 'Lưu thay đổi ●' : 'Đã lưu'}
+          <button type="button" className={`btn btn-sm ${dirty ? 'btn-primary' : ''}`} disabled={saving} onClick={handleSave}>
+            {saving ? 'Đang lưu...' : dirty ? 'Lưu vào hệ thống ●' : 'Đã lưu DB'}
           </button>
         </div>
       </div>
@@ -250,7 +285,8 @@ export default function KpiCommissionConfig() {
           <div className="card" style={{ padding: '12px 18px', borderRadius: 16, background: '#F5F7FF', borderColor: '#C7D2FE', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 14, flexWrap: 'wrap' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
               <span style={{ fontWeight: 700, fontSize: 13, color: '#312E81' }}>Tính thử COM Sale:</span>
-              <input type="number" step="10000000" value={simRev} onChange={(e) => setSimRev(e.target.value)} style={numInput(150)} />
+              <input type="number" step="10" value={+(simRev / 1000000).toFixed(2)} onChange={(e) => setSimRev(Number(e.target.value) * 1000000)} style={numInput(90)} />
+              <span className="muted" style={{ fontSize: 12.5, fontWeight: 600 }}>triệu đ</span>
             </div>
             <div style={{ display: 'flex', gap: 18, fontSize: 13, flexWrap: 'wrap' }}>
               <span>Bậc: <b style={{ color: '#4F46E5' }}>{saleSim.lv}</b> ({saleSim.pct}%)</span>
@@ -269,8 +305,8 @@ export default function KpiCommissionConfig() {
                 <thead>
                   <tr>
                     <th>Level</th>
-                    <th className="tbl-num">Lương cơ bản (VNĐ)</th>
-                    <th className="tbl-num">KPI Doanh thu (VNĐ)</th>
+                    <th className="tbl-num">Lương cơ bản (Triệu đ)</th>
+                    <th className="tbl-num">KPI Doanh thu (Triệu đ)</th>
                     <th className="tbl-num">% COM</th>
                     <th className="tbl-num">Lương COM mẫu</th>
                     <th className="tbl-num">Tổng TN mẫu</th>
@@ -282,9 +318,9 @@ export default function KpiCommissionConfig() {
                     return (
                       <tr key={r.lv}>
                         <td><span style={{ padding: '3px 10px', borderRadius: 99, fontWeight: 700, fontSize: 12, background: '#EEF2FF', color: '#4F46E5' }}>{r.lv}</span></td>
-                        <td className="tbl-num"><input type="number" step="100000" value={r.base} onChange={(e) => updateList('sale', i, 'base', e.target.value)} style={numInput(125)} /></td>
-                        <td className="tbl-num"><input type="number" step="5000000" value={r.kpi} onChange={(e) => updateList('sale', i, 'kpi', e.target.value)} style={numInput(135)} /></td>
-                        <td className="tbl-num"><input type="number" step="0.1" value={r.pct} onChange={(e) => updateList('sale', i, 'pct', e.target.value)} style={numInput(75)} /> %</td>
+                        <td className="tbl-num"><input type="number" step="0.2" value={+(r.base / 1000000).toFixed(2)} onChange={(e) => updateList('sale', i, 'base', Number(e.target.value) * 1000000)} style={numInput(80)} /> <span className="muted">tr</span></td>
+                        <td className="tbl-num"><input type="number" step="5" value={+(r.kpi / 1000000).toFixed(2)} onChange={(e) => updateList('sale', i, 'kpi', Number(e.target.value) * 1000000)} style={numInput(85)} /> <span className="muted">tr</span></td>
+                        <td className="tbl-num"><input type="number" step="0.1" value={r.pct} onChange={(e) => updateList('sale', i, 'pct', e.target.value)} style={numInput(70)} /> %</td>
                         <td className="tbl-num mono" style={{ fontWeight: 600, color: '#059669' }}>{fmtVnd(com)}</td>
                         <td className="tbl-num mono" style={{ fontWeight: 700 }}>{fmtVnd(r.base + com)}</td>
                       </tr>
