@@ -4,9 +4,11 @@ import BankFile from './BankFile';
 import ConfigView from './ConfigView';
 import SalaryHistory from './SalaryHistory';
 import MyPayslipsView from './MyPayslipsView';
+import FlexibleSalaryConfig from './FlexibleSalaryConfig';
 
 const TABS = [
   ['batches', 'Kỳ tính lương'],
+  ['flexible', 'Lương linh hoạt & 9 khóa học'],
   ['history', 'Lịch sử lương'],
   ['bank', 'File chi lương Bank'],
   ['config', 'Cấu hình lương'],
@@ -39,6 +41,7 @@ export default function Payroll({ search, me }) {
 
       <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: (tab === 'batches' || tab === 'history') ? 'hidden' : 'auto' }}>
         {tab === 'batches' && <BatchList search={search} />}
+        {tab === 'flexible' && <FlexibleSalaryConfig />}
         {tab === 'history' && <SalaryHistory />}
         {tab === 'bank' && <BankFile />}
         {tab === 'config' && <ConfigView />}

@@ -3140,3 +3140,132 @@ class PayrollAPI(http.Controller):
             _logger.exception('apply_bulk_bonus_penalty error')
             return _error_response(str(e), status=500)
 
+
+
+    # ═══════════════════════════════════════════════════════════════════════
+    # FLEXIBLE SALARY CONFIG: 9-COURSE TEACHER RATES & PER-EMPLOYEE OVERRIDES
+    # ═══════════════════════════════════════════════════════════════════════
+    @http.route('/hocba/payroll/api/teacher-rates', type='http', auth='user', methods=['GET'], csrf=False)
+    def api_teacher_rates_list(self, **kw):
+        try:
+            Rate = request.env['hb.teacher.rate.table'].sudo()
+            if not Rate.search_count([]):
+                defaults = [
+                    ('hsk_0_2', 'main_teacher', 'class', 250000),
+                    ('hsk_3', 'main_teacher', 'class', 300000),
+                    ('hsk_4', 'main_teacher', 'class', 350000),
+                    ('hsk_5', 'main_teacher', 'class', 420000),
+                    ('hsk_6', 'main_teacher', 'class', 500000),
+                    ('gt_basic', 'main_teacher', 'class', 280000),
+                    ('office_chinese', 'main_teacher', 'class', 360000),
+                    ('business_chinese', 'main_teacher', 'class', 400000),
+                    ('logistics_chinese', 'main_teacher', 'class', 420000),
+                    ('hsk_0_2', 'main_teacher', 'hour', 150000),
+                    ('hsk_3', 'main_teacher', 'hour', 180000),
+                    ('hsk_4', 'main_teacher', 'hour', 220000),
+                    ('hsk_5', 'main_teacher', 'hour', 260000),
+                    ('hsk_6', 'main_teacher', 'hour', 320000),
+                    ('gt_basic', 'main_teacher', 'hour', 170000),
+                    ('office_chinese', 'main_teacher', 'hour', 220000),
+                    ('business_chinese', 'main_teacher', 'hour', 250000),
+                    ('logistics_chinese', 'main_teacher', 'hour', 260000),
+                ]
+                for cl, rt, pm, amt in defaults:
+                    Rate.create({'course_level': cl, 'role_type': rt, 'pay_mode': pm, 'rate_amount': amt})
+            recs = Rate.search([('active', '=', True)])
+            labels = dict(Rate._fields['course_level'].selection)
+            roles = dict(Rate._fields['role_type'].selection)
+            modes = dict(Rate._fields['pay_mode'].selection)
+            return _success_response({
+                'rows': [{
+                    'id': r.id,
+                    'courseLevel': r.course_level,
+                    'courseLabel': labels.get(r.course_level, r.course_level),
+                    'roleType': r.role_type,
+                    'roleLabel': roles.get(r.role_type, r.role_type),
+                    'payMode': r.pay_mode,
+                    'payModeLabel': modes.get(r.pay_mode, r.pay_mode),
+                    'rateAmount': r.rate_amount,
+                } for r in recs]
+            })
+        except Exception as e:
+            _logger.exception('api_teacher_rates_list error')
+            return _error_response(str(e), status=500)
+
+    @http.route('/hocba/payroll/api/teacher-rates/save', type='http', auth='user', methods=['POST'], csrf=False)
+    def api_teacher_rates_save(self, **kw):
+        try:
+            if not (request.env.user.has_group('hr.group_hr_manager') or request.env.user.has_group('base.group_system')):
+                return _error_response('Chỉ HR Manager hoặc Admin được cập nhật khung đơn giá.', status=403)
+            data = json.loads(request.httprequest.get_data(as_text=True) or '{}')
+            Rate = request.env['hb.teacher.rate.table'].sudo()
+            rec = Rate.browse(int(data.get('id', 0)))
+            if not rec.exists():
+                return _error_response('Không tìm thấy dòng đơn giá.', status=404)
+            rec.write({'rate_amount': float(data.get('rateAmount', 0))})
+            return _success_response({'id': rec.id, 'rateAmount': rec.rate_amount}, message='Đã lưu đơn giá chuẩn.')
+        except Exception as e:
+            _logger.exception('api_teacher_rates_save error')
+            return _error_response(str(e), status=500)
+
+    @http.route('/hocba/payroll/api/employee-overrides', type='http', auth='user', methods=['GET'], csrf=False)
+    def api_employee_overrides_list(self, **kw):
+        try:
+            Ov = request.env['hb.employee.salary.override'].sudo()
+            recs = Ov.search([('active', '=', True)], order='effective_date desc, id desc')
+            modes = dict(Ov._fields['structure_mode'].selection)
+            pits = dict(Ov._fields['pit_mode'].selection)
+            return _success_response({
+                'rows': [{
+                    'id': r.id,
+                    'employeeId': r.employee_id.id,
+                    'employeeName': r.employee_id.name,
+                    'department': r.employee_id.department_id.name or '',
+                    'effectiveDate': str(r.effective_date),
+                    'structureMode': r.structure_mode,
+                    'structureLabel': modes.get(r.structure_mode, r.structure_mode),
+                    'baseSalary': r.base_salary,
+                    'payRatio': r.pay_ratio,
+                    'enableInsurance': r.enable_insurance,
+                    'insuranceBase': r.insurance_base,
+                    'pitMode': r.pit_mode,
+                    'pitLabel': pits.get(r.pit_mode, r.pit_mode),
+                    'customAllowance': r.custom_allowance,
+                    'teacherRateJson': r.teacher_rate_json or '',
+                    'note': r.note or '',
+                } for r in recs]
+            })
+        except Exception as e:
+            _logger.exception('api_employee_overrides_list error')
+            return _error_response(str(e), status=500)
+
+    @http.route('/hocba/payroll/api/employee-overrides/save', type='http', auth='user', methods=['POST'], csrf=False)
+    def api_employee_overrides_save(self, **kw):
+        try:
+            if not (request.env.user.has_group('hr.group_hr_manager') or request.env.user.has_group('base.group_system')):
+                return _error_response('Chỉ HR Manager hoặc Admin được cấu hình lương cá nhân.', status=403)
+            data = json.loads(request.httprequest.get_data(as_text=True) or '{}')
+            Ov = request.env['hb.employee.salary.override'].sudo()
+            vals = {
+                'employee_id': int(data['employeeId']),
+                'effective_date': data.get('effectiveDate') or fields.Date.context_today(request.env.user),
+                'structure_mode': data.get('structureMode', 'office'),
+                'base_salary': float(data.get('baseSalary') or 0),
+                'pay_ratio': float(data.get('payRatio') or 100),
+                'enable_insurance': bool(data.get('enableInsurance', True)),
+                'insurance_base': float(data.get('insuranceBase') or 0),
+                'pit_mode': data.get('pitMode', 'progressive'),
+                'custom_allowance': float(data.get('customAllowance') or 0),
+                'teacher_rate_json': data.get('teacherRateJson') or '',
+                'note': data.get('note') or '',
+            }
+            oid = int(data.get('id') or 0)
+            if oid:
+                rec = Ov.browse(oid)
+                rec.write(vals)
+            else:
+                rec = Ov.create(vals)
+            return _success_response({'id': rec.id}, message='Đã lưu cấu hình lương cá nhân.')
+        except Exception as e:
+            _logger.exception('api_employee_overrides_save error')
+            return _error_response(str(e), status=500)

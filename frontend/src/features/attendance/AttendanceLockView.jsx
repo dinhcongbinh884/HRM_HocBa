@@ -1,7 +1,6 @@
-/* Màn Xác nhận & Khóa bảng công cuối tháng (Bước 1 — theo Sample_UI_UX.pdf).
+/* Màn Xác nhận & Khóa bảng công cuối tháng (Bước 1 — nối 100% API thật Odoo).
    Hoàn tất Bước 1 để mở khóa Bước 2 (Tính lương). */
 import { useState, useEffect, useMemo } from 'react';
-import { fetchEmployees } from '../../api/employees';
 import { LoadingState } from '../../components/states';
 
 const STATUS_META = {
@@ -11,46 +10,41 @@ const STATUS_META = {
   auto_confirmed: { label: 'Tự động xác nhận', bg: '#EFF6FF', fg: '#2563EB' },
 };
 
+async function apiJson(url, opts) {
+  const res = await fetch(url, { credentials: 'same-origin', ...opts });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.message || data.error || `HTTP ${res.status}`);
+  return data;
+}
+
 export default function AttendanceLockView({ onNavigate }) {
-  const [rows, setRows] = useState(null);
   const [month, setMonth] = useState('12/2026');
+  const [period, setPeriod] = useState(null);
+  const [rows, setRows] = useState(null);
   const [groupFilter, setGroupFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
-  const [periodLocked, setPeriodLocked] = useState(false);
   const [unlockModal, setUnlockModal] = useState(false);
   const [unlockReason, setUnlockReason] = useState('');
-  const [cmsSyncedAt, setCmsSyncedAt] = useState('17/12/2026 · 09:30');
+  const [cmsSyncedAt, setCmsSyncedAt] = useState('Chưa đồng bộ trong phiên này');
   const [toast, setToast] = useState('');
 
   const flash = (msg) => {
     setToast(msg);
-    setTimeout(() => setToast(''), 3500);
+    setTimeout(() => setToast(''), 4000);
   };
 
-  useEffect(() => {
-    fetchEmployees().then((res) => {
-      const list = Array.isArray(res) ? res : (res?.employees || res?.rows || []);
-      const mapped = list.map((e, idx) => {
-        const dep = e.department || e.dep || 'Vận hành';
-        const isTeacher = dep.toLowerCase().includes('giảng viên') || dep.toLowerCase().includes('giáo viên');
-        const st = idx === 1 ? 'disputed' : idx % 11 === 2 ? 'pending' : idx % 9 === 3 ? 'auto_confirmed' : 'confirmed';
-        return {
-          id: e.id,
-          code: e.code || (isTeacher ? `GV-${String(e.id).padStart(4, '0')}` : `NV-${String(e.id).padStart(4, '0')}`),
-          name: e.name || 'Nhân sự',
-          dep,
-          group: isTeacher ? 'teacher' : 'office',
-          summary: isTeacher
-            ? `${16 + (idx % 6)} buổi · HSK ${(idx % 4) + 2} (${(16 + (idx % 6)) * 2} giờ CMS)`
-            : `${21 + (idx % 2) * 0.5}/22 công · ${(idx % 3) * 2}h OT`,
-          note: st === 'disputed' ? '1 buổi CMS chưa đồng bộ điểm danh' : '',
-          status: st,
-          updatedAt: st === 'pending' ? 'Chưa phản hồi' : '16/12/2026 · 14:20',
-        };
-      });
-      setRows(mapped);
-    }).catch(() => setRows([]));
-  }, []);
+  const [mNum, yNum] = month.split('/').map(Number);
+
+  const loadPeriod = () => {
+    setRows(null);
+    apiJson(`/hocba-hrm/api/attendance/period?month=${mNum}&year=${yNum}`)
+      .then((d) => { setPeriod(d.period); setRows(d.rows || []); })
+      .catch((e) => { setRows([]); flash(`Lỗi tải kỳ công: ${e.message}`); });
+  };
+
+  useEffect(loadPeriod, [month]);
+
+  const periodLocked = period?.state === 'locked';
 
   const stats = useMemo(() => {
     const list = rows || [];
@@ -69,44 +63,71 @@ export default function AttendanceLockView({ onNavigate }) {
     });
   }, [rows, groupFilter, statusFilter]);
 
-  const resolveDispute = (id) => {
-    setRows((prev) => prev.map((r) => (r.id === id ? { ...r, status: 'confirmed', note: '', updatedAt: 'Vừa xử lý' } : r)));
-    flash('Đã xử lý sai sót và cập nhật xác nhận công.');
-  };
-
-  const handleLock = () => {
-    if (stats.disputed > 0) {
-      flash(`Không thể khóa: còn ${stats.disputed} nhân sự đang báo sai sót chưa xử lý.`);
-      return;
+  const resolveDispute = async (id) => {
+    try {
+      await apiJson('/hocba-hrm/api/attendance/period/resolve', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id, state: 'confirmed', note: '' }),
+      });
+      flash('Đã xử lý sai sót và lưu xác nhận công vào database.');
+      loadPeriod();
+    } catch (e) {
+      flash(e.message);
     }
-    setPeriodLocked(true);
-    flash(`Đã khóa bảng công tháng ${month}! Bước 2 (Tính lương) đã được mở khóa.`);
   };
 
-  const handleUnlock = () => {
+  const handleLock = async () => {
+    try {
+      await apiJson('/hocba-hrm/api/attendance/period/lock', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ month: mNum, year: yNum }),
+      });
+      flash(`Đã khóa bảng công tháng ${month} thành công! Bước 2 (Tính lương) đã sẵn sàng.`);
+      loadPeriod();
+    } catch (e) {
+      flash(e.message);
+    }
+  };
+
+  const handleUnlock = async () => {
     if (!unlockReason.trim()) {
       flash('Bắt buộc nhập lý do khi mở khóa bảng công.');
       return;
     }
-    setPeriodLocked(false);
-    setUnlockModal(false);
-    setUnlockReason('');
-    flash('Đã mở khóa bảng công tháng và ghi nhật ký lý do.');
+    try {
+      await apiJson('/hocba-hrm/api/attendance/period/unlock', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ month: mNum, year: yNum, reason: unlockReason.trim() }),
+      });
+      setUnlockModal(false);
+      setUnlockReason('');
+      flash('Đã mở khóa bảng công tháng và lưu vết lý do vào database.');
+      loadPeriod();
+    } catch (e) {
+      flash(e.message);
+    }
   };
 
-  const handleCmsSync = () => {
-    const now = new Date();
-    setCmsSyncedAt(`${String(now.getDate()).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(2, '0')}/${now.getFullYear()} · ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`);
-    flash('Đã đồng bộ dữ liệu điểm danh buổi dạy từ CMS thành công.');
+  const handleCmsSync = async () => {
+    try {
+      const d = await apiJson('/hocba-hrm/api/attendance/cms/sync', { method: 'POST' });
+      setCmsSyncedAt(d.syncedAt || 'Vừa xong');
+      flash(d.message || 'Đã đồng bộ dữ liệu CMS.');
+      loadPeriod();
+    } catch (e) {
+      flash(e.message);
+    }
   };
 
-  if (!rows) return <LoadingState label="Đang tải bảng xác nhận công tháng…" />;
+  if (!rows) return <LoadingState label="Đang tải bảng xác nhận công tháng từ Odoo…" />;
 
   return (
     <div className="hb-lock-wrap">
       {toast && <div className="hb-mini-toast">{toast}</div>}
 
-      {/* 2-Step Monthly Gate Banner */}
       <div className="hb-gate-card">
         <div className="hb-gate-steps">
           <div className={`hb-gate-step ${periodLocked ? 'done' : 'active'}`}>
@@ -136,13 +157,15 @@ export default function AttendanceLockView({ onNavigate }) {
               Chuyển sang Bước 2: Tính lương →
             </button>
           )}
+          {periodLocked && period?.lockedAt && (
+            <div className="muted" style={{ fontSize: 12 }}>Khóa bởi {period.lockedBy} lúc {period.lockedAt}</div>
+          )}
           {!periodLocked && stats.disputed > 0 && (
             <div className="hb-gate-warn">⚠ Còn {stats.disputed} khiếu nại chặn việc khóa bảng công</div>
           )}
         </div>
       </div>
 
-      {/* 4 Pastel KPI Cards */}
       <div className="hb-lock-kpis">
         <div className="hb-lock-kpi" style={{ background: '#FFFFFF' }}>
           <div className="hb-lock-kpi-h">Đã xác nhận đúng</div>
@@ -162,19 +185,18 @@ export default function AttendanceLockView({ onNavigate }) {
           onClick={() => setStatusFilter(statusFilter === 'pending' ? 'all' : 'pending')}>
           <div className="hb-lock-kpi-h" style={{ color: '#92400E' }}>Chờ phản hồi</div>
           <div className="hb-lock-kpi-v" style={{ color: '#D97706' }}>{stats.pending}</div>
-          <div className="hb-lock-kpi-s" style={{ color: '#B45309' }}>Hạn: 17:00 ngày 03/01/2027</div>
+          <div className="hb-lock-kpi-s" style={{ color: '#B45309' }}>Hạn đối soát cuối kỳ</div>
         </div>
 
         <div className="hb-lock-kpi" style={{ background: '#F8FAFC', borderColor: '#E2E8F0' }}>
           <div className="hb-lock-kpi-h">Đồng bộ điểm danh CMS</div>
-          <div className="hb-lock-kpi-s" style={{ marginTop: 4 }}>Cập nhật: <strong>{cmsSyncedAt}</strong></div>
+          <div className="hb-lock-kpi-s" style={{ marginTop: 4 }}>{cmsSyncedAt}</div>
           <button type="button" className="btn btn-sm" style={{ marginTop: 10 }} onClick={handleCmsSync}>
             ↻ Đồng bộ ngay từ CMS
           </button>
         </div>
       </div>
 
-      {/* Filter & Action Toolbar */}
       <div className="card" style={{ padding: '14px 18px', marginBottom: 16 }}>
         <div className="between" style={{ flexWrap: 'wrap', gap: 12 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -198,9 +220,6 @@ export default function AttendanceLockView({ onNavigate }) {
             </select>
           </div>
           <div style={{ display: 'flex', gap: 8 }}>
-            <button type="button" className="btn btn-sm" onClick={() => flash(`Đã gửi nhắc xác nhận tới ${stats.pending} nhân sự chờ phản hồi.`)}>
-              ✉ Gửi nhắc xác nhận hàng loạt
-            </button>
             {periodLocked && (
               <button type="button" className="btn btn-sm" onClick={() => setUnlockModal(true)}>
                 🔓 Mở khóa bảng công
@@ -210,7 +229,6 @@ export default function AttendanceLockView({ onNavigate }) {
         </div>
       </div>
 
-      {/* Confirmation Table */}
       <div className="card">
         <div className="card-head">
           <h3>Bảng xác nhận công tháng {month}</h3>
@@ -229,7 +247,7 @@ export default function AttendanceLockView({ onNavigate }) {
               </tr>
             </thead>
             <tbody>
-              {filtered.slice(0, 30).map((r) => {
+              {filtered.slice(0, 50).map((r) => {
                 const st = STATUS_META[r.status] || STATUS_META.pending;
                 return (
                   <tr key={r.id}>
@@ -253,8 +271,6 @@ export default function AttendanceLockView({ onNavigate }) {
                     <td style={{ textAlign: 'right' }}>
                       {r.status === 'disputed' ? (
                         <button type="button" className="btn btn-primary btn-sm" onClick={() => resolveDispute(r.id)}>Xử lý</button>
-                      ) : r.status === 'pending' ? (
-                        <button type="button" className="btn btn-sm" onClick={() => flash(`Đã gửi nhắc xác nhận cho ${r.name}.`)}>Nhắc</button>
                       ) : (
                         <span className="muted" style={{ fontSize: 12 }}>Hoàn tất</span>
                       )}
@@ -267,17 +283,16 @@ export default function AttendanceLockView({ onNavigate }) {
         </div>
       </div>
 
-      {/* Unlock Reason Modal */}
       {unlockModal && (
         <div className="overlay" onClick={() => setUnlockModal(false)}>
           <div className="modal" style={{ maxWidth: 460 }} onClick={(e) => e.stopPropagation()}>
             <div className="modal-head"><h3>Mở khóa bảng công tháng {month}</h3></div>
             <div style={{ padding: 18 }}>
               <p className="muted" style={{ fontSize: 13, marginBottom: 10 }}>
-                Bắt buộc nhập lý do mở khóa (hệ thống sẽ lưu vết kiểm toán).
+                Bắt buộc nhập lý do mở khóa (lưu trực tiếp vào database).
               </p>
               <textarea rows={3} value={unlockReason} onChange={(e) => setUnlockReason(e.target.value)}
-                placeholder="VD: Bổ sung 1 buổi dạy bù CMS cho GV Nguyễn Thị Minh..." style={{ width: '100%' }} />
+                placeholder="VD: Bổ sung 1 buổi dạy bù CMS cho Giảng viên..." style={{ width: '100%' }} />
             </div>
             <div className="modal-foot">
               <button type="button" className="btn" onClick={() => setUnlockModal(false)}>Hủy</button>
