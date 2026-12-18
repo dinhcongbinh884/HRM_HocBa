@@ -41,6 +41,8 @@ class TestPayrollAPIControllers(HttpCase):
         })
 
         # Authenticate as admin
+        from .test_workflow_access import assign
+        assign(self.env,self.env.ref('base.user_admin'),'Trưởng phòng nhân sự','Nhân sự')
         self.authenticate('admin', 'admin')
         res = self.url_open('/hocba-hrm/api/payroll/batch')
         self.assertEqual(res.status_code, 200, 'API danh sách đợt lương phải trả về HTTP status 200.')
@@ -53,15 +55,26 @@ class TestPayrollAPIControllers(HttpCase):
 
     def test_02_bulk_reset_confirm_api_endpoint(self):
         """Test POST /hocba-hrm/api/payroll/bulk-reset-confirm endpoint."""
+        run = self.Batch.create({'name': 'Reset QA', 'date_start': '2026-08-01', 'date_end': '2026-08-31'})
         slip = self.Payslip.create({
+            'payslip_run_id': run.id,
             'employee_id': self.emp.id,
             'date_from': '2026-08-01',
             'date_to': '2026-08-31',
             'x_employee_confirm': 'confirmed',
         })
 
+        from .test_workflow_access import assign
+        assign(self.env,self.env.ref('base.user_admin'),'Trưởng phòng nhân sự','Nhân sự')
         self.authenticate('admin', 'admin')
-        payload = json.dumps({'payslip_ids': [slip.id]})
+        self.env['hb.payslip.line'].sudo().create({
+            'name': 'Net', 'code': 'thuc_lanh', 'amount': 1000000, 'payslip_id': slip.id,
+        })
+        url = '/hocba-hrm/api/payroll/payslip/bulk-reset-confirm'
+        refused = self.url_open(url, data=json.dumps({'payslip_ids': [slip.id]}),
+                                headers={'Content-Type': 'application/json'})
+        self.assertEqual(refused.status_code, 400)
+        payload = json.dumps({'payslip_ids': [slip.id], 'reason': 'QA review'})
         res = self.url_open(
             '/hocba-hrm/api/payroll/payslip/bulk-reset-confirm',
             data=payload,
@@ -70,6 +83,7 @@ class TestPayrollAPIControllers(HttpCase):
 
         self.assertIn(res.status_code, [200, 201], 'API reset xác nhận phải trả về status success.')
         slip.invalidate_recordset()
+        self.assertEqual(slip.line_ids.amount, 1000000)
         self.assertEqual(slip.x_employee_confirm, 'pending', 'Slip status qua API reset phải về pending.')
 
     def test_03_employee_payroll_respects_contract_month_boundary(self):
@@ -98,6 +112,8 @@ class TestPayrollAPIControllers(HttpCase):
             'wage': 10_000_000,
         })
 
+        from .test_workflow_access import assign
+        assign(self.env,self.env.ref('base.user_admin'),'Trưởng phòng nhân sự','Nhân sự')
         self.authenticate('admin', 'admin')
         july = self.url_open(
             '/hocba-hrm/api/payroll/employee-payroll?month=7&year=2026').json()
@@ -127,8 +143,8 @@ class TestPayrollAPIControllers(HttpCase):
         self.assertEqual(res.status_code, 403)
         self.assertEqual(res.json().get('code'), 'payroll_forbidden')
 
-    def test_05_hr_can_read_company_payroll(self):
-        """The shared HR role account may access aggregate payroll data."""
+    def test_05_payroll_visibility_matches_hrm_menu(self):
+        """An HR system group alone cannot confer payroll access."""
         groups = self.env.ref('base.group_user') | self.env.ref('hr.group_hr_user')
         hr_user = self._make_user('payroll_shared_hr', groups)
         self.authenticate(hr_user.login, 'Payroll@Test2026')
@@ -136,7 +152,11 @@ class TestPayrollAPIControllers(HttpCase):
         res = self.url_open(
             '/hocba-hrm/api/payroll/employee-payroll?month=8&year=2026')
 
-        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.status_code, 403)
+        manager = self._make_user('payroll_hr_manager', groups | self.env.ref('hr.group_hr_manager'))
+        self.authenticate(manager.login, 'Payroll@Test2026')
+        res = self.url_open('/hocba-hrm/api/payroll/employee-payroll?month=8&year=2026')
+        self.assertEqual(res.status_code, 403)
 
     def test_06_employee_sees_only_own_payslip(self):
         """Self-service is tied to user_id, never to a shared role/email."""
@@ -168,3 +188,19 @@ class TestPayrollAPIControllers(HttpCase):
         payload = res.json().get('data', {})
         self.assertEqual(payload['employee']['id'], own_emp.id)
         self.assertEqual([s['id'] for s in payload['payslips']], [own_slip.id])
+
+    def test_title_route_matrix(self):
+        from .test_workflow_access import assign
+        prefix='/hocba-hrm/api/payroll/'
+        self.authenticate('admin','admin')
+        self.assertEqual(self.url_open(prefix+'employee-payroll?month=8&year=2026').status_code,403)
+        for i,(title,dept,summary,bank) in enumerate([
+            ('Trưởng phòng nhân sự','Nhân sự',200,403),
+            ('Kế toán trưởng','Kế toán',200,200),
+            ('Nhân viên kế toán','Kế toán',403,200),
+            ('Chuyên viên HCNS','Nhân sự',403,403)]):
+            user=self._make_user('matrix_role_%s'%i,self.env.ref('base.group_user'))
+            assign(self.env,user,title,dept)
+            self.authenticate(user.login,'Payroll@Test2026')
+            self.assertEqual(self.url_open(prefix+'employee-payroll?month=8&year=2026').status_code,summary,title)
+            self.assertEqual(self.url_open(prefix+'bank-file').status_code,bank,title)

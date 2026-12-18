@@ -80,8 +80,10 @@ export default function ShiftCalendar({ canManage, me, onChanged }) {
   const monthLabel = `Tháng ${String(ym.month + 1).padStart(2, '0')}/${ym.year}`;
 
   const monthDays = useMemo(
-    () => (days || []).filter((d) => d.date.startsWith(monthPrefix)),
-    [days, monthPrefix]
+    () => (days || []).filter((d) => d.date.startsWith(monthPrefix)).map(day => canManage ? day : {
+      ...day, shifts: (day.shifts || []).filter(shift => shift.empId === me.employeeId)
+    }),
+    [days, monthPrefix, canManage, me.employeeId]
   );
 
   const stats = useMemo(() => {
@@ -169,14 +171,14 @@ export default function ShiftCalendar({ canManage, me, onChanged }) {
             <option value="approved">Đã duyệt</option>
             <option value="rejected">Từ chối</option>
           </select>
-          <button type="button" className="btn btn-primary btn-sm" onClick={() => setShowForm(true)}>+ Đăng ký ca</button>
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => setShowForm(true)}>{canManage ? '+ Đăng ký ca' : me.isOfficial ? 'Đăng ký làm thêm' : 'Đăng ký ca làm việc'}</button>
         </div>
       </div>
 
       {/* Chú thích quy tắc OT */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12, color: '#64748B', padding: '0 4px', flexWrap: 'wrap', gap: 8 }}>
-        <span>Quy tắc OT: <b>150%</b> Ngày thường · <b>200%</b> Cuối tuần · <b>300%</b> Ngày lễ (ghi nhận min giữa giờ thực tế &amp; giờ duyệt).</span>
-        <span>CTV check-in/out theo ca đã duyệt (cửa sổ ±15 phút).</span>
+        <span>Quy tắc OT: <b>150%</b> Ngày thường · <b>200%</b> Ngày nghỉ hằng tuần · <b>300%</b> Ngày lễ (ghi nhận min giữa giờ thực tế &amp; giờ duyệt).</span>
+        {(canManage || !me?.isOfficial) && <span>CTV check-in/out theo ca đã duyệt (cửa sổ ±15 phút).</span>}
       </div>
 
       {viewMode === 'table' ? (

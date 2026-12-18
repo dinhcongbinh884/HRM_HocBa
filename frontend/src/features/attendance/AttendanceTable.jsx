@@ -96,7 +96,7 @@ export default function AttendanceTable({ search }) {
         {rows.length === 0 && <EmptyState>Không có bản ghi chấm công cho ngày này.</EmptyState>}
       </div>
 
-      {sel && <AttendanceDrawer rec={sel} canManage={data.canManage}
+      {sel && <AttendanceDrawer rec={sel} canManage={data.canManage} canEditTime={data.canEditTime} canDeleteTime={data.canDeleteTime}
         onClose={() => setSel(null)} onChanged={() => { setSel(null); load(); }} />}
     </div>
   );

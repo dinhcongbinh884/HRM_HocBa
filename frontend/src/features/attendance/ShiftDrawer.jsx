@@ -17,7 +17,7 @@ export default function ShiftDrawer({ shift, canManage, onClose, onChanged }) {
   const [start, setStart] = useState(shift.start ? shift.start.slice(0, 16) : '');
   const [end, setEnd] = useState(shift.end ? shift.end.slice(0, 16) : '');
   const [stype, setStype] = useState(shift.shiftType);
-  const [level, setLevel] = useState(shift.otLevel);
+
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(null);
@@ -30,7 +30,7 @@ export default function ShiftDrawer({ shift, canManage, onClose, onChanged }) {
     setBusy(true); setErr(null);
     try {
       const body = approve
-        ? { start: start || null, end: end || null, shiftType: stype, otLevel: level, reviewNote: note }
+        ? { start: start || null, end: end || null, shiftType: stype, reviewNote: note }
         : { reviewNote: note };
       await (approve ? approveShift(shift.id, body) : rejectShift(shift.id, body));
       onChanged && onChanged();

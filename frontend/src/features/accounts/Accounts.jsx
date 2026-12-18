@@ -105,7 +105,8 @@ export default function Accounts({ search = '' }) {
                     <td className="muted mono">{r.code}</td>
                     <td>{r.depName}</td>
                     <td className="mono">{r.login}</td>
-                    <td style={nowrap}>{ROLE_LABEL[r.role] || r.role}</td>
+                    <td style={nowrap}>{ROLE_LABEL[r.role] || r.role}
+                      {r.workflow && <div style={{fontSize:12,color:'#475569'}}>{r.workflow.title || 'Chưa gắn chức danh'} · Công {({company:'toàn công ty',team:'theo phân công',teachers:'giáo viên',self:'cá nhân'})[r.workflow.attendance]} · {({prepare:'Lập và khóa lương',approve:'Duyệt lương và xác nhận chi',transfer:'Lập file chi',self:r.workflow.personal?'Phiếu cá nhân':'Không có quyền lương'})[r.workflow.payroll]}</div>}</td>
                     <td style={nowrap}>
                       <span style={{ display: 'inline-flex', gap: 5 }}>
                         <Badge kind={r.active ? 'green' : 'gray'} dot>

@@ -1,5 +1,5 @@
 /* Shell: Sidebar + Topbar — file CHUNG, sửa phải qua review (quy ước §2) */
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import Icon from '../components/Icon';
 import NotificationBell from '../components/NotificationBell';
 import ChangePasswordForm from '../components/ChangePasswordForm';
@@ -14,16 +14,17 @@ const NAV = [
   { sec: 'Tổng quan', items: [
     { id: 'dashboard', label: 'Dashboard', icon: 'grid', need: 'manage' },
   ]},
+  { sec: 'Quản lý Công & Lương', need: 'workflows', items: [
+    { id: 'attendance', label: 'Chấm công', icon: 'clock', need: 'attendanceManage' },
+    { id: 'payroll', label: 'Bảng lương', icon: 'wallet', need: 'payrollManage' },
+    { id: 'attendanceConfig', label: 'Cấu hình chấm công', icon: 'settings', need: 'lock' },
+    { id: 'timeoff', label: 'Nghỉ phép', icon: 'calendar', need: 'manage' },
+  ]},
   { sec: 'Tuyển dụng & Vòng đời NV', need: 'manage', items: [
     { id: 'recruitment', label: 'Tuyển dụng', icon: 'briefcase', need: 'manage' },
     { id: 'onboarding', label: 'Nhận việc', icon: 'checkCircle', need: 'manage' },
     { id: 'employees', label: 'Nhân viên', icon: 'users', need: 'manage' },
     { id: 'offboarding', label: 'Nghỉ việc', icon: 'logout', need: 'manage' },
-  ]},
-  { sec: 'Công, Phép & Lương', need: 'manage', items: [
-    { id: 'attendance', label: 'Chấm công', icon: 'clock', need: 'manage' },
-    { id: 'payroll', label: 'Bảng lương', icon: 'wallet', need: 'payroll' },
-    { id: 'timeoff', label: 'Nghỉ phép', icon: 'calendar', need: 'manage' },
   ]},
   { sec: 'Phát triển & Dịch vụ HR', need: 'manage', items: [
     { id: 'reviews', label: 'Đánh giá', icon: 'star', need: 'manage' },
@@ -44,10 +45,12 @@ const NAV = [
     // trung tâm nên chỉ HR Manager/Admin, trưởng phòng & giáo vụ không thấy.
     { id: 'reviewsConfig', label: 'Cấu hình đánh giá', icon: 'settings', need: 'hrm' },
     { id: 'timeoffConfig', label: 'Cấu hình nghỉ phép', icon: 'settings', need: 'admin' },
-    { id: 'attendanceConfig', label: 'Cấu hình chấm công', icon: 'settings', need: 'admin' },
+
   ]},
-  { sec: 'Cá nhân', need: 'self', items: [
-    { id: 'attendance', label: 'Chấm công', icon: 'clock', need: 'self' },
+  { sec: 'Cá nhân', need: 'personalAny', items: [
+    { id: 'myAttendance', label: 'Chấm công của tôi', icon: 'clock', need: 'personalManage' },
+    { id: 'attendance', label: 'Chấm công', icon: 'clock', need: 'attendanceSelf' },
+    { id: 'payroll', label: 'Phiếu lương cá nhân', icon: 'wallet', need: 'payrollSelf' },
     // Nghỉ phép cá nhân của nhân viên/Trưởng phòng. Tài khoản vai trò thuần
     // (Admin/HR/Giáo vụ) thấy Nghỉ phép ở mục Quản lý nhân sự (need:manage);
     // component TimeOff tự bổ sung tab Chờ duyệt/Đơn đã duyệt theo data.isOfficer.
@@ -55,7 +58,7 @@ const NAV = [
     // Gửi yêu cầu/góp ý (kể cả ẩn danh) tới HR hoặc trưởng phòng.
     { id: 'service', label: 'Yêu cầu & Góp ý', icon: 'mail', need: 'self' },
     { id: 'offboarding', label: 'Nghỉ việc', icon: 'logout', need: 'self' },
-    { id: 'payroll', label: 'Phiếu lương cá nhân', icon: 'wallet', need: 'payrollSelf' },
+
     { id: 'profile', label: 'Hồ sơ của tôi', icon: 'user', need: 'self' },
     // Cùng view 'career', tự ghim vào bản thân — khách muốn nhân viên xem
     // được "họ được đánh giá như thế nào, thăng tiến như thế nào" (08:13).
@@ -70,11 +73,16 @@ const isRoleAccount = (me) => !!(me && (me.isAdmin || me.isHrManager || me.isHrU
 
 const allow = (need, me) => {
   if (need === 'manage') return !!(me && me.canManage);
-  // Bảng lương toàn công ty chứa dữ liệu nhạy cảm: chỉ Admin/HR được truy cập.
-  // Trưởng phòng/giáo vụ dù có canManage vẫn không được nhìn thấy menu này.
-  if (need === 'payroll') return !!(me && (me.isAdmin || me.isHrManager));
-  // Phiếu lương cá nhân chỉ dành cho tài khoản cá nhân có liên kết nhân viên.
-  if (need === 'payrollSelf') return !!(me && me.hasEmployee && !isRoleAccount(me) && !me.isFinance);
+  if (need==='workflows') return true;
+  if (need==='attendance') return !me?.workflow ? !!me?.hasEmployee : (me.workflow.personal || me.workflow.attendance!=='self');
+  if (need==='attendanceManage') return !!(me?.workflow && me.workflow.attendance && me.workflow.attendance !== 'self');
+  if (need==='attendanceSelf') return !me?.workflow ? !!me?.hasEmployee : (me.workflow.personal && (!me.workflow.attendance || me.workflow.attendance === 'self'));
+  if (need==='personalManage') return !!(me?.workflow?.personal && me?.workflow?.attendance && me.workflow.attendance !== 'self');
+  if (need==='personalAny') return !isRoleAccount(me) || !!me?.workflow?.personal;
+  if (need==='lock') return !!me?.workflow?.lock;
+  if (need==='payroll') return !me?.workflow ? !!me?.hasEmployee : (me.workflow.personal || me.workflow.payroll!=='self');
+  if (need==='payrollManage') return !!(me?.workflow && me.workflow.payroll && me.workflow.payroll !== 'self');
+  if (need==='payrollSelf') return !me?.workflow ? !!me?.hasEmployee : (me.workflow.personal && (!me.workflow.payroll || me.workflow.payroll === 'self'));
   if (need === 'hr') return !!(me && (me.isHrUser || me.isHrManager || me.isAdmin));
   if (need === 'admin') return !!(me && me.isAdmin);
   if (need === 'hrm') return !!(me && (me.isHrManager || me.isAdmin));
@@ -85,9 +93,20 @@ const allow = (need, me) => {
 
 /* Danh sách section/item user được thấy theo vai trò. */
 export function visibleNav(me) {
+  const w = me?.workflow;
   return NAV
     .filter((g) => allow(g.need, me))
-    .map((g) => ({ ...g, items: g.items.filter((it) => allow(it.need, me)) }))
+    .map((g) => {
+      const items = g.items
+        .filter((it) => allow(it.need, me))
+        .map((it) => it.id === 'payroll' && (w?.payroll || 'self') === 'self' ? { ...it, label: 'Phiếu lương cá nhân' } : it);
+      let sec = g.sec;
+      if (g.sec === 'Quản lý Công & Lương') {
+        if (w?.attendance === 'teachers') sec = 'Chấm công giảng viên';
+        else if (!w?.payroll || w.payroll === 'self') sec = 'Quản lý Công & Phép';
+      }
+      return { ...g, sec, items };
+    })
     .filter((g) => g.items.length);
 }
 
@@ -127,25 +146,79 @@ export const PAGE_META = {
 
 /* Đăng xuất phiên Odoo rồi quay lại SPA (SPA sẽ hiện màn đăng nhập).
    Dùng chung cho nút ở sidebar và ở topbar. */
-function logout() {
-  window.location.href = '/web/session/logout?redirect=/hocba-hrm';
+async function logout() {
+  try {
+    await fetch('/web/session/destroy', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', method: 'call', params: {} }),
+    });
+  } catch { /* ignore */ }
+  window.location.reload();
+}
+
+function menuSection(view, tab, isGiaovuOnly = false) {
+  if (view === 'attendance') {
+    if (isGiaovuOnly) return tab === 'ot_list' ? 'ot' : tab;
+    return tab === 'ot_list' ? 'ot' : ['day','lock'].includes(tab) ? 'mgr' : tab;
+  }
+  if (view === 'payroll') return ['batches','review','history','bank','flexible'].includes(tab) ? tab : 'policy';
+  return tab;
 }
 
 const SUB_NAV = {
   attendance: [
-    ['mgr', 'Bảng chấm công tổng'],
+    ['mgr', 'Bảng chấm công'],
     ['ot', 'Lịch ca & OT'],
     ['requests', 'Đơn từ & Giải trình'],
+  ],
+  attendanceGiaovu: [
+    ['mgr', 'Bảng công giảng viên'],
+    ['day', 'Lịch dạy & Điểm danh'],
+    ['requests', 'Đơn từ & Giải trình GV'],
+    ['ot', 'Lịch ca & Công quy đổi'],
+  ],
+  attendanceTeam: [
+    ['mgr', 'Bảng công phòng ban'],
+    ['day', 'Chấm công ngày'],
+    ['ot', 'Lịch ca & Duyệt OT'],
+    ['requests', 'Đơn từ & Giải trình'],
+  ],
+  attendanceHcns: [
+    ['mgr', 'Bảng công toàn công ty'],
+    ['day', 'Chấm công ngày'],
+    ['lock', 'Gửi & Đối soát công'],
+    ['ot', 'Lịch ca & OT'],
+    ['requests', 'Đơn từ & Giải trình'],
+  ],
+  attendanceTpns: [
     ['lock', 'Xác nhận & Khóa công'],
+    ['mgr', 'Bảng công toàn công ty'],
+    ['day', 'Chấm công ngày'],
+    ['ot', 'Lịch ca & OT'],
+    ['requests', 'Đơn từ & Giải trình'],
+  ],
+  attendanceSelf: [
+    ['me', 'Chấm công của tôi'],
+    ['history', 'Lịch sử chấm công'],
+    ['requests', 'Đơn của tôi'],
+    ['ot', 'Đăng ký làm thêm'],
+  ],
+  attendanceTeacher: [
+    ['teaching', 'Công giảng dạy (CMS)'],
+    ['history', 'Lịch sử giảng dạy'],
+    ['requests', 'Đơn giải trình'],
+  ],
+  myAttendance: [
+    ['me', 'Chấm công hôm nay'],
+    ['history', 'Lịch sử của tôi'],
+    ['mine', 'Đơn của tôi'],
   ],
   payroll: [
     ['batches', 'Kỳ tính lương'],
-    ['bank', 'File chi lương Bank'],
-    ['history', 'Lịch sử lương'],
     ['flexible', 'Đơn giá & lương cá nhân'],
-    ['sale_levels', 'KPI & hoa hồng'],
-    ['role_allowances', 'Thưởng & phụ cấp'],
-    ['rules', 'Thành phần lương'],
+    ['policy', 'Chính sách lương'],
   ],
 };
 
@@ -160,11 +233,20 @@ export function Sidebar({ view, setView, me, badges, collapsed }) {
   const [subTab, setSubTab] = useState(() => {
     const savedPayrollTab = localStorage.getItem('hocba_payroll_tab') || 'batches';
     return {
-      attendance: localStorage.getItem('hocba_att_tab') || 'mgr',
+      attendance: localStorage.getItem('hocba_att_tab') || (me?.workflow?.attendance === 'self' ? 'me' : 'mgr'),
       payroll: savedPayrollTab === 'config' ? 'flexible' : savedPayrollTab === 'banks' ? 'bank_config' : savedPayrollTab,
     };
   });
 
+  useEffect(() => {
+    const sync = ({detail}) => {
+      if (!SUB_NAV[detail?.view]) return;
+      setExpanded(prev => ({...prev, [detail.view]:true}));
+      setSubTab(prev => ({...prev, [detail.view]:detail.tab}));
+    };
+    window.addEventListener('hocba:subtab', sync);
+    return () => window.removeEventListener('hocba:subtab', sync);
+  }, []);
   const toggleGroup = (id) => {
     if (view === id) {
       setExpanded((prev) => ({ ...prev, [id]: !prev[id] }));
@@ -175,11 +257,12 @@ export function Sidebar({ view, setView, me, badges, collapsed }) {
   };
 
   const pickSub = (parentId, subId) => {
-    setSubTab((prev) => ({ ...prev, [parentId]: subId }));
-    if (parentId === 'attendance') localStorage.setItem('hocba_att_tab', subId);
-    if (parentId === 'payroll') localStorage.setItem('hocba_payroll_tab', subId);
-    setView(parentId);
-    window.dispatchEvent(new CustomEvent('hocba:subtab', { detail: { view: parentId, tab: subId } }));
+    const targetView = parentId === 'myAttendance' ? 'attendance' : parentId;
+    setSubTab((prev) => ({ ...prev, [targetView]: subId }));
+    if (targetView === 'attendance') localStorage.setItem('hocba_att_tab', subId);
+    if (targetView === 'payroll') localStorage.setItem('hocba_payroll_tab', subId);
+    setView(targetView);
+    window.dispatchEvent(new CustomEvent('hocba:subtab', { detail: { view: targetView, tab: subId } }));
   };
   return (
     <>
@@ -203,7 +286,23 @@ export function Sidebar({ view, setView, me, badges, collapsed }) {
             <div className="nav-label">{grp.sec}</div>
             {grp.items.map((it) => {
               const n = (badges && badges[it.id]) || 0;
-              const hasSubs = !collapsed && me?.canManage && !!SUB_NAV[it.id];
+              const w=me.workflow;
+              const isGiaovuOnly = !!(w?.attendance === 'teachers' || (me?.isGiaovu && !me?.isAdmin && !me?.isHrManager));
+              const isTeamOnly = w?.attendance === 'team';
+              const isCompanyAtt = w?.attendance === 'company';
+              const isTpns = isCompanyAtt && !!w?.lock;
+              const isHcns = isCompanyAtt && !w?.lock;
+              const hasDirectTabs = isGiaovuOnly || isTeamOnly || isCompanyAtt;
+              const isTeacherSelf = !!(me?.isTeacher || (me?.name || '').toLowerCase().includes('giảng viên') || me?.login === 'giangvien@hocba.vn');
+              const subs=it.id==='attendance'
+                ? (w && w.attendance!=='self'
+                  ? (isGiaovuOnly ? SUB_NAV.attendanceGiaovu : isTeamOnly ? SUB_NAV.attendanceTeam : isTpns ? SUB_NAV.attendanceTpns : isHcns ? SUB_NAV.attendanceHcns : SUB_NAV.attendance)
+                  : (isTeacherSelf ? SUB_NAV.attendanceTeacher : SUB_NAV.attendanceSelf)) :
+                it.id==='myAttendance' ? SUB_NAV.myAttendance :
+                it.id==='payroll' && w?.payroll==='prepare'? SUB_NAV.payroll :
+                it.id==='payroll' && w?.payroll==='approve' ? [['batches','Duyệt lương và chi trả']] :
+                it.id==='payroll' && w?.payroll==='transfer'? [['bank','Lập file chi lương']] : [];
+              const hasSubs = !collapsed && subs.length>0;
               const isOpen = hasSubs && !!expanded[it.id];
               return (
                 <div key={it.id}>
@@ -227,9 +326,9 @@ export function Sidebar({ view, setView, me, badges, collapsed }) {
                   </button>
                   {isOpen && (
                     <div className="nav-sub-list">
-                      {SUB_NAV[it.id].map(([sid, slabel]) => (
+                      {subs.map(([sid, slabel]) => (
                         <button key={sid} type="button"
-                          className={'nav-sub-item' + (view === it.id && subTab[it.id] === sid ? ' active' : '')}
+                          className={'nav-sub-item' + ((view === it.id || (it.id === 'myAttendance' && view === 'attendance')) && menuSection(it.id === 'myAttendance' ? 'attendance' : it.id, subTab[it.id === 'myAttendance' ? 'attendance' : it.id], hasDirectTabs) === sid ? ' active' : '')}
                           onClick={() => pickSub(it.id, sid)}>
                           {slabel}
                         </button>
@@ -249,7 +348,7 @@ export function Sidebar({ view, setView, me, badges, collapsed }) {
             <div className="t" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
               {me ? me.name : 'Học Bá Education'}
             </div>
-            <div className="s">{me ? me.roleLabel : '360 Giải Phóng'}</div>
+            <div className="s">{(me?.workflow?.title && ['attendance','payroll','attendanceConfig'].includes(view)) ? me.workflow.title : me ? me.roleLabel : '360 Giải Phóng'}</div>
           </div>
           {/* Nút đăng xuất đã dời lên topbar (góc phải) — ở đây chỉ còn thông tin
               tài khoản, tránh 2 nút cùng chức năng. Riêng Đổi mật khẩu vẫn ở

@@ -7,18 +7,39 @@ import react from '@vitejs/plugin-react';
 // Build: npm run build → custom-addons/hocba_hrm/static/spa/, Odoo serve
 //        qua route /hocba-hrm (controllers/main.py).
 export default defineConfig({
-  plugins: [react()],
+  plugins: [
+    react(),
+    {
+      name: 'redirect-hocba-hrm',
+      configureServer(server) {
+        server.middlewares.use((req, res, next) => {
+          if (req.url === '/hocba-hrm' || req.url === '/hocba-hrm/' || req.url === '/') {
+            res.writeHead(302, { Location: '/hocba_hrm/static/spa/' });
+            res.end();
+            return;
+          }
+          next();
+        });
+      },
+    },
+  ],
+  // Keep the dev server's React modules together across hot updates.
+  cacheDir: 'node_modules/.vite-hocba',
+  resolve: { dedupe: ['react', 'react-dom'] },
+  optimizeDeps: {
+    include: ['react', 'react-dom', 'react-dom/client', 'react/jsx-runtime', 'react/jsx-dev-runtime'],
+  },
   base: '/hocba_hrm/static/spa/',
   server: {
     proxy: {
-      '/hocba-hrm/api': { target: 'http://127.0.0.1:8070', changeOrigin: false },
-      '/hocba/payroll': { target: 'http://127.0.0.1:8070', changeOrigin: false },
-      '/hocba-hrm': { target: 'http://127.0.0.1:8070', changeOrigin: false },
-      '/hocba_employees/static': { target: 'http://127.0.0.1:8070', changeOrigin: false },
-      '/web': { target: 'http://127.0.0.1:8070', changeOrigin: false },
-      '/odoo': { target: 'http://127.0.0.1:8070', changeOrigin: false },
-      '/jobs': { target: 'http://127.0.0.1:8070', changeOrigin: false },
-      '/website': { target: 'http://127.0.0.1:8070', changeOrigin: false },
+      '/hocba-hrm/api': { target: 'http://127.0.0.1:8077', changeOrigin: false },
+      '/hocba/payroll': { target: 'http://127.0.0.1:8077', changeOrigin: false },
+      '/hocba-hrm': { target: 'http://127.0.0.1:8077', changeOrigin: false },
+      '/hocba_employees/static': { target: 'http://127.0.0.1:8077', changeOrigin: false },
+      '/web': { target: 'http://127.0.0.1:8077', changeOrigin: false },
+      '/odoo': { target: 'http://127.0.0.1:8077', changeOrigin: false },
+      '/jobs': { target: 'http://127.0.0.1:8077', changeOrigin: false },
+      '/website': { target: 'http://127.0.0.1:8077', changeOrigin: false },
     },
   },
   build: {

@@ -636,6 +636,7 @@ class HbPayslip(models.Model):
     )
 
     # ── KPI Sale Levels & Dynamic Bonus/Penalty ──────────────────────────────
+    x_kpi_result = fields.Json(copy=False, readonly=True)
     x_kpi_score = fields.Float(
         string='Điểm KPI tháng', default=1.0, digits=(8, 2),
         help='Điểm/chỉ số KPI đạt được trong tháng của nhân viên (mặc định 1.0)',
@@ -686,7 +687,7 @@ class HbPayslip(models.Model):
                 if l.code in ('tong_thu_nhap', 'thuc_lanh')
             }
             rec.gross_amount = amounts.get('tong_thu_nhap', 0)
-            rec.net_amount   = max(0.0, amounts.get('thuc_lanh', 0))
+            rec.net_amount   = amounts.get('thuc_lanh', 0)
 
     @api.model_create_multi
     def create(self, vals_list):
@@ -727,6 +728,7 @@ class HbPayslip(models.Model):
                 )
                 _presorted_rules = list(prefetched_rules)
 
+        self._check_payroll_edit()
         for slip in self:
             slip._ensure_draft_state()
             contract = slip._resolve_contract()
@@ -742,7 +744,7 @@ class HbPayslip(models.Model):
                 LevelModel = self.env['hb.sale.salary.level'].sudo()
                 matched_level = LevelModel.search([
                     ('active', '=', True),
-                    ('kpi_target', '<=', slip.x_kpi_score or 1.0)
+                    ('kpi_target', '<=', slip.x_kpi_score)
                 ], order='kpi_target desc, sequence desc', limit=1)
 
                 if not matched_level:
@@ -780,6 +782,27 @@ class HbPayslip(models.Model):
                     matching_allowance += cfg.amount
             slip.x_role_allowance_amount = matching_allowance
 
+            kpi = slip.x_kpi_result or {}
+            if kpi.get('base') is not None and is_official:
+                base_wage_override = kpi['base']
+            settings = self.env['hb.employee.salary.override'].sudo().search([
+                ('employee_id','=',slip.employee_id.id),('effective_date','<=',slip.date_to)
+            ],order='effective_date desc,id desc')
+            if settings and settings[0].structure_mode in ('office','hybrid'):
+                credits = self.env['hocba.attendance'].sudo().search([
+                    ('employee_id','=',slip.employee_id.id),('date','>=',slip.date_from),
+                    ('date','<=',slip.date_to),('work_credit','>',0)])
+                days = [(att.date,att.work_credit) for att in credits] or [(slip.date_to,1)]
+                fallback = base_wage_override if base_wage_override is not None else slip.employee_id.version_id.wage
+                wage = extra = 0
+                for day,weight in days:
+                    rate = next((r for r in settings if r.effective_date <= day),None)
+                    wage += weight * (rate.base_salary * rate.pay_ratio/100 if rate else fallback)
+                    extra += weight * (rate.custom_allowance if rate else 0)
+                units = sum(w for day,w in days)
+                base_wage_override = round(wage/units)
+                slip.x_role_allowance_amount += round(extra/units)
+
             # Clear old lines
             slip.line_ids.unlink()
 
@@ -791,7 +814,7 @@ class HbPayslip(models.Model):
                 if hasattr(localdict.get('contract'), 'wage_base'):
                     localdict['contract_wage'] = base_wage_override
             localdict['role_allowance'] = slip.x_role_allowance_amount
-            localdict['bonus_extra'] = slip.x_bonus_extra or 0.0
+            localdict['bonus_extra'] = (slip.x_bonus_extra or 0.0) + kpi.get('amount',0)
             localdict['penalty_amount'] = slip.x_penalty_amount or 0.0
             _rules_order = localdict['_rules_order']
             _rules_pos   = localdict['_rules_pos']
@@ -863,6 +886,9 @@ class HbPayslip(models.Model):
             # Finalize slip
             write_vals = {
                 'x_teaching_computed': True,
+                'x_email_sent': False, 'x_email_sent_date': False,
+                'x_confirm_deadline': False, 'x_confirmed_date': False,
+                'x_auto_confirm': False,
                 'x_compute_warnings': '\n'.join(warnings) if warnings else False,
             }
             if structure:
@@ -927,12 +953,8 @@ class HbPayslip(models.Model):
                 )
                 prefetched_rules = None
 
-        # 🚀 Xóa các dòng chi tiết lương cũ của các phiếu CHƯA LƯU LỊCH SỬ (state != 'close')
-        slips_to_clear = self.filtered(lambda s: not s.payslip_run_id or s.payslip_run_id.state != 'close')
-        old_lines = slips_to_clear.mapped('line_ids')
-        if old_lines:
-            old_lines.unlink()
-
+        # action_compute_sheet replaces lines inside each slip's savepoint.
+        # Keep the existing lines intact when the period or the calculation is rejected.
         computed = 0
         errors = []
         for slip in self:
@@ -944,10 +966,12 @@ class HbPayslip(models.Model):
                 # (tong_thu_nhap, thuc_lanh), gây topo cycle và cộng lương hai lần.
                 # Khi caller không cung cấp bộ rule đồng nhất, để từng phiếu tự
                 # resolve đúng structure theo hợp đồng/hình thức làm việc.
-                if prefetched_rules is None:
-                    slip.action_compute_sheet()
-                else:
-                    slip.action_compute_sheet(prefetched_rules=prefetched_rules)
+                # A failed recomputation must not delete the previous lines.
+                with self.env.cr.savepoint():
+                    if prefetched_rules is None:
+                        slip.action_compute_sheet()
+                    else:
+                        slip.action_compute_sheet(prefetched_rules=prefetched_rules)
                 computed += 1
             except Exception as e:
                 _logger.warning('❌ [PAYROLL COMPUTE ERROR] Lỗi tính phiếu %s (%s): %s', slip.number, emp_name, e)
@@ -1042,6 +1066,14 @@ class HbPayslip(models.Model):
         return cache
 
     # ── Resolve helpers ──────────────────────────────────────────────────────
+    def _check_payroll_edit(self):
+        for batch in self.mapped('payslip_run_id'):
+            if batch.state != 'draft':
+                raise UserError('Chỉ sửa phiếu trong kỳ nháp.')
+        for month, year in {(s.date_from.month, s.date_from.year) for s in self}:
+            if not self.env['hb.payslip.run']._locked_period(month, year):
+                raise UserError('Cần khóa bảng công trước khi tính lương.')
+
     def _ensure_draft_state(self):
         self.ensure_one()
         if self.state not in ('draft', 'verify'):
@@ -1175,7 +1207,9 @@ class HbPayslip(models.Model):
 
         elif rule.amount_type == 'lookup':
             key = (self.employee_id.id, rule.lookup_source, rule.lookup_field)
-            if prefetched_lookups is not None and key in prefetched_lookups:
+            if rule.lookup_source == 'employee' and rule.lookup_field == 'wage' and 'base_wage_override' in localdict:
+                amount = localdict['base_wage_override']
+            elif prefetched_lookups is not None and key in prefetched_lookups:
                 amount = float(prefetched_lookups[key])
             else:
                 amount = self._compute_lookup(rule)
@@ -1275,6 +1309,8 @@ class HbPayslip(models.Model):
 
     def action_payslip_done(self):
         for rec in self:
+            if rec.payslip_run_id and rec.payslip_run_id.state != 'approved':
+                raise UserError('Cần phê duyệt kỳ lương trước khi hoàn tất phiếu.')
             if rec.state not in ('draft', 'verify'):
                 raise UserError(_('Chỉ hoàn tất phiếu ở trạng thái Nháp hoặc Chờ xác nhận.'))
             if not rec.x_teaching_computed:
@@ -1283,12 +1319,16 @@ class HbPayslip(models.Model):
 
     def action_payslip_cancel(self):
         for rec in self:
+            if rec.payslip_run_id and rec.payslip_run_id.state != 'draft':
+                raise UserError('Chỉ hủy phiếu trong kỳ nháp.')
             if rec.state not in ('draft', 'verify'):
                 raise UserError(_('Chỉ hủy được phiếu lương ở trạng thái Nháp hoặc Chờ xác nhận.'))
             rec.state = 'cancel'
 
     def action_reset_to_draft(self, reason=None):
         for rec in self:
+            if rec.payslip_run_id and rec.payslip_run_id.state != 'draft':
+                raise UserError('Không được sửa phiếu của kỳ đã trình duyệt hoặc đã khóa.')
             if rec.state != 'done':
                 raise UserError(_('Chỉ reset phiếu ở trạng thái Hoàn tất.'))
             if not self.env.user.has_group('hr.group_hr_manager'):
@@ -1318,6 +1358,8 @@ class HbPayslip(models.Model):
             ('x_confirm_deadline', '<=', now),
             ('x_confirm_deadline', '!=', False),
             ('x_email_sent', '=', True),
+            ('x_email_sent_date','!=',False),
+            ('payslip_run_id.state','=','draft'),
             ('state', 'in', ('draft', 'verify')),
         ])
         if not expired:
@@ -1328,9 +1370,16 @@ class HbPayslip(models.Model):
             len(expired),
         )
         for slip in expired:
+            self.env.cr.execute('SELECT id FROM hb_payslip WHERE id=%s FOR UPDATE',[slip.id])
+            slip.invalidate_recordset()
+            if (slip.x_employee_confirm != 'pending' or not slip.x_email_sent or not slip.x_email_sent_date
+                    or not slip.x_confirm_deadline or not slip.x_email_sent_date < slip.x_confirm_deadline <= now
+                    or slip.payslip_run_id.state != 'draft' or slip.state not in ('draft','verify')):
+                continue
             slip.write({
                 'x_employee_confirm': 'confirmed',
                 'x_confirmed_date': now,
+                'x_auto_confirm': True,
             })
             slip.message_post(
                 body=_(
@@ -1346,6 +1395,15 @@ class HbPayslip(models.Model):
     # ═════════════════════════════════════════════════════════════════════════
     # EMAIL — send payslip to employee
     # ═════════════════════════════════════════════════════════════════════════
+    def _check_sendable(self):
+        self._check_payroll_edit()
+        for slip in self:
+            net = slip.line_ids.filtered(lambda l: l.code == 'thuc_lanh')
+            if (slip.payslip_run_id.company_id != self.env.company or not slip.x_teaching_computed
+                    or len(net) != 1 or net.amount < 0 or not slip.employee_id.work_email
+                    or slip.x_email_sent or slip.x_employee_confirm != 'pending'):
+                raise UserError('Phiếu chưa đủ điều kiện gửi hoặc đã gửi.')
+
     def action_send_payslip_mail(self):
         """Send payslip email to employee with public view link."""
         ICP      = self.env['ir.config_parameter'].sudo()
@@ -1377,10 +1435,12 @@ class HbPayslip(models.Model):
 
             # Calculate confirm deadline from config — BEFORE rendering
             confirm_days = int(
-                ICP.get_param('hocba_payroll.confirm_period_days', '3')
+                ICP.get_param('hocba_payroll.confirm_period_days', '2')
             )
             deadline = fields.Datetime.now() + timedelta(days=confirm_days)
-            tpl_vars['deadline'] = deadline.strftime('%d/%m/%Y %H:%M')
+            tpl_vars['deadline'] = fields.Datetime.context_timestamp(
+                slip.with_context(tz='Asia/Ho_Chi_Minh'), deadline
+            ).strftime('%d/%m/%Y %H:%M')
 
             subject   = self._render_mail_tpl(
                 subject_tpl or 'Bảng lương tháng {month}/{year} — {employee_name}',
@@ -1395,10 +1455,12 @@ class HbPayslip(models.Model):
                 'subject':     subject,
                 'email_to':    email_to,
                 'body_html':   body_html,
-                'auto_delete': True,
+                'auto_delete': False,
             }
             mail = self.env['mail.mail'].sudo().create(mail_vals)
-            mail.send()
+            mail.send(raise_exception=True)
+            if mail.state != 'sent':
+                raise UserError('Không gửi được phiếu lương.')
 
             slip.write({
                 'x_email_sent':         True,

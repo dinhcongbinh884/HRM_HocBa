@@ -52,6 +52,8 @@ class BankFile(models.Model):
         digits=(16, 0),
         readonly=True,
     )
+    failed_slips = fields.Json(copy=False,readonly=True)
+    transfer_rows = fields.Json(readonly=True,copy=False,groups='hr.group_hr_manager,base.group_system')
     record_count = fields.Integer(
         string='Số dòng',
         readonly=True,
@@ -81,6 +83,20 @@ class BankFile(models.Model):
                 raise UserError(_('Chỉ đánh dấu uploaded khi state = generated.'))
             rec.state = 'uploaded'
 
+    def _settle(self, failed):
+        self.ensure_one()
+        if self.state != 'uploaded' or not self.transfer_rows:
+            raise UserError('Chỉ ghi nhận kết quả sau khi gửi ngân hàng.')
+        ids={r['slip_id'] for r in self.transfer_rows}
+        if not isinstance(failed,list) or any(type(i)!=int or i not in ids for i in failed):
+            raise UserError('Danh sách chuyển không thành công không hợp lệ.')
+        self.failed_slips=sorted(set(failed))
+        self.action_mark_confirmed()
+        self.message_post(body='Đã đối chiếu ngân hàng. Số khoản chưa chi: %d.' % len(set(failed)))
+
+    def _paid_rows(self):
+        return [r for r in self.transfer_rows or [] if self.state=='confirmed' and r['slip_id'] not in (self.failed_slips or [])]
+
     def action_mark_confirmed(self):
         for rec in self:
             if rec.state != 'uploaded':
@@ -104,7 +120,9 @@ class BankFile(models.Model):
             'payment_date': str(self.payment_date),
             'total_amount': self.total_amount,
             'record_count': self.record_count,
-            'state': self.state,
+            'state': self.state, 'fixed_list':bool(self.transfer_rows),
+            'failed_count':len(self.failed_slips or []),
+            'paid_amount':sum(r['net_amount'] for r in self._paid_rows()),
             'generated_by': self.generated_by.name,
             'generated_at': str(self.generated_at),
             'download_url': f'/web/content/{self.attachment_id.id}' if self.attachment_id else None,

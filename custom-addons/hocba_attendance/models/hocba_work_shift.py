@@ -46,6 +46,39 @@ class WorkShift(models.Model):
 
     _OT_RATE = {'100': 1.0, '150': 1.5, '200': 2.0, '300': 3.0}
 
+    def _level_on(self, day):
+        self.ensure_one()
+        if self.shift_type == 'ctv':
+            return '100'
+        cal = self.employee_id.resource_calendar_id or self.employee_id.company_id.resource_calendar_id
+        midnight = fields.Datetime.to_datetime(day) - timedelta(hours=7)
+        if self.env['resource.calendar.leaves'].sudo().search_count([
+                ('resource_id', '=', False), ('calendar_id', 'in', [False, cal.id]),
+                ('company_id', 'in', [False, self.employee_id.company_id.id]),
+                ('date_from', '<', midnight + timedelta(days=1)), ('date_to', '>', midnight)], limit=1):
+            return '300'
+        work = cal.attendance_ids.filtered(lambda r: not r.display_type and r.day_period != 'lunch'
+            and (not getattr(r,'date_from',None) or r.date_from <= day) and (not getattr(r,'date_to',None) or r.date_to >= day))
+        return '150' if (str(day.weekday()) in work.mapped('dayofweek') if work else day.weekday() < 5) else '200'
+
+    def _validate_schedule(self):
+        for rec in self:
+            if rec.state not in ('pending', 'approved'):
+                continue
+            day = (rec.start + timedelta(hours=7)).date()
+            last = (rec.end + timedelta(hours=7, microseconds=-1)).date()
+            self.env.cr.execute('SELECT id FROM hr_employee WHERE id=%s FOR UPDATE', [rec.employee_id.id])
+            if self.sudo().search_count([('employee_id','=',rec.employee_id.id), ('id','!=',rec.id),
+                    ('state','in',['approved','pending']), ('start','<',rec.end), ('end','>',rec.start)], limit=1):
+                raise ValidationError('Ca trùng giờ với ca đã duyệt hoặc đang chờ duyệt.')
+            for date in {day,last}:
+                if self.env['hb.attendance.period'].sudo().search_count([
+                        ('month','=',date.month), ('year','=',date.year), ('state','=','locked')]):
+                    raise ValidationError('Kỳ công đã khóa. Hãy lập điều chỉnh.')
+            level = rec._level_on(day)
+            if rec.ot_level != level:
+                super(WorkShift, rec).write({'ot_level': level})
+
     @api.depends('ot_level')
     def _compute_rate(self):
         for rec in self:
@@ -115,6 +148,7 @@ class WorkShift(models.Model):
     @api.model_create_multi
     def create(self, vals_list):
         recs = super().create(vals_list)
+        recs._validate_schedule()
         for rec in recs:
             if rec.state == 'pending':
                 rec._notify_managers()
@@ -123,6 +157,8 @@ class WorkShift(models.Model):
     def write(self, vals):
         old_states = {r.id: r.state for r in self}
         res = super().write(vals)
+        if {'start','end','employee_id','state','ot_level','shift_type'} & vals.keys():
+            self._validate_schedule()
         if 'state' in vals:
             for rec in self:
                 if old_states[rec.id] == 'pending' and vals['state'] != 'pending':

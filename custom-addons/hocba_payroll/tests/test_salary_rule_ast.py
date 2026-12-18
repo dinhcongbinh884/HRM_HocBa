@@ -15,6 +15,9 @@ class TestSalaryRuleAST(TransactionCase):
 
     def setUp(self):
         super().setUp()
+        self.env['hb.attendance.period'].sudo().create({
+            'month': 8, 'year': 2026, 'state': 'locked',
+        })
         self.Employee = self.env['hr.employee'].sudo()
         self.Contract = self.env['hb.contract'].sudo()
         self.Payslip = self.env['hb.payslip'].sudo()

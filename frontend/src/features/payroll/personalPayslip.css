@@ -1,0 +1,9 @@
+
+.stitch-slip{background:#f6faf6;color:#181d1a;font-family:Inter,sans-serif;width:100%}
+.stitch-slip *, .stitch-slip *::before,.stitch-slip *::after{box-sizing:border-box;border-style:solid;border-width:0}
+.stitch-slip :where(h1,h2,h3,p){margin:0}
+.stitch-slip button{cursor:pointer}
+.stitch-slip .period-item[aria-pressed=true]{background:#f0f5f0}
+.stitch-slip [hidden]{display:none!important}
+
+@tailwind utilities;

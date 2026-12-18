@@ -38,7 +38,7 @@ export default function Login({ onSuccess }) {
           // Ghi cứng 'neondb' như trước thì mọi DB khác (local, demo) đều
           // báo sai mật khẩu dù mật khẩu đúng.
           params: {
-            db: window.__HB_DB__ || 'neondb',
+            db: window.__HB_DB__ || 'hb7',
             login: login.trim(),
             password,
           },

@@ -1,5 +1,5 @@
 /* Form gửi đơn sửa chấm công (Gói 3). Chỉ mở từ một bản ghi chấm công có sẵn
-   (AttendanceDrawer truyền attendanceId + requestDate). Không hỗ trợ ngày trống. */
+   (AttendanceDrawer truyền attendanceId + requestDate). */
 import { useState } from 'react';
 import Modal from '../../components/Modal';
 import Icon from '../../components/Icon';
@@ -22,7 +22,7 @@ export default function RequestForm({ attendanceId, requestDate, checkIn, checkO
   const [err, setErr] = useState(null);
 
   async function submit() {
-    if (!attendanceId) { setErr('Đơn phải gắn với một bản ghi chấm công.'); return; }
+    if (!form.requestDate || !form.checkIn || !form.checkOut) { setErr('Nhập ngày, giờ vào và giờ ra thực tế.'); return; }
     if (!form.reason.trim()) { setErr('Vui lòng nhập lý do.'); return; }
     if (form.checkIn && form.checkOut && form.checkOut <= form.checkIn) {
       setErr('Giờ ra đề xuất phải sau giờ vào đề xuất.');
@@ -46,34 +46,53 @@ export default function RequestForm({ attendanceId, requestDate, checkIn, checkO
 
   return (
     <Modal onClose={onClose}>
-      <div className="drawer-head" style={{ background: 'linear-gradient(120deg,var(--red-50),#fff)' }}>
-        <h2 style={{ margin: 0, fontSize: 18, fontWeight: 800, flex: 1 }}>
-          Gửi đơn sửa chấm công
-        </h2>
-        <button className="icon-btn" onClick={onClose}><Icon name="x" size={20} /></button>
-      </div>
-      <div style={{ padding: '20px 24px', display: 'flex', flexDirection: 'column', gap: 12 }}>
-        <label style={{ fontSize: 12.5 }}>Ngày công
-          <input type="date" className="sel" value={form.requestDate} disabled
-            onChange={(e) => setForm({ ...form, requestDate: e.target.value })} />
-        </label>
-        <label style={{ fontSize: 12.5 }}>Giờ vào đề xuất
-          <input type="time" className="sel" value={form.checkIn}
-            onChange={(e) => setForm({ ...form, checkIn: e.target.value })} />
-        </label>
-        <label style={{ fontSize: 12.5 }}>Giờ ra đề xuất
-          <input type="time" className="sel" value={form.checkOut}
-            onChange={(e) => setForm({ ...form, checkOut: e.target.value })} />
-        </label>
-        <label style={{ fontSize: 12.5 }}>Lý do
-          <textarea className="sel" rows={3} value={form.reason}
-            onChange={(e) => setForm({ ...form, reason: e.target.value })} />
-        </label>
-        {err && <div style={{ color: 'var(--red-600)', fontSize: 12.5 }}>{err}</div>}
-        <div style={{ display: 'flex', gap: 10 }}>
-          <button className="btn btn-primary btn-sm" disabled={busy} onClick={submit}>Gửi đơn</button>
-          <button className="btn btn-ghost btn-sm" disabled={busy} onClick={onClose}>Hủy</button>
+      <div className="drawer-head" style={{ background: '#F0F5F0', borderBottom: '1px solid #BDC9C2', padding: '18px 24px', alignItems: 'flex-start' }}>
+        <div style={{ flex: 1 }}>
+          <h2 style={{ margin: 0, fontSize: 17, fontWeight: 700, color: '#181D1A' }}>
+            {attendanceId ? 'Gửi đơn sửa chấm công' : 'Bổ sung ngày quên chấm công'}
+          </h2>
+          <p style={{ margin: '3px 0 0', fontSize: 13, color: '#3E4944' }}>
+            Điền ngày công, giờ vào/ra thực tế và lý do giải trình để quản lý phê duyệt
+          </p>
         </div>
+        <button type="button" className="icon-btn" onClick={onClose} aria-label="Đóng"><Icon name="x" size={18} /></button>
+      </div>
+
+      <div style={{ padding: '20px 24px', display: 'flex', flexDirection: 'column', gap: 16 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <label htmlFor="rf-date" style={{ fontSize: 13, fontWeight: 600, color: '#181D1A' }}>Ngày công</label>
+          <input id="rf-date" type="date" className="sel" style={{ width: '100%', height: 40 }} value={form.requestDate} disabled={!!attendanceId}
+            onChange={(e) => setForm({ ...form, requestDate: e.target.value })} />
+        </div>
+
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <label htmlFor="rf-in" style={{ fontSize: 13, fontWeight: 600, color: '#181D1A' }}>Giờ vào thực tế</label>
+            <input id="rf-in" type="time" className="sel" style={{ width: '100%', height: 40 }} value={form.checkIn}
+              onChange={(e) => setForm({ ...form, checkIn: e.target.value })} />
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <label htmlFor="rf-out" style={{ fontSize: 13, fontWeight: 600, color: '#181D1A' }}>Giờ ra thực tế</label>
+            <input id="rf-out" type="time" className="sel" style={{ width: '100%', height: 40 }} value={form.checkOut}
+              onChange={(e) => setForm({ ...form, checkOut: e.target.value })} />
+          </div>
+        </div>
+
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <label htmlFor="rf-reason" style={{ fontSize: 13, fontWeight: 600, color: '#181D1A' }}>Lý do</label>
+          <textarea id="rf-reason" className="sel" style={{ width: '100%', padding: '10px 12px', resize: 'vertical' }} rows={3}
+            placeholder="Nhập lý do quên chấm công / cần điều chỉnh giờ..."
+            value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} />
+        </div>
+
+        {err && <div style={{ padding: '8px 12px', borderRadius: 8, background: '#FFDAD6', color: '#93000A', fontSize: 13, fontWeight: 500 }}>{err}</div>}
+      </div>
+
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 24px', borderTop: '1px solid #BDC9C2', background: '#F6FAF6' }}>
+        <button type="button" className="btn btn-ghost" disabled={busy} onClick={onClose}>Hủy</button>
+        <button type="button" className="btn btn-primary" disabled={busy} onClick={submit}>
+          {busy ? 'Đang gửi…' : 'Gửi đơn'}
+        </button>
       </div>
     </Modal>
   );

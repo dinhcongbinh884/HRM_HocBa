@@ -1,0 +1,341 @@
+/* Stitch Employee Design System — Học Bá HRM (Chấm công cá nhân)
+   Tokens: Emerald #005F49, Sage #C6EBDA, Surface #F6FAF6, Be Vietnam Pro / Inter / IBM Plex Mono */
+
+.emp-stitch {
+  --st-primary: #005F49;
+  --st-primary-hover: #0D7A5F;
+  --st-on-primary: #FFFFFF;
+  --st-secondary-bg: rgba(198, 235, 218, 0.35);
+  --st-secondary-solid: #C6EBDA;
+  --st-on-secondary: #4A6B5E;
+  --st-accent: #E67E22;
+  --st-success: #15803D;
+  --st-success-bg: #DCFCE7;
+  --st-on-success: #14532D;
+  --st-warning: #B45309;
+  --st-warning-bg: #FEF3C7;
+  --st-on-warning: #78350F;
+  --st-error: #BA1A1A;
+  --st-error-bg: #FFDAD6;
+  --st-on-error: #93000A;
+  --st-bg: #F6FAF6;
+  --st-surface: #FFFFFF;
+  --st-surface-low: #F0F5F0;
+  --st-surface-mid: #EBEFEB;
+  --st-ink: #181D1A;
+  --st-ink-sub: #3E4944;
+  --st-muted: #6E7A74;
+  --st-border: #BDC9C2;
+  --st-font-display: 'Inter', sans-serif;
+  --st-font-body: 'Inter', sans-serif;
+  --st-font-mono: 'Inter', sans-serif;
+
+  font-family: var(--st-font-body);
+  color: var(--st-ink);
+  background: var(--st-bg);
+  min-height: calc(100vh - 64px);
+  padding: 24px !important;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.emp-stitch h1, .emp-stitch h2, .emp-stitch h3 {
+  font-family: var(--st-font-display);
+  color: var(--st-ink);
+  margin: 0;
+}
+
+.emp-stitch .st-mono {
+  font-family: var(--st-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Sub-navigation pill bar (exact Stitch nav) */
+.emp-stitch .st-subnav {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  background: var(--st-surface-low);
+  padding: 4px;
+  border-radius: 12px;
+  border: 1px solid var(--st-border);
+  width: fit-content;
+}
+
+.emp-stitch .st-subnav-btn {
+  padding: 7px 14px;
+  border-radius: 8px;
+  border: none;
+  background: transparent;
+  color: var(--st-ink-sub);
+  font-family: var(--st-font-body);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.emp-stitch .st-subnav-btn:hover {
+  color: var(--st-ink);
+  background: rgba(0, 95, 73, 0.06);
+}
+
+.emp-stitch .st-subnav-btn.active {
+  background: var(--st-primary);
+  color: var(--st-on-primary);
+  font-weight: 600;
+}
+
+/* Header block */
+.emp-stitch .st-page-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.emp-stitch .st-page-header h1 {
+  font-size: 24px;
+  line-height: 32px;
+  font-weight: 700;
+  letter-spacing: -0.25px;
+}
+
+.emp-stitch .st-page-header p {
+  margin: 4px 0 0;
+  font-size: 14px;
+  color: var(--st-ink-sub);
+}
+
+/* Cards */
+.emp-stitch .st-card {
+  background: var(--st-surface);
+  border: 1px solid var(--st-border);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.emp-stitch .st-card-pad {
+  padding: 18px 20px;
+}
+
+.emp-stitch .st-card-head {
+  padding: 14px 20px;
+  background: var(--st-surface-low);
+  border-bottom: 1px solid var(--st-border);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.emp-stitch .st-card-head h2 {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+/* KPI Grid (Soft Pastel 1px border, 16px radius, uppercase label — matching user's reference) */
+.emp-stitch .st-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+
+@media (max-width: 900px) {
+  .emp-stitch .st-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.emp-stitch .st-kpi {
+  border: 1px solid #EEF2F6;
+  border-radius: 16px;
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+  background: #FFFFFF;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+}
+
+.emp-stitch .st-kpi-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.emp-stitch .st-kpi.primary {
+  background: #FFFFFF;
+  border-color: #E2E8F0;
+}
+.emp-stitch .st-kpi.warning {
+  background: #FFFBEB;
+  border-color: #FEF3C7;
+}
+.emp-stitch .st-kpi.success {
+  background: #F0FDF4;
+  border-color: #DCFCE7;
+}
+.emp-stitch .st-kpi.accent {
+  background: #FEF2F2;
+  border-color: #FEE2E2;
+}
+
+.emp-stitch .st-kpi-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: #475569;
+}
+.emp-stitch .st-kpi.primary .st-kpi-label { color: #475569; }
+.emp-stitch .st-kpi.warning .st-kpi-label { color: #92400E; }
+.emp-stitch .st-kpi.success .st-kpi-label { color: #166534; }
+.emp-stitch .st-kpi.accent .st-kpi-label { color: #991B1B; }
+
+.emp-stitch .st-kpi-val {
+  font-family: var(--st-font-display);
+  font-size: 28px;
+  font-weight: 800;
+  color: #0F172A;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+.emp-stitch .st-kpi.warning .st-kpi-val { color: #D97706; }
+.emp-stitch .st-kpi.success .st-kpi-val { color: #15803D; }
+.emp-stitch .st-kpi.accent .st-kpi-val { color: #DC2626; }
+
+.emp-stitch .st-kpi-sub {
+  font-size: 12px;
+  color: #64748B;
+}
+.emp-stitch .st-kpi.primary .st-kpi-sub { color: #64748B; }
+.emp-stitch .st-kpi.warning .st-kpi-sub { color: #B45309; }
+.emp-stitch .st-kpi.success .st-kpi-sub { color: #16A34A; }
+.emp-stitch .st-kpi.accent .st-kpi-sub { color: #DC2626; }
+
+/* Badges */
+.emp-stitch .st-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.emp-stitch .st-badge.success { background: var(--st-success-bg); color: var(--st-on-success); }
+.emp-stitch .st-badge.warning { background: var(--st-warning-bg); color: var(--st-on-warning); }
+.emp-stitch .st-badge.error { background: var(--st-error-bg); color: var(--st-on-error); }
+.emp-stitch .st-badge.neutral { background: var(--st-surface-mid); color: var(--st-ink-sub); }
+
+/* Buttons */
+.emp-stitch .st-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid var(--st-border);
+  background: var(--st-surface);
+  color: var(--st-ink);
+  transition: all 0.15s ease;
+}
+.emp-stitch .st-btn:hover:not(:disabled) {
+  background: var(--st-surface-low);
+}
+.emp-stitch .st-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.emp-stitch .st-btn-primary {
+  background: var(--st-primary);
+  border-color: var(--st-primary);
+  color: var(--st-on-primary);
+}
+.emp-stitch .st-btn-primary:hover:not(:disabled) {
+  background: var(--st-primary-hover);
+  border-color: var(--st-primary-hover);
+}
+.emp-stitch .st-btn-danger {
+  background: var(--st-surface);
+  border-color: var(--st-error);
+  color: var(--st-error);
+}
+.emp-stitch .st-btn-danger:hover:not(:disabled) {
+  background: var(--st-error-bg);
+}
+
+/* Override generic .btn-primary inside .emp-stitch so nested components inherit Emerald #005F49 */
+.emp-stitch .btn-primary {
+  background: var(--st-primary) !important;
+  border-color: var(--st-primary) !important;
+  color: var(--st-on-primary) !important;
+}
+.emp-stitch .btn-primary:hover:not(:disabled) {
+  background: var(--st-primary-hover) !important;
+}
+
+/* Confirmation Banner (Bước 1) */
+.emp-stitch .st-banner {
+  background: var(--st-surface-low);
+  border: 1px solid var(--st-border);
+  border-radius: 12px;
+  padding: 16px 20px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+/* Stitch Table */
+.emp-stitch table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+.emp-stitch thead {
+  background: var(--st-surface-low);
+  border-bottom: 1px solid var(--st-border);
+}
+.emp-stitch thead th {
+  padding: 10px 16px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--st-ink-sub);
+  text-transform: none;
+}
+.emp-stitch tbody tr {
+  border-bottom: 1px solid rgba(189, 201, 194, 0.65);
+  transition: background 0.12s ease;
+}
+.emp-stitch tbody tr:hover {
+  background: var(--st-surface-low);
+}
+.emp-stitch tbody td {
+  padding: 12px 16px;
+  font-size: 13.5px;
+  color: var(--st-ink);
+}
+
+/* Check-in Hero Grid (Camera + Today Card) */
+.emp-stitch .st-checkin-grid {
+  display: grid;
+  grid-template-columns: 1.15fr 1fr;
+  gap: 16px;
+  align-items: stretch;
+}
+@media (max-width: 960px) {
+  .emp-stitch .st-checkin-grid {
+    grid-template-columns: 1fr;
+  }
+}

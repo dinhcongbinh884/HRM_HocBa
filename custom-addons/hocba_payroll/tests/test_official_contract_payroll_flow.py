@@ -8,6 +8,9 @@ from odoo.tests import TransactionCase, tagged
 class TestOfficialContractPayrollFlow(TransactionCase):
 
     def test_official_employee_is_paid_through_auto_contract(self):
+        self.env['hb.attendance.period'].sudo().create({
+            'month': 8, 'year': 2026, 'state': 'locked',
+        })
         employee = self.env['hr.employee'].sudo().create({
             'name': 'E2E Hợp đồng đến tính lương',
             'x_employee_code': 'E2E-HD-PAY-001',

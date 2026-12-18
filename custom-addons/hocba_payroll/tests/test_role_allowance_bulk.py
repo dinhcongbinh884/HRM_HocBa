@@ -12,6 +12,9 @@ class TestRoleAllowanceBulk(HttpCase):
 
     def setUp(self):
         super().setUp()
+        self.env['hb.attendance.period'].sudo().create({
+            'month': 8, 'year': 2026, 'state': 'locked',
+        })
         self.Employee = self.env['hr.employee'].sudo()
         self.Job = self.env['hr.job'].sudo()
         self.Batch = self.env['hb.payslip.run'].sudo()
@@ -58,6 +61,8 @@ class TestRoleAllowanceBulk(HttpCase):
             'payslip_run_id': batch.id,
         })
 
+        from .test_workflow_access import assign
+        assign(self.env,self.env.ref('base.user_admin'),'Trưởng phòng nhân sự','Nhân sự')
         self.authenticate('admin', 'admin')
         payload = json.dumps({
             'payslipIds': [slip.id],

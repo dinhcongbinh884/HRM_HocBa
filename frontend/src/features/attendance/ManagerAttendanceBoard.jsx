@@ -32,7 +32,7 @@ const ROLES = [
 function buildMonthOptions() {
   const opts = [];
   const now = new Date();
-  for (let i = -1; i <= 12; i += 1) {
+  for (let i = 0; i <= 71; i += 1) {
     const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
     const val = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
     opts.push([val, `Tháng ${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`]);
@@ -41,8 +41,8 @@ function buildMonthOptions() {
 }
 const MONTH_OPTIONS = buildMonthOptions();
 
-export default function ManagerAttendanceBoard({ search }) {
-  const [month, setMonth] = useState(currentMonth());
+export default function ManagerAttendanceBoard({ search, month, setMonth, onReview, issuesOnly }) {
+
   const [from, setFrom] = useState(firstDayOfMonth());
   const [to, setTo] = useState(lastDayOfMonth());
   const [useRange, setUseRange] = useState(false);
@@ -74,6 +74,7 @@ export default function ManagerAttendanceBoard({ search }) {
     const list = data?.rows || [];
     const q = (localQ || search || '').trim().toLowerCase();
     const filtered = list.filter((r) => {
+      if (issuesOnly && !(r.incomplete || r.totalMissing > 0)) return false;
       if (depFilter !== 'all' && r.depName !== depFilter) return false;
       if (!q) return true;
       return (r.empName || '').toLowerCase().includes(q)
@@ -89,7 +90,7 @@ export default function ManagerAttendanceBoard({ search }) {
       if (sortBy === 'ot_desc') return (Number(b.totalOt) || 0) - (Number(a.totalOt) || 0);
       return (a.empName || '').localeCompare(b.empName || '', 'vi');
     });
-  }, [data, localQ, search, depFilter, sortBy]);
+  }, [data, localQ, search, depFilter, sortBy, issuesOnly]);
 
   const kpi = useMemo(() => {
     const sumReg = rows.reduce((s, r) => s + (Number(r.totalRegular) || 0), 0);
@@ -229,6 +230,11 @@ export default function ManagerAttendanceBoard({ search }) {
         </div>
       </div>
 
+      {!onReview ? null : useRange ? <div className="month-next">Chọn một tháng để gửi xác nhận và khóa công.</div> :
+        <div className="month-next">
+          <span>Đối soát toàn kỳ {month.split('-').reverse().join('/')} trước khi tính lương</span>
+          <button type="button" className="btn btn-primary" onClick={onReview}>Xác nhận và khóa công →</button>
+        </div>}
       {err && <ErrorState message={err} onRetry={load} />}
       {!data && !err && <LoadingState label="Đang tải bảng chấm công…" />}
 
@@ -253,7 +259,7 @@ export default function ManagerAttendanceBoard({ search }) {
                   background: viewMode === 'matrix' ? '#FFFFFF' : 'transparent',
                   color: viewMode === 'matrix' ? '#4F46E5' : '#64748B',
                   boxShadow: viewMode === 'matrix' ? '0 1px 3px rgba(15,23,42,0.08)' : 'none',
-                }}>Bảng công 31 ngày</button>
+                }}>Bảng công {monthDays.length} ngày</button>
             </div>
           </div>
           {viewMode === 'matrix' ? (
@@ -288,7 +294,7 @@ export default function ManagerAttendanceBoard({ search }) {
                     <tr key={`m-${r.empId}`} style={{ cursor: 'pointer' }} onClick={() => setSelEmp({ emp: r, month })}>
                       <td style={{ textAlign: 'center', color: '#64748B' }}>{(safePage - 1) * PAGE_SIZE + idx + 1}</td>
                       <td>
-                        <div style={{ fontWeight: 600, color: '#0F172A', whiteSpace: 'nowrap' }}>{r.empName}</div>
+                        <div style={{ fontWeight: 600, color: '#0F172A', whiteSpace: 'nowrap' }}>{r.empName}{r.incomplete>0 && <div style={{fontSize:12,color:'#b45309'}}>Thiếu giờ vào/ra · {r.incomplete} ngày</div>}</div>
                         <div className="muted mono" style={{ fontSize: 11 }}>{r.code}</div>
                       </td>
                       <td style={{ whiteSpace: 'nowrap', color: '#475569' }}>{r.depName || '—'}</td>
@@ -296,7 +302,7 @@ export default function ManagerAttendanceBoard({ search }) {
                         const cellDate = `${month}-${String(md.day).padStart(2, '0')}`;
                         const isFuture = cellDate > new Date().toISOString().slice(0, 10);
                         const dayRec = r.daysMap?.[cellDate] || r.daily?.[md.day];
-                        const val = dayRec?.credit ?? (dayRec ? 1 : null);
+                        const val = dayRec?.credit ?? null;
                         const isMiss = dayRec?.missing || dayRec?.status === 'missing';
                         const isLeave = dayRec?.leave || dayRec?.status === 'leave';
                         let label = md.isSun ? '' : isFuture ? '' : '—';
@@ -343,7 +349,7 @@ export default function ManagerAttendanceBoard({ search }) {
                       <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                         <Avatar emp={{ id: r.empId, name: r.empName, hasImg: false }} />
                         <div style={{ minWidth: 0 }}>
-                          <div style={{ fontWeight: 600, color: '#0F172A', whiteSpace: 'nowrap' }}>{r.empName}</div>
+                          <div style={{ fontWeight: 600, color: '#0F172A', whiteSpace: 'nowrap' }}>{r.empName}{r.incomplete>0 && <div style={{fontSize:12,color:'#b45309'}}>Thiếu giờ vào/ra · {r.incomplete} ngày</div>}</div>
                           <div className="muted mono" style={{ fontSize: 11.5 }}>{r.code}</div>
                         </div>
                       </div>

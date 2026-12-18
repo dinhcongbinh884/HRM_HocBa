@@ -18,7 +18,7 @@ function fmtMin(m) {
   return r ? `${h}g ${r}p` : `${h} giờ`;
 }
 
-export default function AttendanceDrawer({ rec, onClose, canManage, onChanged }) {
+export default function AttendanceDrawer({ rec, onClose, canManage, canEditTime=false, canDeleteTime=false, onChanged }) {
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(null);
@@ -159,16 +159,16 @@ export default function AttendanceDrawer({ rec, onClose, canManage, onChanged })
         </div>
       </div>
 
-        {canManage && !editing && (
+        {canManage && canEditTime && !editing && (
           <div className="between" style={{ padding: '14px 24px', borderTop: '1px solid #F1F5F9', background: '#FAFBFD' }}>
-            <button className="btn btn-sm" style={{ color: '#DC2626', borderColor: '#FECACA', background: '#FEF2F2' }} disabled={busy} onClick={remove}>Xóa bản ghi</button>
+            {canDeleteTime && <button className="btn btn-sm" style={{ color: '#DC2626', borderColor: '#FECACA', background: '#FEF2F2' }} disabled={busy} onClick={remove}>Xóa bản ghi</button>}
             <div style={{ display: 'flex', gap: 8 }}>
               <button className="btn btn-sm" onClick={onClose}>Đóng</button>
               <button className="btn btn-primary btn-sm" onClick={() => setEditing(true)}>Chỉnh sửa công</button>
             </div>
           </div>
         )}
-        {canManage && editing && (
+        {canManage && canEditTime && editing && (
           <div style={{ padding: '14px 24px', borderTop: '1px solid var(--border)', display: 'flex', flexDirection: 'column', gap: 10 }}>
             <label style={{ fontSize: 12.5 }}>Check-in
               <input type="datetime-local" className="sel" value={form.checkIn}

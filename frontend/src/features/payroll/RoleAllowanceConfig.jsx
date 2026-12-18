@@ -212,6 +212,7 @@ function MultiSelectPicker({ label, items, selectedIds, onChange, placeholder, i
 }
 
 export default function RoleAllowanceConfig() {
+  const [loadError,setLoadError]=useState('');
   const [configs, setConfigs] = useState([]);
   const [jobs, setJobs] = useState([]);
   const [departments, setDepartments] = useState([]);
@@ -239,11 +240,13 @@ export default function RoleAllowanceConfig() {
         fetchRoleAllowanceConfigs(),
         fetchFormMeta().catch(() => ({ jobs: [], departments: [] })),
       ]);
-      setConfigs(cfgRes || []);
+      if(!Array.isArray(cfgRes))throw new Error('Không đọc được danh sách phụ cấp.');
+      setLoadError('');
+      setConfigs(cfgRes);
       setJobs(metaRes?.jobs || []);
       setDepartments(metaRes?.departments || []);
     } catch (err) {
-      console.error('Error loading role allowance configs:', err);
+      setLoadError(err.message);
     } finally {
       setLoading(false);
     }
@@ -322,6 +325,7 @@ export default function RoleAllowanceConfig() {
     }
   };
 
+  if(loadError)return <p role="alert">{loadError}</p>;
   return (
     <div style={{ padding: '16px 0' }}>
       {/* Header Banner */}

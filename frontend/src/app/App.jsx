@@ -54,6 +54,10 @@ export default function App() {
      màn) → xoá focus deep-link còn treo. Không có bước này thì focus của thông
      báo (vd đơn nghỉ id 123) vẫn nằm nguyên và màn kế tiếp — Yêu cầu dịch vụ,
      Tuyển dụng… — lại lấy đúng id đó đi mở chi tiết, ra "404 not_found". */
+  const [workMonth, setWorkMonth] = useState(() => {
+    const now = new Date();
+    return now.getFullYear() + '-' + String(now.getMonth()+1).padStart(2,'0');
+  });
   const goView = (v) => { setFocus(null); setView(v); };
 
   /* Focus chỉ dành cho ĐÚNG view mà thông báo trỏ tới; các màn khác nhận null
@@ -184,7 +188,7 @@ export default function App() {
         {view === 'onboarding' && canManage && (
           <Onboarding search={search} onQueueChanged={reloadOnbBadge} />
         )}
-        {view === 'attendance' && <Attendance search={search} onNavigate={goView} onPendingCount={setAttendanceBadge} focus={focusFor('attendance')} />}
+        {view === 'attendance' && navViews.has('attendance') && <Attendance workMonth={workMonth} setWorkMonth={setWorkMonth} canPayroll={me.workflow?.lock} search={search} onNavigate={goView} onPendingCount={setAttendanceBadge} focus={focusFor('attendance')} />}
         {view === 'timeoff' && (
           <TimeOff search={search} focus={focusFor('timeoff')} onPendingCount={setTimeoffBadge} />
         )}
@@ -194,7 +198,7 @@ export default function App() {
         )}
         {view === 'payroll' && (
           navViews.has('payroll')
-            ? <Payroll search={search} me={me} />
+            ? <Payroll workMonth={workMonth} setWorkMonth={setWorkMonth} onNavigate={goView} search={search} me={me} />
             : <AccessDeniedState />
         )}
         {view === 'finance' && me.isFinance && <Finance search={search} />}
@@ -211,7 +215,7 @@ export default function App() {
         {view === 'accounts' && navViews.has('accounts') && <Accounts search={search} />}
         {view === 'departments' && navViews.has('departments') && <Departments search={search} />}
         {view === 'timeoffConfig' && me.isAdmin && <TimeoffConfig />}
-        {view === 'attendanceConfig' && me.isAdmin && <AttendanceConfig search={search} />}
+        {view === 'attendanceConfig' && me.workflow?.lock && <AttendanceConfig search={search} />}
         {view === 'reviewsConfig' && (me.isHrManager || me.isAdmin) && <ReviewsConfig />}
         {view === 'onboarding-config' && (me.isHrManager || me.isAdmin) && <OnboardingConfig />}
         {view === 'recruitment-config' && (me.isHrManager || me.isAdmin) && <RecruitmentConfig />}

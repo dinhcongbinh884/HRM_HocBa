@@ -48,8 +48,8 @@ export const createTransferFile = (month, year, bankCodes) =>
   p('/hocba-hrm/api/payroll/transfer-file', { month, year, bank_codes: bankCodes });
 export const markBankFileUploaded = (id) =>
   p(`/hocba-hrm/api/payroll/bank-file/${id}/upload`, {});
-export const markBankFileConfirmed = (id) =>
-  p(`/hocba-hrm/api/payroll/bank-file/${id}/confirm`, {});
+export const markBankFileConfirmed = (id,failed=[]) =>
+  p(`/hocba-hrm/api/payroll/bank-file/${id}/confirm`, {failed});
 export const fetchTransferList = (params) =>
   g('/hocba-hrm/api/payroll/transfer-list?' + new URLSearchParams(params));
 
@@ -108,8 +108,8 @@ export const employeeConfirmPayslip = (slipId, action, feedback) =>
   p(`/hocba-hrm/api/payroll/payslip/${slipId}/employee-confirm`, { action, feedback });
 
 // ── HR reset confirmation ────────────────────────────────
-export const resetPayslipConfirm = (slipId) =>
-  p(`/hocba-hrm/api/payroll/payslip/${slipId}/reset-confirm`, {});
+export const resetPayslipConfirm = (slipId, reason) =>
+  p(`/hocba-hrm/api/payroll/payslip/${slipId}/reset-confirm`, { reason });
 
 export const bulkResetPayslipConfirm = (payload) =>
   p('/hocba-hrm/api/payroll/payslip/bulk-reset-confirm', payload);
@@ -154,3 +154,6 @@ export const deleteRoleAllowanceConfig = (id) =>
 export const applyBulkBonusPenalty = (month, year, payload) =>
   p(`/hocba-hrm/api/payroll/bulk-bonus-penalty`, { month, year, ...payload });
 
+
+export const reviewPeriod = (month, year, step) =>
+  p('/hocba-hrm/api/payroll/batch/review', { month, year, step });

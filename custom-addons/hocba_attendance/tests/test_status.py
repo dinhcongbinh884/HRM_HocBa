@@ -33,6 +33,7 @@ class TestAttendanceStatus(TransactionCase):
         Att = self.env['hocba.attendance'].with_context(tz='Asia/Ho_Chi_Minh')
         rec = Att.create({
             'employee_id': self.employee.id,
+            'check_out': '2026-06-11 12:00:00',
             'check_in': '2026-06-11 02:20:00',  # 09:20 local, trước 09:30
         })
         self.assertEqual(rec.status_code, 'on_time')
@@ -42,6 +43,12 @@ class TestAttendanceStatus(TransactionCase):
         Att = self.env['hocba.attendance'].with_context(tz='Asia/Ho_Chi_Minh')
         rec = Att.create({
             'employee_id': self.employee.id,
+            'check_out': '2026-06-11 12:00:00',
             'check_in': '2026-06-11 02:40:00',  # 09:40 local, sau 09:30
         })
         self.assertEqual(rec.status_code, 'late')
+
+    def test_missing_checkout_is_not_complete(self):
+        rec = self.env['hocba.attendance'].create({
+            'employee_id':self.employee.id,'check_in':'2026-06-11 02:20:00'})
+        self.assertEqual(rec.status_code,'forget')

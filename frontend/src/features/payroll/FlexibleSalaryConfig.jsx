@@ -28,7 +28,7 @@ export default function FlexibleSalaryConfig() {
   const [newRateForm, setNewRateForm] = useState({ courseLevel: 'hsk_0_2', teacherRole: 'main', payMode: 'class', rateAmount: 250000 });
   const [detailOverride, setDetailOverride] = useState(null);
   const [form, setForm] = useState({
-    employeeId: '', effectiveDate: '2026-12-01', structureMode: 'teacher_class',
+    employeeId: '', effectiveDate: new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'}), structureMode: 'teacher_class',
     baseSalary: 0, payRatio: 100, enableInsurance: false, pitMode: 'flat_10', customAllowance: 0, note: '',
   });
   const [toast, setToast] = useState('');
@@ -71,7 +71,7 @@ export default function FlexibleSalaryConfig() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(form),
       });
-      flash('Đã lưu cấu hình lương linh hoạt vào database!');
+      flash('Đã lưu mức lương mới và ngày hiệu lực.');
       setForm({ ...form, employeeId: '', note: '' });
       setShowAddModal(false);
       loadAll();
@@ -410,7 +410,7 @@ export default function FlexibleSalaryConfig() {
               </div>
               <div>
                 <label style={{ display: 'block', fontSize: 12.5, fontWeight: 600, color: '#334155', marginBottom: 5 }}>Ngày hiệu lực</label>
-                <input type="date" value={form.effectiveDate} onChange={(e) => setForm({ ...form, effectiveDate: e.target.value })}
+                <input type="date" required value={form.effectiveDate} onChange={(e) => setForm({ ...form, effectiveDate: e.target.value })}
                   style={{ width: '100%', padding: '8px 12px', borderRadius: 10, border: '1px solid #CBD5E1', fontSize: 13.5, boxSizing: 'border-box' }} />
               </div>
               <div>
@@ -434,12 +434,12 @@ export default function FlexibleSalaryConfig() {
               </div>
               <div>
                 <label style={{ display: 'block', fontSize: 12.5, fontWeight: 600, color: '#334155', marginBottom: 5 }}>Lương cơ bản thỏa thuận (VNĐ)</label>
-                <input type="number" step="500000" value={form.baseSalary} onChange={(e) => setForm({ ...form, baseSalary: e.target.value })}
+                <input type="number" required min="0" step="1" value={form.baseSalary} onChange={(e) => setForm({ ...form, baseSalary: e.target.value })}
                   style={{ width: '100%', padding: '8px 12px', borderRadius: 10, border: '1px solid #CBD5E1', fontSize: 13.5, boxSizing: 'border-box' }} />
               </div>
               <div>
                 <label style={{ display: 'block', fontSize: 12.5, fontWeight: 600, color: '#334155', marginBottom: 5 }}>Tỷ lệ hưởng (%) — VD: 85% thử việc</label>
-                <input type="number" value={form.payRatio} onChange={(e) => setForm({ ...form, payRatio: e.target.value })}
+                <input type="number" required min="0" max="100" step="0.01" value={form.payRatio} onChange={(e) => setForm({ ...form, payRatio: e.target.value })}
                   style={{ width: '100%', padding: '8px 12px', borderRadius: 10, border: '1px solid #CBD5E1', fontSize: 13.5, boxSizing: 'border-box' }} />
               </div>
               <div style={{ gridColumn: '1 / -1' }}>
@@ -447,6 +447,13 @@ export default function FlexibleSalaryConfig() {
                   <input type="checkbox" checked={form.enableInsurance} onChange={(e) => setForm({ ...form, enableInsurance: e.target.checked })} />
                   Đóng BHXH / BHYT / BHTN bắt buộc
                 </label>
+              </div>
+              <label>Phụ cấp riêng (đ)
+                <input className="sel" type="number" min="0" value={form.customAllowance} onChange={e=>setForm({...form,customAllowance:e.target.value})}/>
+              </label>
+              <div><label>Lý do thay đổi
+                <input className="sel" required value={form.note} onChange={e=>setForm({...form,note:e.target.value})}/>
+              </label>
               </div>
             </div>
 

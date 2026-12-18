@@ -41,7 +41,7 @@ export default function ShiftForm({ canManage, me, onClose, onSaved }) {
           empId: canManage && emp ? emp.id : undefined,
           start: `${d}T${multi.startTime}`,
           end: `${d}T${multi.endTime}`,
-          shiftType: form.shiftType, otLevel: form.otLevel,
+          shiftType: form.shiftType, 
           reason: form.reason.trim(),
         });
       });
@@ -50,7 +50,7 @@ export default function ShiftForm({ canManage, me, onClose, onSaved }) {
       payloads.push({
         empId: canManage && emp ? emp.id : undefined,
         start: form.start, end: form.end,
-        shiftType: form.shiftType, otLevel: form.otLevel,
+        shiftType: form.shiftType, 
         reason: form.reason.trim(),
       });
     }
@@ -80,10 +80,10 @@ export default function ShiftForm({ canManage, me, onClose, onSaved }) {
       <div style={{ padding: '18px 22px', borderBottom: '1px solid #E2E8F0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
         <div>
           <h2 style={{ margin: 0, fontSize: 17, fontWeight: 700, color: '#0F172A' }}>
-            {canManage ? 'Thêm ca cho nhân viên' : 'Đăng ký ca làm việc'}
+            {canManage ? 'Thêm ca cho nhân viên' : me?.isOfficial ? 'Đăng ký làm thêm giờ (OT)' : 'Đăng ký ca làm việc'}
           </h2>
           <div className="muted" style={{ fontSize: 12.5, marginTop: 2 }}>
-            Đăng ký lịch làm thêm (OT) hoặc ca cộng tác viên (CTV)
+            {canManage ? 'Đăng ký lịch làm thêm (OT) hoặc ca cộng tác viên (CTV)' : me?.isOfficial ? 'Hệ số OT (150% / 200% / 300%) tự động tính theo ngày làm việc' : 'Đăng ký lịch ca làm việc cộng tác viên (CTV)'}
           </div>
         </div>
         <button type="button" className="icon-btn" onClick={onClose}
@@ -127,37 +127,20 @@ export default function ShiftForm({ canManage, me, onClose, onSaved }) {
           </div>
         )}
 
-        <div style={{ display: 'grid', gridTemplateColumns: form.shiftType === 'ot' ? '1fr 1fr' : '1fr', gap: 12 }}>
-          <div>
-            <label style={{ display: 'block', fontSize: 12.5, fontWeight: 600, color: '#334155', marginBottom: 5 }}>Loại ca</label>
-            <select value={form.shiftType} disabled={!canManage}
-              onChange={(e) => setForm({ ...form, shiftType: e.target.value, otLevel: e.target.value === 'ctv' ? '100' : form.otLevel })}
-              style={{ width: '100%', padding: '9px 12px', borderRadius: 10, border: '1px solid #CBD5E1', fontSize: 13.5, background: '#FFFFFF' }}>
-              {canManage ? (
-                <>
-                  <option value="ot">Tăng ca (OT)</option>
-                  <option value="ctv">Ca CTV</option>
-                </>
-              ) : me?.isOfficial ? (
-                <option value="ot">Tăng ca (OT)</option>
-              ) : (
-                <option value="ctv">Ca CTV</option>
-              )}
-            </select>
-          </div>
-          {form.shiftType === 'ot' && (
+        {canManage && (
+          <div style={{ display: 'grid', gridTemplateColumns: form.shiftType === 'ot' ? '1fr 1fr' : '1fr', gap: 12 }}>
             <div>
-              <label style={{ display: 'block', fontSize: 12.5, fontWeight: 600, color: '#334155', marginBottom: 5 }}>Mức hệ số</label>
-              <select value={form.otLevel} onChange={(e) => setForm({ ...form, otLevel: e.target.value })}
+              <label style={{ display: 'block', fontSize: 12.5, fontWeight: 600, color: '#334155', marginBottom: 5 }}>Loại ca</label>
+              <select value={form.shiftType}
+                onChange={(e) => setForm({ ...form, shiftType: e.target.value, otLevel: e.target.value === 'ctv' ? '100' : form.otLevel })}
                 style={{ width: '100%', padding: '9px 12px', borderRadius: 10, border: '1px solid #CBD5E1', fontSize: 13.5, background: '#FFFFFF' }}>
-                <option value="150">150% (OT Ngày thường)</option>
-                <option value="200">200% (OT Cuối tuần)</option>
-                <option value="300">300% (OT Ngày lễ)</option>
-                <option value="100">100% (Ca chuẩn)</option>
+                <option value="ot">Tăng ca (OT)</option>
+                <option value="ctv">Ca CTV</option>
               </select>
             </div>
-          )}
-        </div>
+            <div style={{ alignSelf: 'center', fontSize: 12.5, color: '#64748B' }}>Hệ số tự tính theo loại ca và lịch làm việc.</div>
+          </div>
+        )}
 
         <label style={{ fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 8, cursor: 'pointer', color: '#334155' }}>
           <input type="checkbox" checked={isMulti} onChange={(e) => setIsMulti(e.target.checked)} />
@@ -224,7 +207,7 @@ export default function ShiftForm({ canManage, me, onClose, onSaved }) {
       <div style={{ padding: '14px 22px', borderTop: '1px solid #E2E8F0', background: '#F8FAFC', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <button type="button" className="btn" disabled={busy} onClick={onClose}>Hủy</button>
         <button type="button" className="btn btn-primary" disabled={busy} onClick={submit}>
-          {canManage ? 'Thêm ca' : 'Đăng ký ca'}
+          {canManage ? 'Thêm ca' : me?.isOfficial ? 'Gửi đăng ký OT' : 'Đăng ký ca'}
         </button>
       </div>
     </Modal>

@@ -48,7 +48,7 @@ export default function ConfigView({ initialTab = 'flexible' }) {
   /* confirm config state */
   const [cfmStartDay, setCfmStartDay] = useState(5);
   const [cfmEndDay, setCfmEndDay] = useState(10);
-  const [cfmDays, setCfmDays] = useState(5);
+  const [cfmDays, setCfmDays] = useState(2);
   const [cfmAutoMail, setCfmAutoMail] = useState(false);
   const [cfmSaving, setCfmSaving] = useState(false);
   const [cfmMsg, setCfmMsg] = useState('');
@@ -60,7 +60,7 @@ export default function ConfigView({ initialTab = 'flexible' }) {
 
   const loadAllConfig = () => {
     fetchPayrollConfigAll().then((d) => {
-      if (d.rules) setRules(d.rules);
+      setRules(Array.isArray(d.rules)?d.rules:[]);
       if (d.banks) setBanks(d.banks);
       if (d.emailjs_config) {
         setEjsServiceId(d.emailjs_config.service_id || '');
@@ -70,7 +70,7 @@ export default function ConfigView({ initialTab = 'flexible' }) {
       if (d.confirm_config) {
         setCfmStartDay(d.confirm_config.confirm_start_day || 5);
         setCfmEndDay(d.confirm_config.confirm_end_day || 10);
-        setCfmDays(d.confirm_config.confirm_period_days || 5);
+        setCfmDays(d.confirm_config.confirm_period_days || 2);
         setCfmAutoMail(!!d.confirm_config.auto_send_mail);
       }
     }).catch((e) => setErr(e.message));
@@ -93,7 +93,7 @@ export default function ConfigView({ initialTab = 'flexible' }) {
     fetchConfirmConfig().then((d) => {
       setCfmStartDay(d.confirm_start_day || 5);
       setCfmEndDay(d.confirm_end_day || 10);
-      setCfmDays(d.confirm_period_days || 5);
+      setCfmDays(d.confirm_period_days || 2);
       setCfmAutoMail(!!d.auto_send_mail);
     }).catch(() => {});
   };
@@ -200,64 +200,175 @@ export default function ConfigView({ initialTab = 'flexible' }) {
       {needsBaseCfg && (!rules || !banks) && <LoadingState label="Đang tải cấu hình..." />}
 
       {/* ════════════════════════════════════════════════════════
-          TAB: QUY TẮC LƯƠNG
+          TAB: QUY TẮC LƯƠNG (Stitch Policy + Tables Layout)
           ════════════════════════════════════════════════════════ */}
-      {tab === 'rules' && rules && (
-        <div style={{
-          flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column',
-          border: '1px solid #E2E8F0', borderRadius: 16,
-          background: '#fff', overflow: 'hidden',
-        }}>
-          <div style={{ padding: '14px 20px', borderBottom: '1px solid #e5e7eb', display: 'flex', alignItems: 'center', gap: 12, flexShrink: 0 }}>
-            <div style={{ flex: 1 }}>
-              <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700 }}>Thành phần lương (Pay Components)</h3>
-              <div style={{ fontSize: 12.5, color: '#6b7280', marginTop: 2 }}>Kéo hoặc dùng mũi tên để sắp xếp thứ tự tính các thành phần lương</div>
+      {tab === 'rules' && rules && (() => {
+        const netRule = rules.find((r) => r.code === 'thuc_lanh');
+        const netFormula = netRule?.amount_formula || 'Thực lĩnh = (Lương cơ bản × công / công chuẩn) + Phụ cấp + KPI/Hoa hồng + Thưởng − BHXH − Thuế TNCN';
+        const isDedRule = (r) => /bhxh|bhyt|bhtn|thue|khau_tru|phat|tam_ung|tru_/i.test(r.code || '') || /bảo hiểm|thuế|khấu trừ|phạt|tạm ứng|trừ/i.test(r.name || '');
+        const incomeRules = rules.filter((r) => !isDedRule(r) && !['thuc_lanh', 'tong_thu_nhap'].includes(r.code));
+        const dedRules = rules.filter((r) => isDedRule(r));
+        const fmtRuleVal = (r) => r.amount_type === 'fixed'
+          ? (r.amount_fixed != null && r.amount_fixed !== '' ? `${Number(r.amount_fixed).toLocaleString('vi-VN')} đ` : '—')
+          : r.amount_type === 'formula' ? (r.amount_formula || '—')
+          : `${r.lookup_source || '?'}.${r.lookup_field || '?'}`;
+
+        return (
+          <div style={{ display: 'grid', gap: 14, paddingBottom: 24, fontFamily: "'Inter', system-ui, sans-serif" }}>
+            {/* Header */}
+            <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+              <div>
+                <h2 style={{ margin: 0, fontSize: 21, fontWeight: 800, color: '#0F172A', letterSpacing: '-0.02em' }}>
+                  Chính sách lương & Công thức tính lương
+                </h2>
+                <p style={{ margin: '4px 0 0', fontSize: 13, color: '#64748B' }}>
+                  Cấu hình Thành phần lương (DSL), Danh mục phụ cấp, Bảo hiểm & Thuế TNCN, Hạn xác nhận (N{cfmStartDay}–N{cfmEndDay}).
+                </p>
+              </div>
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                <button type="button" className="pp-outline-btn" onClick={() => setTab('sale_levels')}>
+                  Cấu hình KPI & Hoa hồng
+                </button>
+                <button type="button" className="pp-outline-btn" onClick={() => setShowCfmModal(true)}>
+                  Hạn chốt (N{cfmStartDay}–N{cfmEndDay})
+                </button>
+                <button type="button" className="pp-main" onClick={() => setRuleForm('new')}>
+                  + Thêm thành phần
+                </button>
+              </div>
             </div>
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-              <button type="button" className="btn btn-sm" onClick={() => setShowCfmModal(true)}>
-                <Icon name="settings" size={14} /> Hạn chốt lương (N{cfmStartDay}–N{cfmEndDay})
-              </button>
-              <button className="btn btn-primary btn-sm" onClick={() => setRuleForm('new')}>
-                <Icon name="plus" size={14} />Thêm thành phần
-              </button>
+
+            {/* 2 Summary Cards: DSL Formula + Confirm/EmailJS */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.55fr) minmax(260px, 1fr)', gap: 12 }}>
+              <div style={{ background: '#F2FBF7', border: '1px solid #D1FAE5', borderRadius: 14, padding: '14px 18px' }}>
+                <div style={{ fontSize: 12, fontWeight: 700, color: '#005F49', marginBottom: 6 }}>
+                  Công thức Động (Salary Rules Engine DSL)
+                </div>
+                <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 12.5, color: '#0F172A', lineHeight: 1.55, wordBreak: 'break-word' }}>
+                  {netFormula}
+                </div>
+              </div>
+              <div style={{ background: '#fff', border: '1px solid #E2E8F0', borderRadius: 14, padding: '14px 18px' }}>
+                <div style={{ fontSize: 12, fontWeight: 600, color: '#64748B', marginBottom: 4 }}>
+                  Hạn xác nhận phiếu lương & EmailJS
+                </div>
+                <div style={{ fontSize: 13.5, fontWeight: 700, color: '#0F172A' }}>
+                  Gửi mail: Ngày {String(cfmStartDay).padStart(2, '0')} · Auto-confirm: Ngày {String(cfmEndDay).padStart(2, '0')}
+                </div>
+                <div style={{ fontSize: 11.5, color: '#64748B', marginTop: 4, fontFamily: "'IBM Plex Mono', monospace" }}>
+                  Biến: {'{{employee_name}}, {{month}}, {{gross}}, {{net}}, {{view_url}}'}
+                </div>
+              </div>
             </div>
-          </div>
-          {rules.length === 0 ? (
-            <div style={{ padding: 28, textAlign: 'center' }}><EmptyState>Chưa có thành phần lương.</EmptyState></div>
-          ) : (
-            <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', overflowX: 'hidden' }}>
-            <TblWrap id="cfg-rules">
-                <table className="tbl">
+
+            {/* 2-Column Overview Tables: 1. Thu nhập & Phụ cấp | 2. Bảo hiểm & Khấu trừ */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: 14, alignItems: 'start' }}>
+              <div className="pp-card">
+                <div className="pp-card-head">
+                  <h3>1. Danh mục Thu nhập & Phụ cấp</h3>
+                  <span>{incomeRules.length} khoản mục</span>
+                </div>
+                <table className="pp-dtable">
                   <thead>
-                    <tr>
-                      <th style={{ width: 70 }}>Thứ tự</th>
-                      <th>Tên thành phần</th>
-                      <th>Loại tính</th>
-                      <th>Giá trị / Công thức</th>
-                      <th style={{ width: 100 }}>Thao tác</th>
-                    </tr>
+                    <tr><th>Khoản mục</th><th>Loại tính</th><th className="r">Định mức / Công thức</th></tr>
                   </thead>
                   <tbody>
-                    {rules.slice((Math.min(rulePage, Math.max(1, Math.ceil(rules.length / RULE_PAGE_SIZE))) - 1) * RULE_PAGE_SIZE, Math.min(rulePage, Math.max(1, Math.ceil(rules.length / RULE_PAGE_SIZE))) * RULE_PAGE_SIZE).map((r, relIdx) => {
-                      const i = (Math.min(rulePage, Math.max(1, Math.ceil(rules.length / RULE_PAGE_SIZE))) - 1) * RULE_PAGE_SIZE + relIdx;
-                      return (
-                      <tr
-                        key={r.id}
-                        draggable
-                        onDragStart={() => onDragStart(i)}
-                        onDragOver={(e) => onDragOver(e, i)}
-                        onDragEnd={onDragEnd}
-                        onDrop={() => onDrop(i)}
-                        style={{
-                          cursor: 'grab',
-                          background: dragOver === i ? 'var(--blue-50)' : '#fff',
-                          borderTop: dragOver === i ? '2px solid var(--blue-400)' : undefined,
-                        }}
-                        onMouseEnter={(e) => { if (dragOver == null) e.currentTarget.style.background = '#f8fafc'; }}
-                        onMouseLeave={(e) => { e.currentTarget.style.background = dragOver === i ? 'var(--blue-50)' : '#fff'; }}
-                      >
+                    {incomeRules.length ? incomeRules.map((r) => (
+                      <tr key={r.id} style={{ cursor: 'pointer' }} onClick={() => setRuleForm(r)}>
+                        <td className="b">{r.name}</td>
                         <td>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+                          <span className="pp-st-badge" style={{
+                            background: r.amount_type === 'fixed' ? '#DCFCE7' : '#FEF3C7',
+                            color: r.amount_type === 'fixed' ? '#005F49' : '#92400E',
+                          }}>
+                            {r.amount_type === 'fixed' ? 'Cố định' : r.amount_type === 'lookup' ? 'Tra bảng' : 'Công thức'}
+                          </span>
+                        </td>
+                        <td className="r b" style={{ maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis' }} title={fmtRuleVal(r)}>
+                          {fmtRuleVal(r)}
+                        </td>
+                      </tr>
+                    )) : (
+                      <tr><td colSpan={3} className="m">Chưa có khoản thu nhập / phụ cấp.</td></tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="pp-card">
+                <div className="pp-card-head">
+                  <h3>2. Bảo hiểm, Thuế & Khấu trừ</h3>
+                  <span>Quy định hiện hành</span>
+                </div>
+                <table className="pp-dtable">
+                  <thead>
+                    <tr><th>Hạng mục</th><th>Mã</th><th className="r">Mức trích / Công thức</th></tr>
+                  </thead>
+                  <tbody>
+                    {dedRules.length ? dedRules.map((r) => (
+                      <tr key={r.id} style={{ cursor: 'pointer' }} onClick={() => setRuleForm(r)}>
+                        <td className="b">{r.name}</td>
+                        <td className="m" style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 11.5 }}>{r.code}</td>
+                        <td className="r is-red" style={{ maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis' }} title={fmtRuleVal(r)}>
+                          {fmtRuleVal(r)}
+                        </td>
+                      </tr>
+                    )) : (
+                      <tr><td colSpan={3} className="m">Chưa có khoản khấu trừ.</td></tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* 3. Full Reorderable Rules Table */}
+            <div style={{
+              flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column',
+              border: '1px solid #E2E8F0', borderRadius: 14,
+              background: '#fff', overflow: 'hidden',
+            }}>
+              <div style={{ padding: '12px 18px', borderBottom: '1px solid #F1F5F9', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <div>
+                  <h3 style={{ margin: 0, fontSize: 14.5, fontWeight: 700, color: '#0F172A' }}>3. Thứ tự tính toán toàn bộ thành phần ({rules.length})</h3>
+                  <div style={{ fontSize: 12, color: '#64748B', marginTop: 2 }}>Kéo thả hoặc bấm mũi tên để thay đổi thứ tự tính toán của hệ thống</div>
+                </div>
+              </div>
+              {rules.length === 0 ? (
+                <div style={{ padding: 28, textAlign: 'center' }}><EmptyState>Chưa có thành phần lương.</EmptyState></div>
+              ) : (
+                <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', overflowX: 'hidden' }}>
+                <TblWrap id="cfg-rules">
+                    <table className="tbl">
+                      <thead>
+                        <tr>
+                          <th style={{ width: 70 }}>Thứ tự</th>
+                          <th>Tên thành phần</th>
+                          <th>Loại tính</th>
+                          <th>Giá trị / Công thức</th>
+                          <th style={{ width: 100 }}>Thao tác</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {rules.slice((Math.min(rulePage, Math.max(1, Math.ceil(rules.length / RULE_PAGE_SIZE))) - 1) * RULE_PAGE_SIZE, Math.min(rulePage, Math.max(1, Math.ceil(rules.length / RULE_PAGE_SIZE))) * RULE_PAGE_SIZE).map((r, relIdx) => {
+                          const i = (Math.min(rulePage, Math.max(1, Math.ceil(rules.length / RULE_PAGE_SIZE))) - 1) * RULE_PAGE_SIZE + relIdx;
+                          return (
+                          <tr
+                            key={r.id}
+                            draggable
+                            onDragStart={() => onDragStart(i)}
+                            onDragOver={(e) => onDragOver(e, i)}
+                            onDragEnd={onDragEnd}
+                            onDrop={() => onDrop(i)}
+                            style={{
+                              cursor: 'grab',
+                              background: dragOver === i ? '#ECFDF5' : '#fff',
+                              borderTop: dragOver === i ? '2px solid #005F49' : undefined,
+                            }}
+                            onMouseEnter={(e) => { if (dragOver == null) e.currentTarget.style.background = '#F9FBF9'; }}
+                            onMouseLeave={(e) => { e.currentTarget.style.background = dragOver === i ? '#ECFDF5' : '#fff'; }}
+                          >
+                            <td>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
                             <button
                               className="icon-btn"
                               title="Lên"
@@ -320,7 +431,9 @@ export default function ConfigView({ initialTab = 'flexible' }) {
           )}
           <PaginationBar page={rulePage} pageSize={RULE_PAGE_SIZE} total={(rules || []).length} onChange={setRulePage} unit="thành phần" />
         </div>
-      )}
+          </div>
+        );
+      })()}
 
       {/* ── TAB: LƯƠNG SALE LEVEL KPI ── */}
       {tab === 'sale_levels' && <KpiCommissionConfig />}
@@ -536,7 +649,7 @@ export default function ConfigView({ initialTab = 'flexible' }) {
                       await saveConfirmConfig({
                         confirm_start_day: cfmStartDay,
                         confirm_end_day: cfmEndDay,
-                        confirm_period_days: cfmEndDay - cfmStartDay,
+                        confirm_period_days: cfmDays,
                         auto_send_mail: cfmAutoMail,
                       });
                       setCfmMsg('Đã lưu!');
@@ -566,11 +679,11 @@ export default function ConfigView({ initialTab = 'flexible' }) {
               }}>
                 <span style={{ fontSize: 22, lineHeight: 1 }}>💡</span>
                 <div style={{ fontSize: 13, color: '#1e40af', lineHeight: 1.6 }}>
-                  <strong>Quy trình chốt lương & Khoảng thời gian phản hồi:</strong>
+                  <strong>Quy trình chốt lương & Khoảng thời gian gửi phiếu:</strong>
                   <ul style={{ margin: '6px 0 0 18px', padding: 0 }}>
                     <li>HR chủ động bấm <strong>"Gửi mail"</strong> cho nhân viên trong khoảng từ <strong>Ngày bắt đầu</strong> đến <strong>Ngày kết thúc</strong>.</li>
-                    <li>Trong khoảng thời hạn từ <strong>Ngày bắt đầu đến Ngày kết thúc</strong>, nhân viên được truy cập phiếu lương cá nhân để <strong>Xác nhận đồng ý</strong> hoặc <strong>Gửi phản hồi / Khiếu nại</strong>.</li>
-                    <li>Nếu vượt quá <strong>Ngày kết thúc</strong>, hệ thống sẽ <strong>tự động xác nhận toàn bộ phiếu lương</strong> (Auto-confirmed) và khóa tính toán/gửi lại mail trừ khi HR nới rộng thêm Ngày kết thúc.</li>
+                    <li>Mỗi người có {cfmDays} ngày phản hồi tính từ khi gửi phiếu thành công.</li>
+                    <li>Hết hạn, hệ thống chỉ tự xác nhận phiếu đã gửi thành công, chưa phản hồi và không có khiếu nại. Thay đổi này áp dụng cho những lần gửi tiếp theo.</li>
                   </ul>
                 </div>
               </div>
@@ -611,9 +724,9 @@ export default function ConfigView({ initialTab = 'flexible' }) {
                 {/* End day */}
                 <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
                   <div style={{ flex: 1 }}>
-                    <div style={{ fontSize: 14, fontWeight: 700, color: '#111827' }}>⏰ Ngày kết thúc phản hồi (Hạn chót & Auto-confirm)</div>
+                    <div style={{ fontSize: 14, fontWeight: 700, color: '#111827' }}>⏰ Ngày cuối gửi phiếu</div>
                     <div style={{ fontSize: 12.5, color: '#6b7280', marginTop: 3 }}>
-                      Ngày trong tháng (dương lịch) kết thúc thời hạn phản hồi. Sau ngày này, toàn bộ phiếu lương sẽ tự động chuyển sang Đã xác nhận.
+                      Ngày cuối cùng HR được gửi phiếu trong tháng. Hạn phản hồi được tính riêng cho từng người.
                     </div>
                   </div>
                   <select
@@ -635,13 +748,18 @@ export default function ConfigView({ initialTab = 'flexible' }) {
 
                 {cfmEndDay < cfmStartDay && (
                   <div style={{ color: '#dc2626', fontSize: 12.5, fontWeight: 600, marginTop: 4 }}>
-                    ⚠️ Lỗi validation: Ngày kết thúc (ngày {cfmEndDay}) phải lớn hơn hoặc bằng Ngày bắt đầu (ngày {cfmStartDay})!
+                    Ngày kết thúc (ngày {cfmEndDay}) phải lớn hơn hoặc bằng Ngày bắt đầu (ngày {cfmStartDay})!
                   </div>
                 )}
               </div>
             </div>
           </div>
 
+          <label style={{display:'flex',gap:12,alignItems:'center',paddingBlock:12}}>
+            Số ngày phản hồi tính từ khi gửi thành công
+            <input className="sel" type="number" min="1" max="90" value={cfmDays}
+              onChange={e=>setCfmDays(Math.max(1,Math.min(90,Math.floor(+e.target.value))))}/>
+          </label>
           {/* ── Preview card ── */}
           <div style={{
             border: '1px solid #e5e7eb', borderRadius: 12,
@@ -658,11 +776,11 @@ export default function ConfigView({ initialTab = 'flexible' }) {
                 background: 'linear-gradient(135deg, #ecfdf5 0%, #f0fdf4 100%)',
                 border: '1px solid #bbf7d0',
               }}>
-                <div style={{ fontSize: 11, fontWeight: 600, color: '#16a34a', textTransform: 'uppercase', letterSpacing: 0.5 }}>Khoảng thời gian phản hồi</div>
+                <div style={{ fontSize: 11, fontWeight: 600, color: '#16a34a', textTransform: 'uppercase', letterSpacing: 0.5 }}>Khoảng thời gian gửi phiếu</div>
                 <div style={{ fontSize: 20, fontWeight: 800, color: '#065f46', marginTop: 4 }}>
                   Từ ngày {String(cfmStartDay).padStart(2, '0')} đến {String(cfmEndDay).padStart(2, '0')} hàng tháng
                 </div>
-                <div style={{ fontSize: 11.5, color: '#15803d', marginTop: 2 }}>Sau ngày {String(cfmEndDay).padStart(2, '0')}: Tự động xác nhận 100%</div>
+                <div style={{ fontSize: 11.5, color: '#15803d', marginTop: 2 }}>Sau {cfmDays} ngày kể từ khi gửi thành công, chỉ tự xác nhận phiếu chưa phản hồi và không có khiếu nại.</div>
               </div>
               <div style={{
                 flex: 1, padding: '14px 18px', borderRadius: 10,
@@ -800,7 +918,7 @@ export default function ConfigView({ initialTab = 'flexible' }) {
                 </select>
               </div>
               <div>
-                <label style={{ display: 'block', fontSize: 12.5, fontWeight: 600, color: '#334155', marginBottom: 5 }}>Ngày kết thúc (Auto-confirm)</label>
+                <label style={{ display: 'block', fontSize: 12.5, fontWeight: 600, color: '#334155', marginBottom: 5 }}>Ngày cuối gửi phiếu</label>
                 <select value={cfmEndDay} onChange={(e) => { setCfmEndDay(Number(e.target.value)); setCfmMsg(''); }}
                   style={{ width: '100%', padding: '8px 12px', borderRadius: 10, border: '1px solid #CBD5E1', fontSize: 13.5, background: '#FFFFFF' }}>
                   {Array.from({ length: 28 }, (_, i) => i + 1).map((d) => (
@@ -810,7 +928,7 @@ export default function ConfigView({ initialTab = 'flexible' }) {
               </div>
             </div>
             <div style={{ background: '#F0FDF4', border: '1px solid #BBF7D0', borderRadius: 12, padding: '10px 14px', fontSize: 12.5, color: '#166534' }}>
-              Khoảng phản hồi: <b>Từ ngày {String(cfmStartDay).padStart(2, '0')} đến ngày {String(cfmEndDay).padStart(2, '0')} hàng tháng</b>. Sau ngày {String(cfmEndDay).padStart(2, '0')}, hệ thống tự động xác nhận 100%.
+              Gửi phiếu từ ngày {cfmStartDay} đến ngày {cfmEndDay}. Mỗi người có {cfmDays} ngày sau khi gửi thành công để xác nhận hoặc báo sai.
             </div>
             {cfmMsg && <div style={{ fontSize: 12.5, color: '#059669', fontWeight: 600 }}>{cfmMsg}</div>}
           </div>
@@ -819,7 +937,7 @@ export default function ConfigView({ initialTab = 'flexible' }) {
             <button type="button" className="btn btn-primary" disabled={cfmSaving} onClick={async () => {
               setCfmSaving(true); setCfmMsg('');
               try {
-                await saveConfirmConfig({ confirm_start_day: cfmStartDay, confirm_end_day: cfmEndDay, confirm_period_days: Math.max(1, cfmEndDay - cfmStartDay), auto_send_mail: cfmAutoMail });
+                await saveConfirmConfig({ confirm_start_day: cfmStartDay, confirm_end_day: cfmEndDay, confirm_period_days: cfmDays, auto_send_mail: cfmAutoMail });
                 setCfmMsg('Đã lưu cấu hình hạn chốt lương!');
               } catch (e) { setCfmMsg(e.message || 'Lỗi lưu cấu hình'); }
               finally { setCfmSaving(false); }

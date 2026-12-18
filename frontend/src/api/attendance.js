@@ -33,7 +33,7 @@ export const createRequest = (body) =>
 export const fetchMyRequests = () =>
   hbGet('/hocba-hrm/api/attendance/requests/mine');
 export const fetchPendingRequests = () =>
-  hbGet('/hocba-hrm/api/attendance/requests/pending');
+  hbGet('/hocba-hrm/api/attendance/requests/pending?history=1');
 export const fetchAttendancePendingCount = () =>
   hbGet('/hocba-hrm/api/attendance/pending-count');
 export const approveRequest = (id, body) =>

@@ -3,8 +3,9 @@
 
 export const BATCH_STATE = {
   draft: ['Nháp', 'gray'],
-  verify: ['Đang xác nhận', 'amber'],
-  close: ['Hoàn tất', 'green'],
+  verify: ['Chờ duyệt', 'amber'],
+  approved: ['Đã duyệt', 'green'],
+  close: ['Đã khóa', 'green'],
 };
 
 export const SLIP_STATE = {

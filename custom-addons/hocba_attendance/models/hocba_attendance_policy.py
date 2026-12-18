@@ -83,6 +83,21 @@ class AttendancePolicy(models.Model):
                 active.sorted(lambda l: (l.sequence, l.id))[:1]
                 if active else False)
 
+    def _validate_period_input(self, vals):
+        for key in ('period_start_day','period_end_day'):
+            if key in vals and not 1 <= int(vals[key] or 0) <= 31:
+                raise ValidationError('Ngày bắt đầu và kết thúc kỳ phải từ 1 đến 31.')
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        for vals in vals_list:
+            self._validate_period_input(vals)
+        return super().create(vals_list)
+
+    def write(self, vals):
+        self._validate_period_input(vals)
+        return super().write(vals)
+
     _period_start_range = models.Constraint(
         'CHECK(period_start_day BETWEEN 1 AND 31)',
         'period_start_day phải nằm trong 1..31.')

@@ -1,12 +1,12 @@
 /* Chuyển khoản lương — 2 màn: danh sách file + chi tiết. Owner: Hùng. */
 import { useState, useEffect, useCallback } from 'react';
-import { fetchTransferList, fetchBankFiles, fetchBankFormats, createTransferFile } from '../../api/payroll';
+import { markBankFileUploaded, markBankFileConfirmed, fetchTransferList, fetchBankFiles, fetchBankFormats, createTransferFile } from '../../api/payroll';
 import Icon from '../../components/Icon';
 import Modal from '../../components/Modal';
 import { LoadingState, ErrorState, EmptyState } from '../../components/states';
 import TblWrap from '../../components/TblWrap';
 import * as XLSX from 'xlsx-js-style';
-import { uiAlert } from '../../utils/dialog';
+import { uiAlert, uiConfirm } from '../../utils/dialog';
 
 /* ── helpers ── */
 const today = new Date();
@@ -32,20 +32,20 @@ function deduplicateBanks(list) {
 /* ══════════════════════════════════════════════════════════
    Main component — switches between list & detail
    ══════════════════════════════════════════════════════════ */
-export default function BankFile() {
+export default function BankFile({ mode, workMonth, setWorkMonth }) {
   const [view, setView] = useState('list');
   const [selectedFile, setSelectedFile] = useState(null);
 
   if (view === 'detail' && selectedFile) {
-    return <TransferDetail file={selectedFile} onBack={() => { setView('list'); setSelectedFile(null); }} />;
+    return <TransferDetail mode={mode} file={selectedFile} onBack={() => { setView('list'); setSelectedFile(null); }} />;
   }
-  return <FileList onSelect={(f) => { setSelectedFile(f); setView('detail'); }} />;
+  return <FileList mode={mode} workMonth={workMonth} setWorkMonth={setWorkMonth} onSelect={(f) => { setSelectedFile(f); setView('detail'); }} />;
 }
 
 /* ══════════════════════════════════════════════════════════
    Screen 1: Danh sách file chuyển khoản
    ══════════════════════════════════════════════════════════ */
-function FileList({ onSelect }) {
+function FileList({ mode, onSelect, workMonth, setWorkMonth }) {
   const [files, setFiles] = useState(null);
   const [err, setErr] = useState(null);
   const [showModal, setShowModal] = useState(false);
@@ -54,8 +54,19 @@ function FileList({ onSelect }) {
   const loadFiles = useCallback(() => {
     setErr(null);
     setFiles(null);
-    fetchBankFiles({}).then(setFiles).catch((e) => setErr(e.message));
-  }, []);
+    fetchBankFiles({month:workMonth.slice(5), year:workMonth.slice(0,4)}).then(setFiles).catch((e) => setErr(e.message));
+  }, [workMonth]);
+
+  const [updating,setUpdating] = useState(false);
+  async function recordPayment(f){
+    if(f.state!=='generated')return;
+    if(!(await uiConfirm('Đã gửi ngân hàng file ' + f.name + ' · '+Number(f.total_amount).toLocaleString('vi-VN')+' đ?'))) return;
+    setUpdating(true);
+    try{
+      await markBankFileUploaded(f.id);
+      loadFiles();
+    }catch(e){uiAlert(e.message)}finally{setUpdating(false)}
+  }
 
   useEffect(() => { loadFiles(); }, [loadFiles]);
 
@@ -63,11 +74,7 @@ function FileList({ onSelect }) {
   const handleExportRow = async (file) => {
     setExportingId(file.id);
     try {
-      const params = { month: file.batch_month, year: file.batch_year };
-      if (file.bank_codes && file.bank_codes !== 'ALL') {
-        params.bank_codes = file.bank_codes;
-      }
-      const data = await fetchTransferList(params);
+      const data = await fetchTransferList({file_id:file.id});
       if (!data || data.employees.length === 0) {
         uiAlert('Không có dữ liệu để xuất.');
         return;
@@ -83,7 +90,8 @@ function FileList({ onSelect }) {
 
   if (err) return <ErrorState message={err} onRetry={loadFiles} />;
 
-  const list = files || [];
+  const [selectedYear, selectedMonth] = workMonth.split('-').map(Number);
+  const list = (files || []).filter(f => +f.batch_year === selectedYear && +f.batch_month === selectedMonth);
   const totalAmount = list.reduce((s, f) => s + (Number(f.total_amount) || 0), 0);
   const totalRecs = list.reduce((s, f) => s + (Number(f.record_count) || 0), 0);
   const latestPeriod = list[0]?.batch_month && list[0]?.batch_year
@@ -99,7 +107,7 @@ function FileList({ onSelect }) {
           <div style={{ fontSize: 12, color: '#64748B' }}>File chuyển khoản ngân hàng</div>
         </div>
         <div style={{ background: '#F0FDF4', border: '1px solid #BBF7D0', borderRadius: 16, padding: '16px 20px' }}>
-          <div style={{ fontSize: 13, fontWeight: 600, color: '#166534' }}>Tổng giá trị chi trả</div>
+          <div style={{ fontSize: 13, fontWeight: 600, color: '#166534' }}>Tổng giá trị file</div>
           <div style={{ fontSize: 24, fontWeight: 800, color: '#15803D', margin: '8px 0 4px', lineHeight: 1.15 }}>
             {totalAmount.toLocaleString('vi-VN')}đ
           </div>
@@ -121,22 +129,19 @@ function FileList({ onSelect }) {
       <div className="card" style={{ borderRadius: 16, overflow: 'hidden' }}>
         <div className="card-head" style={{ padding: '14px 18px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <h3 style={{ margin: 0 }}>Danh sách file chi lương Bank</h3>
+            <h3 style={{ margin: 0 }}>Chi trả ngân hàng</h3>
+            <input aria-label="Kỳ chi trả" type="month" className="sel" value={workMonth} max={today.getFullYear()+'-'+pad(today.getMonth()+1)} onChange={e=>{if(e.target.value && e.target.validity.valid)setWorkMonth(e.target.value);}}/>
             <span className="sub">{list.length} file</span>
           </div>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-            <button type="button" className="btn btn-sm"
-              onClick={() => window.dispatchEvent(new CustomEvent('hocba:subtab', { detail: { view: 'payroll', tab: 'bank_config' } }))}>
-              <Icon name="settings" size={14} /> Danh mục ngân hàng
-            </button>
-            <button type="button" className="btn btn-primary btn-sm" onClick={() => setShowModal(true)}>
-              <Icon name="plus" size={14} /> Tạo file chi lương Bank
-            </button>
+            {mode==='transfer' && <button type="button" className="btn btn-primary btn-sm" onClick={() => setShowModal(true)}>
+              <Icon name="plus" size={14} /> Tạo file chi lương
+            </button>}
           </div>
         </div>
         {!files ? (
           <LoadingState label="Đang tải danh sách file..." />
-        ) : files.length === 0 ? (
+        ) : list.length === 0 ? (
           <div style={{ padding: 48, textAlign: 'center' }}>
             <EmptyState>Chưa có file chuyển khoản nào.</EmptyState>
           </div>
@@ -153,16 +158,17 @@ function FileList({ onSelect }) {
                   <th style={{ width: 140, textAlign: 'right' }}>Tổng tiền (VNĐ)</th>
                   <th style={{ width: 130 }}>Ngày tạo</th>
                   <th style={{ width: 100 }}>Người tạo</th>
+                  <th style={{ width: 192 }}>Tình trạng chi</th>
                   <th style={{ width: 90, textAlign: 'center' }}>Thao tác</th>
                 </tr>
               </thead>
               <tbody>
-                {files.map((f, i) => (
+                {list.map((f, i) => (
                   <tr key={f.id}>
                     <td style={{ textAlign: 'center' }}>{i + 1}</td>
                     <td>
                       <button
-                        onClick={() => onSelect(f)}
+                        disabled={!f.fixed_list} onClick={() => onSelect(f)}
                         style={{
                           background: 'none', border: 'none', padding: 0,
                           color: '#2563eb', cursor: 'pointer', fontWeight: 600,
@@ -192,9 +198,14 @@ function FileList({ onSelect }) {
                     </td>
                     <td style={{ fontSize: 12 }}>{f.generated_by || '—'}</td>
                     <td style={{ textAlign: 'center' }}>
+                      {f.state==='confirmed'?(f.failed_count?f.failed_count+' khoản chưa chi':'Đã chi đủ'):!f.fixed_list?'Cần đối chiếu file gốc':mode==='approve' && f.state==='generated'?'Chờ kế toán gửi':mode==='transfer' && f.state==='uploaded'?'Chờ Kế toán trưởng':
+                       <button className="btn btn-sm" disabled={updating} onClick={()=>f.state==='uploaded'?onSelect(f):recordPayment(f)}>
+                        {f.state==='uploaded'?'Đối chiếu kết quả':'Ghi nhận đã gửi'}</button>}
+                    </td>
+                    <td style={{textAlign:'center'}}>
                       <button
                         onClick={() => handleExportRow(f)}
-                        disabled={exportingId === f.id}
+                        hidden={mode!=='transfer'} disabled={mode!=='transfer' || !f.fixed_list || f.state!=='generated' || exportingId === f.id}
                         title="Xuất Excel"
                         style={{
                           display: 'inline-flex', alignItems: 'center', gap: 3,
@@ -218,7 +229,7 @@ function FileList({ onSelect }) {
 
       {/* ── Create modal ── */}
       {showModal && (
-        <CreateFileModal
+        <CreateFileModal initialMonth={selectedMonth} initialYear={selectedYear}
           onClose={() => setShowModal(false)}
           onCreated={() => { setShowModal(false); loadFiles(); }}
         />
@@ -233,9 +244,9 @@ function FileList({ onSelect }) {
 const fieldLabel = { fontSize: 13, fontWeight: 500, color: '#374151', display: 'block', marginBottom: 6 };
 const fieldSelect = { width: '100%', padding: '9px 12px', borderRadius: 8, border: '1px solid #d1d5db', fontSize: 14, background: '#fff', boxSizing: 'border-box' };
 
-function CreateFileModal({ onClose, onCreated }) {
-  const [month, setMonth] = useState(today.getMonth() + 1);
-  const [year, setYear] = useState(today.getFullYear());
+function CreateFileModal({ onClose, onCreated, initialMonth, initialYear }) {
+  const [month, setMonth] = useState(initialMonth);
+  const [year, setYear] = useState(initialYear);
   const [banks, setBanks] = useState([]);
   const [selCodes, setSelCodes] = useState([]);
   const [creating, setCreating] = useState(false);
@@ -293,7 +304,7 @@ function CreateFileModal({ onClose, onCreated }) {
           {/* Tháng */}
           <div style={{ marginBottom: 16 }}>
             <span style={fieldLabel}>Tháng</span>
-            <select className="sel" style={fieldSelect} value={month} onChange={(e) => setMonth(Number(e.target.value))}>
+            <select className="sel" style={fieldSelect} value={month} disabled>
               {Array.from({ length: 12 }, (_, i) => (
                 <option key={i + 1} value={i + 1}>Tháng {i + 1}</option>
               ))}
@@ -303,7 +314,7 @@ function CreateFileModal({ onClose, onCreated }) {
           {/* Năm */}
           <div style={{ marginBottom: 16 }}>
             <span style={fieldLabel}>Năm</span>
-            <select className="sel" style={fieldSelect} value={year} onChange={(e) => setYear(Number(e.target.value))}>
+            <select className="sel" style={fieldSelect} value={year} disabled>
               {[year - 1, year, year + 1].map((y) => (
                 <option key={y} value={y}>{y}</option>
               ))}
@@ -491,7 +502,7 @@ function BankPickerPanel({ banks, selected, onChange }) {
 /* ══════════════════════════════════════════════════════════
    Screen 2: Chi tiết file — danh sách chuyển khoản
    ══════════════════════════════════════════════════════════ */
-function TransferDetail({ file, onBack }) {
+function TransferDetail({ mode, file, onBack }) {
   const [data, setData] = useState(null);
   const [err, setErr] = useState(null);
   const [exporting, setExporting] = useState(false);
@@ -510,7 +521,15 @@ function TransferDetail({ file, onBack }) {
 
   useEffect(load, [load]);
 
+  const [failed,setFailed]=useState([]);
+  const [savingResult,setSavingResult]=useState(false);
+  async function settle(){
+    if(!(await uiConfirm('Ghi nhận '+failed.length+' khoản thất bại và '+(data.employees.length-failed.length)+' khoản đã chi?')))return;
+    setSavingResult(true);
+    try{await markBankFileConfirmed(file.id,failed);onBack()}catch(e){uiAlert(e.message)}finally{setSavingResult(false)}
+  }
   const handleExport = () => {
+    if(file.state!=='generated'){uiAlert('File đã gửi. Chỉ lập file mới cho những khoản thất bại.');return;}
     if (!data || data.employees.length === 0) return;
     setExporting(true);
     try {
@@ -589,7 +608,7 @@ function TransferDetail({ file, onBack }) {
             <option value="has">Đủ STK ({hasBank})</option>
             <option value="missing">Thiếu STK ({missingBank.length})</option>
           </select>
-          <button type="button" className="btn btn-primary btn-sm" onClick={handleExport} disabled={exporting || emps.length === 0}>
+          <button type="button" className="btn btn-primary btn-sm" onClick={handleExport} hidden={mode!=='transfer'} disabled={mode!=='transfer' || file.state!=='generated' || exporting || emps.length === 0}>
             <Icon name="download" size={14} /> {exporting ? 'Đang xuất...' : 'Xuất Excel Bank'}
           </button>
         </div>
@@ -607,6 +626,10 @@ function TransferDetail({ file, onBack }) {
           </div>
         ) : (
           <>
+          {mode==='approve' && data?.state==='uploaded' && <div style={{padding:12,display:'flex',alignItems:'center',gap:12}}>
+            Đánh dấu các khoản ngân hàng báo thất bại trước khi xác nhận.
+            <button className="btn btn-primary" disabled={savingResult} onClick={settle}>Ghi nhận kết quả · {failed.length} thất bại</button>
+          </div>}
           <TblWrap id="transfer-detail">
             <table className="tbl hb-grid-tbl" style={{ tableLayout: 'auto' }}>
               <thead>
@@ -616,7 +639,7 @@ function TransferDetail({ file, onBack }) {
                   <th style={{ minWidth: 190 }}>Tên đơn vị thụ hưởng</th>
                   <th style={{ minWidth: 180 }}>Ngân hàng thụ hưởng</th>
                   <th style={{ minWidth: 140, textAlign: 'right' }}>Số tiền (VNĐ)</th>
-                  <th style={{ width: 70, textAlign: 'center' }}>TT</th>
+                  <th style={{ width: 70, textAlign: 'center' }}>Kết quả chi</th>
                 </tr>
               </thead>
               <tbody>
@@ -632,10 +655,9 @@ function TransferDetail({ file, onBack }) {
                       {(e.net_amount || 0).toLocaleString('vi-VN')}
                     </td>
                     <td style={{ textAlign: 'center' }}>
-                      {e.employee_confirm === 'confirmed'
-                        ? <Icon name="check-circle" size={16} style={{ color: 'var(--green-600)' }} />
-                        : <Icon name="clock" size={16} style={{ color: 'var(--gray-400)' }} />
-                      }
+                      {data.state==='uploaded' && mode==='approve' ? <label><input type="checkbox" checked={failed.includes(e.slip_id)}
+                        onChange={ev=>setFailed(list=>ev.target.checked?[...list,e.slip_id]:list.filter(id=>id!==e.slip_id))}/> Thất bại</label> :
+                        data.state==='confirmed' ? (data.failed.includes(e.slip_id)?'Thất bại':'Đã chi') : data.state==='uploaded'?'Chờ đối chiếu':'Chưa gửi'}
                     </td>
                   </tr>
                 ))}
@@ -679,6 +701,10 @@ function TransferDetail({ file, onBack }) {
    Build eMB_BulkPayment Excel — chuẩn format MB Bank
    ══════════════════════════════════════════════════════════ */
 function buildAndDownloadExcel(emps, paymentDetail, month, year) {
+  if(!emps.length || emps.some(r=>!r.bank_account || !r.bank_code || !r.account_holder || !(r.net_amount>0)) ||
+     new Set(emps.map(r=>r.slip_id)).size!==emps.length){
+    uiAlert('Danh sách thiếu thông tin hoặc trùng phiếu. Cần kiểm tra trước khi xuất.');return;
+  }
   const ws = {};
   const merges = [];
 
@@ -729,7 +755,7 @@ function buildAndDownloadExcel(emps, paymentDetail, month, year) {
   emps.forEach((emp) => {
     set(R, 0, stt, dataCenterStyle);
     set(R, 1, emp.bank_account || '', dataStyle);
-    set(R, 2, emp.name || '', dataStyle);
+    set(R, 2, emp.account_holder, dataStyle);
     set(R, 3, emp.bank_name || '', dataStyle);
     set(R, 4, emp.net_amount || 0, numStyle);
     set(R, 5, removeDiacritics(paymentDetail), dataStyle);

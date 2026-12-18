@@ -16,6 +16,8 @@ class AttendanceRequest(models.Model):
     attendance_id = fields.Many2one(
         'hocba.attendance', string='Bản ghi', ondelete='set null',
         help='Bản ghi cần sửa; rỗng = ngày thiếu (duyệt thì tạo mới).')
+    original_in = fields.Datetime(readonly=True)
+    original_out = fields.Datetime(readonly=True)
     proposed_check_in = fields.Datetime(string='Giờ vào đề xuất')
     proposed_check_out = fields.Datetime(string='Giờ ra đề xuất')
     reason = fields.Text(string='Lý do', required=True)

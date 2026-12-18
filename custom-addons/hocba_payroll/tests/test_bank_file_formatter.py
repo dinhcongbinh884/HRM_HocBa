@@ -12,6 +12,9 @@ class TestBankFileFormatter(TransactionCase):
 
     def setUp(self):
         super().setUp()
+        self.env['hb.attendance.period'].sudo().create({
+            'month': 8, 'year': 2026, 'state': 'locked',
+        })
         self.Employee = self.env['hr.employee'].sudo()
         self.Contract = self.env['hb.contract'].sudo()
         self.Batch = self.env['hb.payslip.run'].sudo()
@@ -91,3 +94,15 @@ class TestBankFileFormatter(TransactionCase):
         self.assertEqual(bank_file.state, 'uploaded')
         bank_file.action_mark_confirmed()
         self.assertEqual(bank_file.state, 'confirmed')
+
+    def test_partial_payment(self):
+        batch=self.Batch.create({'name':'QA','date_start':'2026-08-01','date_end':'2026-08-31'})
+        file=self.BankFile.create({'batch_id':batch.id,'name':'QA','payment_date':'2026-09-05','state':'uploaded',
+            'transfer_rows':[{'slip_id':1,'net_amount':200},{'slip_id':2,'net_amount':400}]})
+        from odoo.exceptions import UserError
+        with self.assertRaises(UserError):
+            file._settle([4])
+        file._settle([2])
+        self.assertEqual(file._paid_rows(),[{'slip_id':1,'net_amount':200}])
+        with self.assertRaises(UserError):
+            file._settle([])

@@ -11,6 +11,9 @@ class TestSaleLevelSalary(TransactionCase):
 
     def setUp(self):
         super().setUp()
+        self.env['hb.attendance.period'].sudo().create({
+            'month': 8, 'year': 2026, 'state': 'locked',
+        })
         self.Employee = self.env['hr.employee'].sudo()
         self.Job = self.env['hr.job'].sudo()
         self.Contract = self.env['hb.contract'].sudo()
@@ -112,3 +115,24 @@ class TestSaleLevelSalary(TransactionCase):
         slip.action_compute_sheet()
 
         self.assertFalse(slip.x_sale_level_id, 'Nhân viên IT KHÔNG được dùng ngạch Level Sale.')
+
+    def test_dated_wages_are_weighted_by_credit(self):
+        emp=self.emp_it
+        self.env['hb.employee.salary.override'].create([
+            {'employee_id':emp.id,'effective_date':'2026-08-01','structure_mode':'office','base_salary':8000000},
+            {'employee_id':emp.id,'effective_date':'2026-08-15','structure_mode':'office','base_salary':12000000}])
+        for day in ('2026-08-03','2026-08-17'):
+            self.env['hocba.attendance'].with_context(tz='Asia/Ho_Chi_Minh').create({
+                'employee_id':emp.id,'check_in':day+' 02:00:00','check_out':day+' 12:00:00'})
+        slip=self.Payslip.create({'employee_id':emp.id,'date_from':'2026-08-01','date_to':'2026-08-31',
+            'structure_id':self.env.ref('hocba_payroll.struct_offline').id})
+        slip.action_compute_sheet()
+        self.assertEqual(slip.line_ids.filtered(lambda l:l.code=='luong_co_ban').amount,10000000)
+
+    def test_kpi_is_not_added_twice(self):
+        slip=self.Payslip.create({'employee_id':self.emp_it.id,'date_from':'2026-08-01','date_to':'2026-08-31',
+            'structure_id':self.env.ref('hocba_payroll.struct_offline').id,
+            'x_kpi_result':{'amount':500000}, 'x_bonus_extra':100000})
+        for _ in range(2):
+            slip.action_compute_sheet()
+            self.assertEqual(slip.line_ids.filtered(lambda l:l.code=='bonus_extra').amount,600000)

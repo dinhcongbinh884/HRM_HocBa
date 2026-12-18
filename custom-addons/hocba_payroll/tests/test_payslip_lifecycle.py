@@ -14,6 +14,9 @@ class TestPayslipLifecycle(TransactionCase):
 
     def setUp(self):
         super().setUp()
+        self.env['hb.attendance.period'].sudo().create({
+            'month': 8, 'year': 2026, 'state': 'locked',
+        })
         self.Employee = self.env['hr.employee'].sudo()
         self.Contract = self.env['hb.contract'].sudo()
         self.Batch = self.env['hb.payslip.run'].sudo()
@@ -67,14 +70,45 @@ class TestPayslipLifecycle(TransactionCase):
             'payslip_run_id': batch.id,
         })
 
+        from .test_workflow_access import assign
+        operator = self.env['res.users'].with_context(no_reset_password=True).create({'login':'qa_prepare','name':'QA prepare'})
+        assign(self.env,operator,'Trưởng phòng nhân sự','Nhân sự')
+        batch=batch.with_user(operator).sudo()
         # Compute slips
         (slip1 | slip2).action_compute_batch()
         self.assertTrue(slip1.x_teaching_computed)
         self.assertTrue(slip2.x_teaching_computed)
 
-        # Confirm batch (verify/done)
+        with self.assertRaises(UserError):
+            batch.action_verify()
+        (slip1 | slip2).write({'x_email_sent': True, 'x_employee_confirm': 'confirmed'})
+        for slip in (slip1 | slip2):
+            net = slip.line_ids.filtered(lambda line: line.code == 'thuc_lanh')
+            net.amount = -1
+            with self.assertRaises(UserError):
+                batch.action_verify()
+            net.amount = 1000000
+        slip1.x_employee_confirm = 'rejected'
+        with self.assertRaises(UserError):
+            batch.action_verify()
+        slip1.x_employee_confirm = 'confirmed'
         batch.action_verify()
         self.assertEqual(batch.state, 'verify')
+        previous = [(line.id, line.amount) for line in slip1.line_ids]
+        self.assertTrue(previous)
+        result = slip1.action_compute_batch()
+        self.assertEqual(result['computed'], 0)
+        self.assertTrue(result['errors'])
+        self.assertCountEqual([(line.id, line.amount) for line in slip1.line_ids], previous)
+        with self.assertRaises(UserError):
+            batch.action_close()
+        with self.assertRaises(UserError):
+            slip1.action_compute_sheet()
+        approver = self.env['res.users'].with_context(no_reset_password=True).create({'login':'qa_approve','name':'QA approve'})
+        assign(self.env,approver,'Kế toán trưởng','Kế toán')
+        with self.assertRaises(UserError):
+            batch._transition('approve')
+        batch.with_user(approver).sudo()._transition('approve')
         batch.action_close()
         self.assertEqual(batch.state, 'close', 'Đợt lương phải chuyển sang close sau khi đóng kỳ.')
 
@@ -125,3 +159,10 @@ class TestPayslipLifecycle(TransactionCase):
             # Verify boolean expired flag calculation
             is_expired = slip.is_expired
             self.assertIn(is_expired, [True, False], 'is_expired phải là kiểu boolean.')
+
+    def test_no_compute_before_attendance_lock(self):
+        slip = self.Payslip.create({
+            'employee_id': self.emp1.id, 'date_from': '2026-09-01', 'date_to': '2026-09-30',
+        })
+        with self.assertRaises(UserError):
+            slip.action_compute_sheet()

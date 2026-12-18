@@ -1,16 +1,19 @@
-import { useState, useEffect, useCallback } from 'react';
-import { fetchEmployeePayroll, sendPayslipMail, markPayslipsSent, closeBatchByPeriod, computeAllPayslips, computePayslip, fetchEmailjsConfig, resetPayslipConfirm, bulkResetPayslipConfirm, fetchComputeStatus } from '../../api/payroll';
+import KpiQuote from './KpiQuote';
+import { enrich, blockers, fmt, deadline, labels, stages, defaultCodes } from './period';
+import './Period.css';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { fetchEmployeePayroll, sendPayslipMail, markPayslipsSent, closeBatchByPeriod, computeAllPayslips, reviewPeriod, computePayslip, fetchEmailjsConfig, resetPayslipConfirm, bulkResetPayslipConfirm, fetchComputeStatus } from '../../api/payroll';
 import emailjs from '@emailjs/browser';
 import Icon from '../../components/Icon';
 import Modal from '../../components/Modal';
 import BulkBonusPenaltyModal from './BulkBonusPenaltyModal';
-import { LoadingState, ErrorState, EmptyState } from '../../components/states';
+import { LoadingState, ErrorState } from '../../components/states';
 import { hbVND } from '../../utils/format';
 import { currentMonth, currentYear, monthOptions, yearOptions } from './util';
-import { uiAlert, uiConfirm } from '../../utils/dialog';
+import { uiAlert, uiConfirm, uiPrompt } from '../../utils/dialog';
 
 /* ── localStorage v2 ── */
-const LS_KEY = 'hb_payroll_col_v2';
+const LS_KEY = 'hb_payroll_col_v3';
 const LS_WIDTHS = 'hb_payroll_widths';
 const loadCfg = () => {
   try { return JSON.parse(localStorage.getItem(LS_KEY)) || null; } catch { return null; }
@@ -23,7 +26,7 @@ const saveWidths = (w) => localStorage.setItem(LS_WIDTHS, JSON.stringify(w));
 
 /* 5 cot co ban */
 const BASE = [
-  { key: 'stt',        label: 'STT',        w: 44  },
+  { key: 'stt',        label: 'STT',        w: 60  },
   { key: 'code',       label: 'Mã NV',      w: 84  },
   { key: 'name',       label: 'Họ và tên',  w: 165 },
   { key: 'job_title',  label: 'Chức vụ',    w: 120 },
@@ -83,20 +86,20 @@ function CfgModal({ dataCols, cfg, onApply, onClose }) {
   return (
     <Modal onClose={onClose}>
       <div style={{ padding: '20px 24px 14px', borderBottom: '1px solid var(--border,#e5e7eb)' }}>
-        <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>Tuy chinh cot hien thi</h2>
+        <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>Tùy chỉnh cột hiển thị</h2>
         <p style={{ margin: '4px 0 0', fontSize: 12.5, color: 'var(--muted,#888)' }}>
-          Chon cot va thu tu hien thi tren bang luong. Cau hinh duoc luu tren trinh duyet.
+          Chọn và kéo để sắp xếp các cột. Thực lĩnh và trạng thái luôn hiển thị.
         </p>
       </div>
       <div style={{ maxHeight: '58vh', overflowY: 'auto' }}>
         <label style={MS.allRow}>
           <input type="checkbox" checked={allOn} onChange={flipAll} style={MS.chk} />
-          <span style={{ fontWeight: 600 }}>Tat ca cot du lieu</span>
+          <span style={{ fontWeight: 600 }}>Tất cả cột dữ liệu</span>
           <span style={{ marginLeft: 'auto', fontSize: 12, color: 'var(--muted)' }}>
             {dataCols.filter((c) => vis[c.code]).length}/{dataCols.length}
           </span>
         </label>
-        <div style={MS.section}>Co dinh (Freeze)</div>
+        <div style={MS.section}>Cố định bên trái</div>
         {BASE.map((b) => (
           <label key={b.key} style={MS.row}>
             <input type="checkbox" checked={frozen[b.key]} style={MS.chk}
@@ -105,7 +108,7 @@ function CfgModal({ dataCols, cfg, onApply, onClose }) {
             <span>{b.label}</span>
           </label>
         ))}
-        <div style={MS.section}>Cot du lieu</div>
+        <div style={MS.section}>Cột dữ liệu</div>
         {ord.map((code) => (
           <div key={code}
             style={{
@@ -129,9 +132,9 @@ function CfgModal({ dataCols, cfg, onApply, onClose }) {
         ))}
       </div>
       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, padding: '12px 24px', borderTop: '1px solid var(--border,#e5e7eb)' }}>
-        <button className="btn btn-ghost" onClick={onClose}>Huy</button>
+        <button className="btn btn-ghost" onClick={onClose}>Hủy</button>
         <button className="btn btn-primary" onClick={() => { onApply({ frozen, visible: vis, order: ord }); onClose(); }}>
-          Ap dung
+          Áp dụng
         </button>
       </div>
     </Modal>
@@ -154,204 +157,275 @@ const MS = {
   },
 };
 
-/* ── Salary Detail — receipt-style, flex to screen ── */
-function SalaryDetail({ emp, columns, onClose, onChanged }) {
-  const lastCode = columns.length > 0 ? columns[columns.length - 1].code : null;
-  const NET_CODES = new Set(['thuc_lanh']);
-  const netRow = columns.find((c) => NET_CODES.has(c.code));
-  const netVal = netRow ? emp.amounts[netRow.code] : null;
-
+/* ── Full-Page Salary Detail (Stitch design) ── */
+function SalaryDetailPage({ emp, allRows, columns, period, standardDays, locked, onSelectEmp, onClose, onChanged, onOpenAttendance, onSendSingle }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(null);
-  const [localStatus, setLocalStatus] = useState(emp.employee_confirm || 'pending');
+  const localStatus = emp.employee_confirm || 'pending';
 
-  const statusKey = localStatus === 'confirmed' ? 'confirmed'
+  const statusKey = localStatus === 'confirmed' ? (emp.auto_confirm ? 'auto_confirmed' : 'confirmed')
     : localStatus === 'rejected' ? 'rejected'
     : emp.email_sent ? 'pending_sent' : 'pending_unsent';
   const cs = CONFIRM_MAP[statusKey] || CONFIRM_MAP.pending_unsent;
-  const canReset = emp.payslip_id && localStatus !== 'pending';
+  const canReset = emp.editable && emp.payslip_id && emp.email_sent;
+
+  const grossVal = emp.amounts?.tong_thu_nhap ?? null;
+  const netVal = emp.amounts?.thuc_lanh ?? emp.net ?? null;
+  const dedVal = emp.amounts?.deductions ?? (grossVal != null && netVal != null ? Math.max(0, grossVal - netVal) : 0);
+  const workDays = emp.amounts?.cong_tinh_luong ?? emp.amounts?.cong_thuc_te ?? '—';
+
+  const DED_CODES = new Set(['bhxh', 'bhyt', 'bhtn', 'thue_tncn', 'khau_tru', 'phat', 'tam_ung', 'deductions', 'tru_di_muon', 'tru_ve_som']);
+  const SKIP_CODES = new Set(['thuc_lanh', 'tong_thu_nhap', 'deductions', 'cong_tinh_luong', 'cong_thuc_te']);
+
+  const incomeRows = [];
+  const deductionRows = [];
+  columns.forEach((col) => {
+    if (SKIP_CODES.has(col.code)) return;
+    const val = emp.amounts?.[col.code];
+    if (val == null || val === 0) return;
+    const isDed = val < 0 || DED_CODES.has(col.code) || /bảo hiểm|thuế|khấu trừ|phạt|tạm ứng|trừ/i.test(col.name || '');
+    if (isDed) deductionRows.push({ ...col, val: -Math.abs(val) });
+    else incomeRows.push({ ...col, val });
+  });
+
+  const initials = (emp.name || 'NV').split(/\s+/).filter(Boolean).slice(-2).map(w => w[0]).join('').toUpperCase();
 
   const handleReset = async () => {
-    if (!await uiConfirm('Bỏ xác nhận để tính lại lương cho nhân viên này?')) return;
+    const reason = (await uiPrompt('Lý do yêu cầu xác nhận lại (giữ nguyên số tiền)'))?.trim();
+    if (!reason) return;
     setBusy(true); setErr(null);
     try {
-      await resetPayslipConfirm(emp.payslip_id);
-      setLocalStatus('pending');
+      await resetPayslipConfirm(emp.payslip_id, reason);
       if (onChanged) onChanged();
     } catch (e) {
       setErr(e.message || 'Reset thất bại');
     } finally { setBusy(false); }
   };
 
+  const handleRecompute = async () => {
+    if (!await uiConfirm('Tính lại phiếu của ' + emp.name + '? Phiếu đã gửi sẽ cần gửi lại.')) return;
+    setBusy(true); setErr(null);
+    try {
+      await computePayslip(emp.payslip_id);
+      if (onChanged) onChanged();
+    } catch (e) { setErr(e.message); } finally { setBusy(false); }
+  };
+
   return (
-    <Modal onClose={onClose}>
-      <div style={{
-        display: 'flex', flexDirection: 'column',
-        height: 'calc(100vh - 100px)', maxHeight: 720,
-        padding: '16px 24px 16px',
-      }}>
-        {/* ─ header ─ */}
-        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 12, flexShrink: 0 }}>
+    <section className="pp-detail">
+      <button type="button" className="pp-back-link" onClick={onClose}>
+        ← Quay lại Kỳ tính lương Tháng {period}
+      </button>
+
+      {/* Header */}
+      <div className="pp-detail-head">
+        <div className="pp-detail-person">
+          <div className="pp-avatar">{initials}</div>
           <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>{emp.name}</h2>
-              {emp.payslip_id && (
-                <span style={{
-                  display: 'inline-flex', alignItems: 'center', gap: 4,
-                  padding: '3px 10px', borderRadius: 20,
-                  fontSize: 11.5, fontWeight: 600,
-                  background: cs.bg, color: cs.color,
-                }}>
-                  <Icon name={cs.icon} size={13} />
-                  {cs.label}
-                </span>
-              )}
+            <div className="pp-detail-title-row">
+              <h2>Phiếu lương: {emp.name}</h2>
+              <span className="pp-st-badge" style={{ background: cs.bg || '#F1F5F9', color: cs.color || '#475569' }}>
+                {cs.label}
+              </span>
             </div>
-            <div style={{ fontSize: 12.5, color: '#6b7280', marginTop: 3 }}>
-              {[emp.code, emp.job_title, emp.department].filter(Boolean).join(' · ')}
+            <div className="pp-detail-sub">
+              {[emp.code, emp.salary_mode || emp.pay_type, emp.department, emp.job_title].filter(Boolean).join(' · ')}
             </div>
           </div>
-          <button className="icon-btn" onClick={onClose} style={{ marginTop: -4 }}><Icon name="x" size={18} /></button>
         </div>
 
-        {/* ─ rows — flex fill ─ */}
-        <div style={{
-          flex: 1, minHeight: 0,
-          border: '1px solid #e5e7eb', borderRadius: 8, overflow: 'hidden',
-          display: 'flex', flexDirection: 'column',
-        }}>
-          {columns.map((col, i) => {
-            const val = emp.amounts[col.code];
-            const isNet = NET_CODES.has(col.code) || col.code === lastCode;
-            return (
-              <div key={col.code} style={{
-                flex: 1, minHeight: 0,
-                display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-                padding: '0 16px',
-                borderBottom: i < columns.length - 1 ? '1px solid #f3f4f6' : 'none',
-                background: isNet ? '#f0fdf4' : '#fff',
-                fontSize: 13,
-              }}>
-                <span style={{
-                  color: isNet ? '#15803d' : '#374151',
-                  fontWeight: isNet ? 700 : 400,
-                }}>{col.name}</span>
-                <span style={{
-                  fontVariantNumeric: 'tabular-nums',
-                  fontWeight: isNet ? 800 : 500,
-                  color: isNet ? '#15803d' : val < 0 ? '#dc2626' : '#111827',
-                  fontSize: isNet ? 14.5 : 13,
-                }}>
-                  {val != null ? hbVND(val) : '—'}
-                </span>
-              </div>
-            );
-          })}
-        </div>
-
-        {/* ─ total bar ─ */}
-        {netVal != null && (
-          <div style={{
-            marginTop: 10, padding: '10px 16px', borderRadius: 8, flexShrink: 0,
-            background: 'linear-gradient(135deg, #065f46, #047857)',
-            display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-          }}>
-            <span style={{ color: '#d1fae5', fontSize: 13, fontWeight: 600 }}>Thực lĩnh</span>
-            <span style={{ color: '#fff', fontSize: 18, fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>
-              {hbVND(netVal)}
-            </span>
-          </div>
-        )}
-
-        {/* ─ rejected feedback ─ */}
-        {localStatus === 'rejected' && emp.employee_feedback && (
-          <div style={{
-            marginTop: 10, padding: '10px 16px', borderRadius: 8, flexShrink: 0,
-            background: '#fef2f2', border: '1px solid #fecaca',
-            fontSize: 12.5, color: '#991b1b',
-          }}>
-            <span style={{ fontWeight: 600 }}>Lý do từ chối:</span> {emp.employee_feedback}
-          </div>
-        )}
-
-        {/* ─ status + HR reset action ─ */}
-        {err && (
-          <div style={{ color: '#dc2626', fontSize: 12.5, marginTop: 10, padding: '6px 10px', background: '#fef2f2', borderRadius: 6 }}>
-            {err}
-          </div>
-        )}
-
-        {/* ─ confirm deadline info ─ */}
-        {emp.confirm_deadline && localStatus === 'pending' && (() => {
-          const dl = new Date(emp.confirm_deadline);
-          const now = new Date();
-          const expired = dl <= now;
-          const fmt = dl.toLocaleDateString('vi-VN', {
-            day: '2-digit', month: '2-digit', year: 'numeric',
-            hour: '2-digit', minute: '2-digit',
-          });
-          return (
-            <div style={{
-              marginTop: 10, padding: '10px 16px', borderRadius: 8, flexShrink: 0,
-              background: expired
-                ? 'linear-gradient(135deg, #fef2f2 0%, #fff1f2 100%)'
-                : 'linear-gradient(135deg, #fefce8 0%, #fef9c3 100%)',
-              border: `1px solid ${expired ? '#fecaca' : '#fde68a'}`,
-              display: 'flex', alignItems: 'center', gap: 8,
-              fontSize: 12.5,
-            }}>
-              <Icon name={expired ? 'xCircle' : 'clock'} size={15}
-                style={{ color: expired ? '#dc2626' : '#d97706', flexShrink: 0 }} />
-              <div>
-                <span style={{ fontWeight: 600, color: expired ? '#991b1b' : '#92400e' }}>
-                  {expired ? 'Đã hết hạn xác nhận' : 'Hạn xác nhận:'}
-                </span>
-                <span style={{ marginLeft: 6, color: expired ? '#b91c1c' : '#78350f' }}>
-                  {fmt}
-                </span>
-                {expired && (
-                  <span style={{
-                    marginLeft: 8, fontSize: 11, fontWeight: 600,
-                    padding: '1px 7px', borderRadius: 4,
-                    background: '#fee2e2', color: '#dc2626',
-                  }}>Sẽ tự động xác nhận</span>
-                )}
-              </div>
-            </div>
-          );
-        })()}
-
-        {localStatus === 'confirmed' && (
-          <div style={{
-            marginTop: 10, padding: '10px 16px', borderRadius: 8, flexShrink: 0,
-            background: '#f0fdf4', border: '1px solid #bbf7d0',
-            display: 'flex', alignItems: 'center', gap: 8,
-            fontSize: 13, color: '#065f46', fontWeight: 600,
-          }}>
-            <Icon name="checkCircle" size={16} />
-            Nhân viên đã xác nhận phiếu lương
-          </div>
-        )}
-
-        {canReset && (
-          <button
-            onClick={handleReset}
-            disabled={busy}
-            style={{
-              marginTop: 10, padding: '10px 0', borderRadius: 8, flexShrink: 0,
-              border: '1px solid #d1d5db', background: '#fff',
-              fontSize: 13, fontWeight: 600, color: '#374151',
-              cursor: busy ? 'not-allowed' : 'pointer',
-              opacity: busy ? 0.5 : 1,
-              display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6,
+        <div className="pp-detail-actions">
+          <select
+            className="pp-emp-switch"
+            aria-label="Chuyển nhân sự"
+            value={emp.id}
+            onChange={(ev) => {
+              const target = allRows.find(r => String(r.id) === ev.target.value);
+              if (target) onSelectEmp({ ...target, editable: emp.editable });
             }}
           >
-            <Icon name="refresh" size={15} />
-            {busy ? 'Đang xử lý...' : 'Bỏ xác nhận — tính lại lương'}
-          </button>
-        )}
+            {allRows.map(r => (
+              <option key={r.id} value={r.id}>{r.name} ({r.code || '—'})</option>
+            ))}
+          </select>
+
+          {emp.editable && emp.payslip_id && (
+            <button type="button" className="pp-outline-btn" disabled={busy} onClick={handleRecompute}>
+              Tính lại phiếu
+            </button>
+          )}
+          {canReset && (
+            <button type="button" className="pp-outline-btn" disabled={busy} onClick={handleReset}>
+              Yêu cầu xác nhận lại
+            </button>
+          )}
+          {emp.editable && emp.payslip_id && !emp.email_sent && onSendSingle && (
+            <button type="button" className="pp-main" disabled={busy} onClick={() => onSendSingle(emp)}>
+              Gửi Email phiếu lương
+            </button>
+          )}
+        </div>
       </div>
-    </Modal>
+
+      {err && <div className="pp-alert-red">{err}</div>}
+
+      {/* 4 KPI Cards */}
+      <div className="pp-dkpi-grid">
+        <div className="pp-dkpi">
+          <div className="pp-dkpi-top"><span>Tổng thu nhập (Gross)</span><Icon name="trend" size={15} /></div>
+          <strong>{fmt(grossVal)} đ</strong>
+        </div>
+        <div className="pp-dkpi">
+          <div className="pp-dkpi-top"><span>Tổng khấu trừ</span><Icon name="alertCircle" size={15} /></div>
+          <strong className="is-red">{dedVal ? `-${fmt(Math.abs(dedVal))}` : '0'} đ</strong>
+        </div>
+        <div className="pp-dkpi is-net">
+          <div className="pp-dkpi-top"><span>Thực lĩnh (Net)</span><Icon name="wallet" size={15} /></div>
+          <strong>{fmt(netVal)} đ</strong>
+        </div>
+        <div className="pp-dkpi">
+          <div className="pp-dkpi-top"><span>Công hưởng lương</span><Icon name="calendar" size={15} /></div>
+          <div className="pp-dkpi-val-flex">
+            <strong>{workDays} / {standardDays ?? '—'}</strong>
+            <span className="pp-kpi-chip is-emerald">{locked ? 'Đã khóa công' : 'Tạm tính'}</span>
+          </div>
+        </div>
+      </div>
+
+      {/* 2-Column Body */}
+      <div className="pp-detail-grid">
+        <div className="pp-detail-left">
+          {/* 1. Các khoản thu nhập */}
+          <div className="pp-card">
+            <div className="pp-card-head">
+              <h3>1. Các khoản thu nhập</h3>
+              <span>Đơn vị: VNĐ</span>
+            </div>
+            <table className="pp-dtable">
+              <thead>
+                <tr><th>Khoản mục</th><th>Diễn giải / Công thức</th><th className="r">Thành tiền</th></tr>
+              </thead>
+              <tbody>
+                {incomeRows.length ? incomeRows.map(r => (
+                  <tr key={r.code}>
+                    <td className="b">{r.name}</td>
+                    <td className="m">Theo cấu hình bảng lương tháng {period}</td>
+                    <td className="r b">{hbVND(r.val)}</td>
+                  </tr>
+                )) : (
+                  <tr><td colSpan={3} className="m">Chưa có khoản thu nhập chi tiết.</td></tr>
+                )}
+              </tbody>
+              <tfoot>
+                <tr>
+                  <td colSpan={2}>Tổng thu nhập (Gross)</td>
+                  <td className="r">{fmt(grossVal)} đ</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+
+          {/* 2. Các khoản khấu trừ */}
+          <div className="pp-card">
+            <div className="pp-card-head">
+              <h3>2. Các khoản khấu trừ</h3>
+              <span>Theo quy định hiện hành</span>
+            </div>
+            <table className="pp-dtable">
+              <thead>
+                <tr><th>Khoản mục</th><th>Mức trích / Diễn giải</th><th className="r">Số tiền</th></tr>
+              </thead>
+              <tbody>
+                {deductionRows.length ? deductionRows.map(r => (
+                  <tr key={r.code}>
+                    <td className="b">{r.name}</td>
+                    <td className="m">Khấu trừ kỳ lương {period}</td>
+                    <td className="r is-red">{hbVND(r.val)}</td>
+                  </tr>
+                )) : (
+                  <tr><td colSpan={3} className="m">Không có khoản khấu trừ trong kỳ này.</td></tr>
+                )}
+              </tbody>
+              <tfoot>
+                <tr>
+                  <td colSpan={2}>Tổng khấu trừ</td>
+                  <td className="r is-red">{dedVal ? `-${fmt(Math.abs(dedVal))}` : '0'} đ</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+
+          {emp.editable && emp.can_quote && emp.payslip_id && !emp.email_sent && (
+            <div className="pp-card" style={{ padding: 16 }}>
+              <KpiQuote emp={emp} onDone={() => { onChanged(); }} />
+            </div>
+          )}
+        </div>
+
+        <div className="pp-detail-right">
+          {/* Thông tin chi trả */}
+          <div className="pp-card pp-pay-card">
+            <h3>Thông tin chi trả</h3>
+            <div className="pp-net-box">
+              <span>Số tiền thực lĩnh chuyển khoản</span>
+              <strong>{fmt(netVal)} đ</strong>
+            </div>
+            <div className="pp-kv-list">
+              <div><span>Email nhận phiếu</span><b>{emp.work_email || 'Chưa cập nhật'}</b></div>
+              <div><span>Trạng thái xác nhận</span><b>{cs.label}</b></div>
+              {emp.confirm_deadline && (
+                <div><span>Hạn xác nhận</span><b>{deadline(emp.confirm_deadline)}</b></div>
+              )}
+              <div>
+                <span>Kỳ công đối chiếu</span>
+                {onOpenAttendance
+                  ? <button type="button" className="pp-text-link" style={{ padding: 0 }} onClick={onOpenAttendance}>Xem bảng công {period}</button>
+                  : <b>Tháng {period}</b>}
+              </div>
+            </div>
+          </div>
+
+          {/* Lịch sử đối soát */}
+          <div className="pp-card pp-pay-card">
+            <h3>Lịch sử đối soát</h3>
+            <div className="pp-timeline">
+              <div className="pp-tl-item">
+                <span className={'pp-tl-dot ' + (locked ? 'ok' : 'warn')} />
+                <div>
+                  <b>{locked ? `Đã khóa dữ liệu công tháng ${period}` : `Chưa khóa bảng công tháng ${period}`}</b>
+                  <small>{locked ? 'Dữ liệu công đã đồng bộ vào kỳ lương' : 'Cần khóa công trước khi chốt bảng lương'}</small>
+                </div>
+              </div>
+              <div className="pp-tl-item">
+                <span className={'pp-tl-dot ' + (emp.email_sent ? 'ok' : 'muted')} />
+                <div>
+                  <b>{emp.email_sent ? 'Đã gửi Email phiếu lương' : 'Chưa phát hành Email phiếu lương'}</b>
+                  <small>{emp.email_sent ? 'Nhân sự có thể xem và xác nhận trên hệ thống' : 'Bấm “Gửi Email phiếu lương” khi hoàn tất kiểm tra'}</small>
+                </div>
+              </div>
+              {localStatus === 'confirmed' && (
+                <div className="pp-tl-item">
+                  <span className="pp-tl-dot ok" />
+                  <div>
+                    <b>{emp.auto_confirm ? 'Hệ thống tự xác nhận khi hết hạn' : 'Nhân sự đã xác nhận phiếu lương'}</b>
+                    <small>Sẵn sàng trình duyệt chi trả</small>
+                  </div>
+                </div>
+              )}
+              {localStatus === 'rejected' && (
+                <div className="pp-tl-item">
+                  <span className="pp-tl-dot err" />
+                  <div>
+                    <b>Nhân sự khiếu nại phiếu lương</b>
+                    <small>{emp.employee_feedback || 'Không có ghi chú chi tiết'}</small>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
   );
 }
 
@@ -360,17 +434,24 @@ const CHK_W = 40;
 
 /* NV xac nhan badge styles */
 const CONFIRM_MAP = {
-  pending_sent:   { label: 'Đã gửi (Chờ XN)', bg: '#fef3c7', color: '#92400e', icon: 'mail' },
+  missing: { label: 'Chưa có phiếu', color: '#974119' },
+  incomplete: { label: 'Chưa tính xong', color: '#974119' },
+  pending_sent:   { label: 'Chờ phản hồi', bg: '#fef3c7', color: '#92400e', icon: 'mail' },
   pending_unsent: { label: 'Chưa gửi mail',   bg: '#f3f4f6', color: '#4b5563', icon: 'clock' },
-  confirmed:      { label: 'NV Đã đồng ý ✓', bg: '#dcfce7', color: '#15803d', icon: 'checkCircle' },
-  auto_confirmed: { label: 'Tự động chốt ⏰', bg: '#e0f2fe', color: '#0369a1', icon: 'checkCircle' },
-  rejected:       { label: 'NV Khiếu nại 💬', bg: '#fee2e2', color: '#991b1b', icon: 'alertCircle' },
+  confirmed:      { label: 'Đã xác nhận', bg: '#dcfce7', color: '#15803d', icon: 'checkCircle' },
+  auto_confirmed: { label: 'Tự xác nhận', bg: '#e0f2fe', color: '#0369a1', icon: 'checkCircle' },
+  rejected:       { label: 'Khiếu nại', bg: '#fee2e2', color: '#991b1b', icon: 'alertCircle' },
 };
 
 /* ── Main ── */
-export default function BatchList({ search }) {
-  const [month, setMonth] = useState(() => currentMonth());
-  const [year, setYear]   = useState(() => currentYear());
+export default function BatchList({ mode:payrollMode, search, workMonth, setWorkMonth, reviewOnly, onBank, onOpenAttendance }) {
+  const [year, rawMonth] = workMonth.split('-');
+  const month = String(Number(rawMonth));
+  const setMonth = value => setWorkMonth(year + '-' + String(value).padStart(2,'0'));
+  const setYear = value => {
+    const last = +value === new Date().getFullYear() ? new Date().getMonth()+1 : 12;
+    setWorkMonth(value + '-' + String(Math.min(+month,last)).padStart(2,'0'));
+  };
   const [data, setData]   = useState(null);
   const [err, setErr]     = useState(null);
   const [detailEmp, setDetailEmp] = useState(null);
@@ -386,16 +467,24 @@ export default function BatchList({ search }) {
   const [showBulkModal, setShowBulkModal] = useState(false);
   const [localSearch, setLocalSearch] = useState('');
   const [confirmFilter, setConfirmFilter] = useState('');
+  const [dept, setDept] = useState('');
+  const [kind, setKind] = useState('');
+  const [mode, setMode] = useState('');
+  const [issuesOnly, setIssuesOnly] = useState(false);
+  const timer = useRef(null);
+  const revision = useRef(0);
   const startPolling = useCallback((m, y) => {
     setComputing(true);
     // Backend trả 'idle' khi batch của kỳ không ở trạng thái tính toán nào.
     // Trước đây nhánh này không được xử lý → gặp 'idle' là poll vô hạn, thanh
     // tiến độ đứng 0% và nút "Tính lương" kẹt mãi. Chờ tối đa 5 nhịp (~6s) rồi
     // dừng và tải lại bảng — batch đã tính xong hoặc chưa từng chạy.
+    clearInterval(timer.current);
     let idleTicks = 0;
     const pollTimer = setInterval(async () => {
       try {
         const st = await fetchComputeStatus(Number(m), Number(y));
+        if (timer.current !== pollTimer) return;
         if (st.status === 'idle') {
           idleTicks += 1;
           if (idleTicks >= 5) {
@@ -421,55 +510,46 @@ export default function BatchList({ search }) {
           setComputeProgress(null);
           setComputing(false);
           uiAlert('Lỗi tính lương: ' + (st.error || 'Lỗi không xác định'));
+          load();
         }
       } catch {
-        /* ignore transient poll network errors */
+        if (timer.current === pollTimer && ++idleTicks >= 5) {
+          clearInterval(pollTimer);
+          setComputing(false);
+          setErr('Không đọc được tiến độ. Hãy tải lại trước khi tính tiếp.');
+        }
       }
     }, 1200);
-    return pollTimer;
+    timer.current = pollTimer;
   }, [month, year]);
 
   const load = () => {
+    const id = ++revision.current;
     setErr(null); setData(null); setChecked({});
     fetchEmployeePayroll({ month, year }).then(async (d) => {
-      // Fetch allowance columns and merge into data
-      try {
-        const empIds = (d.employees || []).map((e) => e.id).filter(Boolean);
-        if (empIds.length > 0) {
-          const bulk = await fetchBulkAllowances(empIds);
-          if (bulk && bulk.columns && bulk.columns.length > 0) {
-            // Add allowance columns (prefixed with _alw_ to avoid code collision)
-            const alwCols = bulk.columns.map((name) => ({
-              code: `_alw_${name}`, name: `💰 ${name}`, is_allowance: true,
-            }));
-            d.columns = [...(d.columns || []), ...alwCols];
-            // Merge amounts into each employee
-            (d.employees || []).forEach((e) => {
-              const empAlw = (bulk.data || {})[String(e.id)];
-              if (empAlw) {
-                if (!e.amounts) e.amounts = {};
-                Object.entries(empAlw).forEach(([name, amt]) => {
-                  e.amounts[`_alw_${name}`] = amt;
-                });
-              }
-            });
-          }
-        }
-      } catch { /* allowance fetch fail is non-critical */ }
+      if (id !== revision.current) return;
+      if (!d.stage) {
+        d.stage = 'legacy';
+        d.employees.forEach(e => { e.computed = Number.isFinite(e.amounts?.thuc_lanh); });
+      }
+      d.employees = d.employees.map(enrich);
       setData(d);
 
       // Check if background calculation is currently running
       try {
         const st = await fetchComputeStatus(Number(month), Number(year));
-        if (st.status === 'processing') {
-          const pct = st.total > 0 ? Math.round((st.computed / st.total) * 100) : 0;
-          setComputeProgress({ computed: st.computed, total: st.total, percent: pct });
+        if (id === revision.current && st.status === 'processing') {
           startPolling(month, year);
         }
       } catch { /* ignore status check failure */ }
-    }).catch((e) => setErr(e.message));
+    }).catch((e) => { if (id === revision.current) setErr(e.message); });
   };
-  useEffect(load, [month, year]);
+  useEffect(() => {
+    setDept(''); setKind(''); setMode(''); setIssuesOnly(false); setConfirmFilter('');
+    load();
+    return () => { revision.current++; clearInterval(timer.current); timer.current = null; };
+  }, [month, year]);
+  useEffect(() => { setChecked({}); }, [search]);
   const applyCfg = useCallback((c) => { setCfg(c); saveCfg(c); }, []);
 
   /* ── column resize (mượt) ──
@@ -510,14 +590,13 @@ export default function BatchList({ search }) {
   const getW = useCallback((key, def) => colWidths[key] || def, [colWidths]);
 
   /* ── checkbox helpers (uses filtered emps list via ref) ── */
-  const allEmpsWithSlip = (data ? data.employees : []).filter((e) => e.payslip_id);
-  const checkedIds = Object.keys(checked).filter((k) => checked[k]).map(Number);
+  const checkedIds = (data?.employees || []).filter(e => e.payslip_id && checked[e.payslip_id]).map(e=>e.payslip_id);
   const checkedCount = checkedIds.length;
   const toggleOne = (pid) => setChecked((p) => ({ ...p, [pid]: !p[pid] }));
 
   /* ── compute all with async background polling ── */
   const handleComputeAll = async () => {
-    if (computing) return;
+    if (computing || !await uiConfirm('Tính lại toàn kỳ ' + month + '/' + year + '? Các phiếu đã gửi sẽ cần gửi lại.')) return;
     setComputing(true);
     setComputeProgress({ computed: 0, total: 0, percent: 0 });
 
@@ -569,6 +648,7 @@ export default function BatchList({ search }) {
       return;
     }
 
+    if (!await uiConfirm('Gửi phiếu tháng ' + month + '/' + year + ' cho ' + validEmps.length + ' người đã chọn?')) return;
     const validPayslipIds = validEmps.map((e) => e.payslip_id);
 
     setSending(true);
@@ -579,7 +659,7 @@ export default function BatchList({ search }) {
       } catch { /* ignore fetch error */ }
 
       // 1. Try EmailJS if configured
-      if (cfg && cfg.service_id && cfg.template_id && cfg.public_key) {
+      if (cfg && cfg.service_id && cfg.template_id && cfg.public_key && validEmps.every(e=>e.access_token)) {
         const baseUrl = window.location.origin;
         const sentIds = [];
         const errors = [];
@@ -622,14 +702,8 @@ export default function BatchList({ search }) {
           return;
         }
 
-        // Fallback to Odoo backend mail engine
-        if (await uiConfirm(`Gửi mail qua EmailJS có ${errors.length} lỗi:\n${errors.join('\n')}\n\nBạn có muốn chuyển sang phát hành mail trực tiếp qua Backend Odoo cho ${validPayslipIds.length} phiếu lương không?`)) {
-          const res = await sendPayslipMail(validPayslipIds);
-          uiAlert(res?.message || `Đã phát hành email phiếu lương thành công cho ${sentIds.length || validPayslipIds.length} nhân viên!`);
-          setChecked({});
-          load();
-          return;
-        }
+        uiAlert('Đã gửi ' + sentIds.length + ' phiếu. Chưa gửi được: ' + errors.join(', '));
+        load();
       } else {
         // Direct backend send if EmailJS is not configured
         const res = await sendPayslipMail(validPayslipIds);
@@ -646,720 +720,329 @@ export default function BatchList({ search }) {
 
   if (err) return <ErrorState message={err} onRetry={load} />;
 
-  /* ── save to history ── */
-  const allConfirmed = allEmpsWithSlip.length > 0 &&
-    allEmpsWithSlip.every((e) => e.employee_confirm === 'confirmed');
 
-  // #1: Also allow saving if all pending slips have expired deadlines
-  const now = new Date();
-  const canSaveHistory = allConfirmed || (
-    allEmpsWithSlip.length > 0 &&
-    allEmpsWithSlip.every((e) => {
-      if (e.employee_confirm === 'confirmed') return true;
-      // pending with expired deadline → backend will auto-confirm
-      if (e.employee_confirm === 'pending' && e.confirm_deadline) {
-        return new Date(e.confirm_deadline) <= now;
-      }
-      return false;
-    })
-  );
-
-  const handleSaveHistory = async () => {
-    if (!canSaveHistory || saving) return;
-    if (!await uiConfirm(`Lưu lịch sử lương tháng ${month}/${year}? Sau khi lưu sẽ không thể chỉnh sửa.`)) return;
+  if (!data) return <LoadingState />;
+  const { employees: rows, stage, locked } = data;
+  const draft = stage === 'draft';
+  const busy = saving || sending || computing || resetting;
+  const editable = payrollMode==='prepare' && draft && locked && !busy && !data.duplicate;
+  const period = month + '/' + year;
+  const stop = blockers(rows, data);
+  const issues = rows.filter(e => e.issues.length);
+  const q = (localSearch || search || '').trim().toLowerCase();
+  const visible = rows.filter(e => (!issuesOnly || e.issues.length)
+    && (!mode || e.salary_mode === mode) && (!dept || e.department === dept) && (!kind || e.pay_type === kind)
+    && (!confirmFilter || e.status === confirmFilter)
+    && [e.name,e.code,e.department,e.job_title].some(v => v?.toLowerCase().includes(q)));
+  const selected = rows.filter(e => e.payslip_id && checked[e.payslip_id]);
+  const selectable = visible.filter(e => e.payslip_id);
+  const all = selectable.length > 0 && selectable.every(e => checked[e.payslip_id]);
+  const today = Number(new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Ho_Chi_Minh',day:'numeric'}).format(new Date()));
+  const outside = today < data.mail_start || today > data.mail_end;
+  const sendReason = !editable ? 'Cần kỳ nháp, công đã khóa và không trùng phiếu.'
+    : data.compute_error ? 'Tính lại các phiếu lỗi trước khi gửi.'
+    : outside ? 'Gửi phiếu từ ngày ' + data.mail_start + ' đến ' + data.mail_end + ' hằng tháng.'
+    : !checkedCount ? 'Chọn phiếu để gửi hoặc yêu cầu xác nhận lại.'
+    : selected.some(e => !e.ready || e.net < 0 || e.status !== 'pending_unsent' || !e.work_email)
+      ? 'Chỉ gửi phiếu chưa gửi, có email, đã tính đủ và thực lĩnh không âm.' : '';
+  const review = async step => {
+    const question = { submit:'Trình duyệt', approve:'Phê duyệt', return:'Trả về nháp', close:'Khóa và lưu lịch sử' };
+    if (!await uiConfirm(question[step] + ' cho toàn kỳ ' + period + ' (' + rows.length + ' người)?')) return;
     setSaving(true);
     try {
-      await closeBatchByPeriod(Number(month), Number(year));
-      uiAlert(`Đã lưu lịch sử lương tháng ${month}/${year} thành công!`);
+      if (step === 'close') await closeBatchByPeriod(+month,+year);
+      else await reviewPeriod(+month,+year,step);
       load();
-    } catch (e) {
-      uiAlert('Lỗi: ' + e.message);
-    } finally {
-      setSaving(false);
-    }
+    } catch (e) { uiAlert(e.message); } finally { setSaving(false); }
   };
-
-  /* ── single employee actions ── */
-  const handleSingleCompute = async (emp, e) => {
-    if (e) e.stopPropagation();
-    if (!emp.payslip_id || computing) return;
-    setComputing(true);
-    try {
-      await computePayslip(emp.payslip_id);
-      load();
-    } catch (err) {
-      uiAlert('Lỗi tính lương: ' + err.message);
-    } finally {
-      setComputing(false);
-    }
-  };
-
-  const handleSingleSendMail = async (emp, e) => {
-    if (e) e.stopPropagation();
-    if (!emp.payslip_id || sending) return;
-    setSending(true);
-    try {
-      await sendPayslipMail([emp.payslip_id]);
-      uiAlert(`Đã phát hành email phiếu lương và khởi tạo/gia hạn thời hạn phản hồi cho ${emp.name}!`);
-      load();
-    } catch (err) {
-      uiAlert('Lỗi gửi mail: ' + err.message);
-    } finally {
-      setSending(false);
-    }
-  };
-
-  const handleSingleResetConfirm = async (emp, e) => {
-    if (e) e.stopPropagation();
-    if (!emp.payslip_id) return;
-    if (!await uiConfirm(`Reset trạng thái xác nhận của ${emp.name} về "Chờ xác nhận"?`)) return;
-    try {
-      await resetPayslipConfirm(emp.payslip_id);
-      load();
-    } catch (err) {
-      uiAlert('Lỗi reset: ' + err.message);
-    }
-  };
-
-  const handleBulkResetConfirm = async () => {
-    if (resetting) return;
-    const pids = checkedIds;
-    const msg = pids.length > 0
-      ? `Phát hiện ${pids.length} nhân viên được tích chọn.\n\nBạn có XÁC NHẬN RESET trạng thái xác nhận về "Chờ xác nhận" cho ${pids.length} nhân viên này không?`
-      : `Bạn có XÁC NHẬN RESET trạng thái xác nhận của TẤT CẢ nhân viên trong tháng ${month}/${year} về "Chờ xác nhận" không?`;
-    if (!await uiConfirm(msg)) return;
-
+  const reset = async () => {
+    const reason = (await uiPrompt('Lý do yêu cầu ' + checkedCount + ' người xác nhận lại. Số tiền được giữ nguyên.'))?.trim();
+    if (!reason) return;
     setResetting(true);
-    try {
-      const payload = pids.length > 0
-        ? { payslip_ids: pids }
-        : { month: Number(month), year: Number(year) };
-      const res = await bulkResetPayslipConfirm(payload);
-      uiAlert(`🎉 ${res.message || 'Đã reset thành công!'}`);
-      setChecked({});
-      load();
-    } catch (err) {
-      uiAlert('Lỗi reset: ' + err.message);
-    } finally {
-      setResetting(false);
-    }
+    try { await bulkResetPayslipConfirm({ payslip_ids: checkedIds, reason }); load(); }
+    catch (e) { uiAlert(e.message); } finally { setResetting(false); }
   };
-
-  const q = (search || localSearch || '').toLowerCase();
-  const emps = data ? data.employees.filter((e) => {
-    if (confirmFilter) {
-      const statusKey = e.employee_confirm === 'confirmed'
-        ? (e.auto_confirm || e.is_auto_confirm ? 'auto_confirmed' : 'confirmed')
-        : e.employee_confirm === 'rejected' ? 'rejected'
-        : e.email_sent ? 'pending_sent' : 'pending_unsent';
-
-      if (statusKey !== confirmFilter && (confirmFilter !== 'confirmed' || e.employee_confirm !== 'confirmed')) return false;
-    }
-    if (!q) return true;
-    return (e.name || '').toLowerCase().includes(q)
-      || (e.code || '').toLowerCase().includes(q)
-      || (e.department || '').toLowerCase().includes(q)
-      || (e.job_title || '').toLowerCase().includes(q);
-  }) : [];
-
-  /* toggleAll / allChecked work on the FILTERED list */
-  const visibleWithSlip = emps.filter((e) => e.payslip_id);
-  const allChecked = visibleWithSlip.length > 0 && visibleWithSlip.every((e) => checked[e.payslip_id]);
-  const toggleAll = () => {
-    if (allChecked) setChecked({});
-    else setChecked(Object.fromEntries(visibleWithSlip.map((e) => [e.payslip_id, true])));
+  const sum = (list, code) => {
+    const values = list.map(e => e.amounts[code]).filter(Number.isFinite);
+    return values.length ? values.reduce((a,v) => a+v,0) : null;
   };
-
-  const allCols = data ? data.columns : [];
-  const sorted = (() => {
-    const codes = allCols.map((c) => c.code);
-    const o = (cfg.order || []).filter((c) => codes.includes(c));
-    codes.forEach((c) => { if (!o.includes(c)) o.push(c); });
-    return o.map((c) => allCols.find((x) => x.code === c)).filter(Boolean);
-  })();
-  const visCols = sorted.filter((c) => (cfg.visible || {})[c.code] !== false);
-
-  const fr = cfg.frozen || {};
-  const frozenBase = BASE.filter((b) => fr[b.key] !== false);
-  const fw = frozenBase.map((b) => getW(b.key, b.w));
-  /* offset by CHK_W for checkbox column */
-  const cumL = fw.map((_, i) => CHK_W + fw.slice(0, i).reduce((a, b) => a + b, 0));
-
-  const sH = (i) => ({ position: 'sticky', left: cumL[i], zIndex: 5, background: '#fafbfd', width: fw[i], minWidth: fw[i], maxWidth: fw[i] });
-  const sD = (i) => ({ position: 'sticky', left: cumL[i], zIndex: 2, background: 'inherit', width: fw[i], minWidth: fw[i], maxWidth: fw[i] });
-  const sF = (i) => ({ position: 'sticky', left: cumL[i], zIndex: 5, background: '#f8f9fb', width: fw[i], minWidth: fw[i], maxWidth: fw[i] });
-
-  const cellVal = (e, key, idx) => {
-    if (key === 'stt') return idx + 1;
-    if (key === 'code') return e.code || '—';
-    if (key === 'name') return e.name;
-    if (key === 'job_title') return e.job_title || '—';
-    if (key === 'department') return e.department || '—';
-    return '—';
+  const net = sum(rows,'thuc_lanh');
+  const cols = data.columns.map(c => ({...c, name: labels[c.code] || c.name}));
+  const options = [...cols.filter(c => !['thuc_lanh','deductions'].includes(c.code)),
+    {code:'deductions', name:'Khấu trừ (thu nhập trừ thực lĩnh)'}];
+  const settings = { ...cfg, visible: cfg.visible || Object.fromEntries(options.map(c => [c.code,defaultCodes.includes(c.code)])),
+    frozen: cfg.frozen || Object.fromEntries(BASE.map(c => [c.key,c.key === 'name'])) };
+  const order = cfg.order || defaultCodes;
+  const rank = c => order.includes(c.code) ? order.indexOf(c.code) : 999;
+  const shown = reviewOnly ? [
+    {code:'delivery',name:'Gửi phiếu'}, {code:'response',name:'Phản hồi của nhân viên'},
+  ] : options.filter(c => settings.visible[c.code]).sort((a,b) => rank(a)-rank(b));
+  const frozen = BASE.filter(c => settings.frozen[c.key]);
+  const base = [...frozen,...BASE.filter(c => !settings.frozen[c.key])];
+  const width = c => Math.max(c.w || 142,getW(c.key || c.code,c.w || 142));
+  const style = c => {
+    const index = frozen.indexOf(c);
+    const w = width(c);
+    return {width:w,minWidth:w,maxWidth:w,...(index < 0 ? {} : {position:'sticky',left:CHK_W+frozen.slice(0,index).reduce((a,v)=>a+width(v),0),zIndex:2})};
   };
+  const filter = setter => ev => { setChecked({}); setter(ev.target.value); };
+  const groups = (key, label, val, setter) => <select value={val} aria-label={label} onChange={filter(setter)}>
+    <option value="">{label}</option>{[...new Set(rows.map(e => e[key]).filter(Boolean))].sort().map(v => <option key={v}>{v}</option>)}
+  </select>;
+  const displayValue = (e,c) => c.code === 'delivery' ? (e.email_sent ? 'Đã gửi' : 'Chưa gửi')
+    : c.code === 'response' ? (e.employee_feedback || '—') : e.amounts[c.code];
+  const download = async () => {
+    const XLSX = await import('xlsx');
+    const book = XLSX.utils.book_new();
+    const sheet = XLSX.utils.aoa_to_sheet([['Mã NV','Họ tên','Nhóm','Phòng ban',...shown.map(c=>c.name),'Thực lĩnh','Phản hồi','Hạn xác nhận','Cần kiểm tra'],
+      ...visible.map(e=>[e.code,e.name,e.pay_type,e.department,...shown.map(c=>displayValue(e,c)),e.net,CONFIRM_MAP[e.status].label,deadline(e.confirm_deadline),e.issues.join(', ')])]);
+    XLSX.utils.book_append_sheet(book,sheet,'Lương');
+    XLSX.writeFile(book,'Luong-'+month+'-'+year+'.xlsx');
+  };
+  const header = c => <th key={c.code || c.key} style={style(c)}>{c.name || c.label}
+    <span className="pp-resize" onMouseDown={ev=>startResize(c.code || c.key,width(c),ev)}/></th>;
+  const steps = ['draft', 'reconcile', 'verify', 'approved', 'close', 'paid'];
+  const phase = draft && rows.some(e => e.email_sent) ? 'reconcile' : stage;
+  const currentStep = steps.indexOf(phase);
+  const hint = stage === 'legacy' ? 'Chỉ xem. Hệ thống chưa cung cấp trạng thái duyệt của kỳ này.'
+    : stage === 'close' || stage === 'paid' ? 'Đã lưu lịch sử. Không thể sửa trực tiếp.'
+    : stage === 'mixed' ? 'Cần đối chiếu các kỳ trùng tháng.'
+    : stop || (stage === 'verify' && !data.can_approve ? 'Đang chờ người được chỉ định duyệt. Người trình không thể tự duyệt.' : '');
+  const totalGross = sum(rows, 'tong_thu_nhap');
+  const totalDed = sum(rows, 'deductions');
+  const readyCount = rows.filter(e => e.ready).length;
+  const confirmedCount = rows.filter(e => e.employee_confirm === 'confirmed').length;
+  const pendingSentCount = rows.filter(e => e.status === 'pending_sent').length;
+  const unsentCount = rows.filter(e => e.payslip_id && !e.email_sent).length;
+  const rejectedCount = rows.filter(e => e.status === 'rejected').length;
 
-  const total = emps.length;
-  const withSlip = emps.filter((e) => e.payslip_id).length;
-  const confirmedCnt = emps.filter((e) => e.employee_confirm === 'confirmed').length;
-  const rejectedCnt = emps.filter((e) => e.employee_confirm === 'rejected').length;
-  const pendingCnt = Math.max(0, withSlip - confirmedCnt - rejectedCnt);
-  const totalNet = emps.reduce((s, e) => s + (Number(e.amounts?.thuc_lanh) || 0), 0);
+  if (detailEmp) {
+    const freshEmp = rows.find(r => r.id === detailEmp.id) || detailEmp;
+    return (
+      <SalaryDetailPage
+        emp={{ ...freshEmp, editable }}
+        allRows={rows}
+        columns={cols}
+        period={period}
+        standardDays={data.standard_days}
+        locked={locked}
+        onSelectEmp={setDetailEmp}
+        onClose={() => setDetailEmp(null)}
+        onChanged={load}
+        onOpenAttendance={onOpenAttendance}
+        onSendSingle={async (target) => {
+          setChecked({ [target.payslip_id]: true });
+          await sendPayslipMail([target.payslip_id]);
+          uiAlert(`Đã gửi phiếu lương cho ${target.name}.`);
+          load();
+        }}
+      />
+    );
+  }
 
-  const P = { padding: '10px 14px', fontSize: 13.5, whiteSpace: 'nowrap', lineHeight: '20px', overflow: 'hidden', textOverflow: 'ellipsis' };
-  const dataDefW = 110;
-
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, gap: 14 }}>
-      {/* 4 thẻ KPI pastel đồng bộ Bảng chấm công tổng */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 14, flexShrink: 0 }}>
-        <div style={{ background: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: 16, padding: '14px 18px' }}>
-          <div style={{ fontSize: 12.5, fontWeight: 600, color: '#475569' }}>Nhân sự kỳ lương</div>
-          <div style={{ fontSize: 28, fontWeight: 800, color: '#0F172A', margin: '4px 0 2px', lineHeight: 1.1 }}>{total}</div>
-          <div style={{ fontSize: 12, color: '#64748B' }}>{withSlip} đã có phiếu · Tháng {month}/{year}</div>
+  return <section className="pp">
+    {/* ── 1. Top Reconciliation / Action Banner (Stitch style) ── */}
+    <div className="pp-banner">
+      <div className="pp-banner-left">
+        <div className={'pp-banner-icon ' + (locked ? 'is-ok' : 'is-warn')}>
+          <Icon name={locked ? 'checkCircle' : 'clock'} size={18} />
         </div>
-        <div style={{ background: '#F0FDF4', border: '1px solid #BBF7D0', borderRadius: 16, padding: '14px 18px' }}>
-          <div style={{ fontSize: 12.5, fontWeight: 600, color: '#166534' }}>Tổng quỹ thực lĩnh</div>
-          <div style={{ fontSize: 22, fontWeight: 800, color: '#15803D', margin: '6px 0 2px', lineHeight: 1.15 }}>
-            {hbVND(totalNet)}
-          </div>
-          <div style={{ fontSize: 12, color: '#15803D' }}>Tổng thực chi cho kỳ lương</div>
-        </div>
-        <div style={{ background: '#EFF6FF', border: '1px solid #BFDBFE', borderRadius: 16, padding: '14px 18px' }}>
-          <div style={{ fontSize: 12.5, fontWeight: 600, color: '#1E40AF' }}>Đã xác nhận phiếu lương</div>
-          <div style={{ fontSize: 28, fontWeight: 800, color: '#1D4ED8', margin: '4px 0 2px', lineHeight: 1.1 }}>{confirmedCnt}</div>
-          <div style={{ fontSize: 12, color: '#1D4ED8' }}>{pendingCnt} đang chờ phản hồi</div>
-        </div>
-        <div style={{ background: rejectedCnt > 0 ? '#FEF2F2' : '#FFFBEB', border: `1px solid ${rejectedCnt > 0 ? '#FECACA' : '#FDE68A'}`, borderRadius: 16, padding: '14px 18px' }}>
-          <div style={{ fontSize: 12.5, fontWeight: 600, color: rejectedCnt > 0 ? '#991B1B' : '#92400E' }}>Khiếu nại phiếu lương</div>
-          <div style={{ fontSize: 28, fontWeight: 800, color: rejectedCnt > 0 ? '#DC2626' : '#D97706', margin: '4px 0 2px', lineHeight: 1.1 }}>{rejectedCnt}</div>
-          <div style={{ fontSize: 12, color: rejectedCnt > 0 ? '#B91C1C' : '#B45309' }}>Cần kiểm tra trước khi khóa lương</div>
-        </div>
-      </div>
-
-      {/* 2-Tier Responsive Toolbar */}
-      <div className="card" style={{ padding: '12px 16px', borderRadius: 16, display: 'flex', flexDirection: 'column', gap: 10, flexShrink: 0 }}>
-        {/* Tier 1: Search, Filter & Metrics Bar */}
-        <div style={{
-          display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-          flexWrap: 'wrap', gap: 10,
-        }}>
-          {/* Search and Filter Controls */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', flex: '1 1 auto' }}>
-            {/* Odoo-style search bar */}
-            <div style={{
-              display: 'flex', alignItems: 'center', gap: 6,
-              background: '#fff', border: '1px solid #d1d5db', borderRadius: 8,
-              padding: '4px 10px', minWidth: 260, maxWidth: 380, flex: '1 1 280px',
-              boxShadow: '0 1px 2px rgba(0,0,0,0.03)',
-            }}>
-              <Icon name="search" size={15} style={{ color: '#9ca3af', flexShrink: 0 }} />
-              <select
-                value={month}
-                onChange={(e) => { setMonth(e.target.value); setChecked({}); }}
-                style={{
-                  padding: '3px 8px', borderRadius: 5, fontSize: 12, fontWeight: 600,
-                  background: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe',
-                  cursor: 'pointer', outline: 'none',
-                }}
-              >
-                {monthOptions(year).map((o) => (
-                  <option key={o.value} value={o.value}>{o.label}</option>
-                ))}
-              </select>
-              <select
-                value={year}
-                onChange={(e) => {
-                  const newYear = e.target.value;
-                  setYear(newYear);
-                  // Clamp month if switching to current year and month is in the future
-                  const now = new Date();
-                  if (Number(newYear) === now.getFullYear() && Number(month) > now.getMonth() + 1) {
-                    setMonth(String(now.getMonth() + 1));
-                  }
-                  setChecked({});
-                }}
-                style={{
-                  padding: '3px 8px', borderRadius: 5, fontSize: 12, fontWeight: 600,
-                  background: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe',
-                  cursor: 'pointer', outline: 'none',
-                }}
-              >
-                {yearOptions().map((o) => (
-                  <option key={o.value} value={o.value}>{o.label}</option>
-                ))}
-              </select>
-              <input
-                type="text"
-                value={localSearch}
-                onChange={(e) => setLocalSearch(e.target.value)}
-                placeholder="Tìm tên, mã NV, phòng ban..."
-                style={{
-                  flex: 1, border: 'none', outline: 'none', fontSize: 13,
-                  background: 'transparent', minWidth: 100,
-                }}
-              />
-              {localSearch && (
-                <button onClick={() => setLocalSearch('')} style={{
-                  border: 'none', background: 'none', cursor: 'pointer', padding: 2, color: '#9ca3af',
-                  display: 'flex', alignItems: 'center',
-                }}>
-                  <Icon name="x" size={14} />
-                </button>
-              )}
-            </div>
-
-            {/* Status filter select */}
-            <select
-              value={confirmFilter}
-              onChange={(e) => { setConfirmFilter(e.target.value); setChecked({}); }}
-              style={{
-                padding: '7px 12px', borderRadius: 10, fontSize: 13, fontWeight: 600,
-                border: '1px solid #E2E8F0', background: '#fff', color: '#334155',
-                cursor: 'pointer', outline: 'none',
-              }}
-            >
-              <option value="">Trạng thái: Tất cả</option>
-              <option value="pending_unsent">Chưa gửi mail</option>
-              <option value="pending_sent">Đã gửi (Chờ XN)</option>
-              <option value="confirmed">Đã xác nhận</option>
-              <option value="rejected">Từ chối / Khiếu nại</option>
-            </select>
-            <select
-              value={localSearch}
-              onChange={(e) => setLocalSearch(e.target.value)}
-              style={{
-                padding: '7px 12px', borderRadius: 10, fontSize: 13, fontWeight: 500,
-                border: '1px solid #E2E8F0', background: '#fff', color: '#334155',
-                cursor: 'pointer', outline: 'none',
-              }}
-            >
-              <option value="">Phòng ban: Tất cả</option>
-              {[...new Set((data?.employees || []).map((e) => e.department).filter(Boolean))].sort().map((dep) => (
-                <option key={dep} value={dep}>{dep}</option>
-              ))}
-            </select>
-          </div>
-
-          {/* Metrics summary chips (Right aligned) */}
-          {data && (
-            <div style={{
-              display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap',
-              background: '#f8fafc', padding: '4px 10px', borderRadius: 8, border: '1px solid #f1f5f9',
-            }}>
-              <span style={{ fontSize: 12, color: '#6b7280' }}>
-                NV: <b style={{ color: '#111827' }}>{total}</b>
-              </span>
-              <div style={{ width: 1, height: 14, background: '#cbd5e1' }} />
-              <span style={{ fontSize: 12, color: '#6b7280' }}>
-                Phiếu: <b style={{ color: '#111827' }}>{withSlip}</b>
-              </span>
-              {(() => {
-                const now = new Date();
-                const pending = allEmpsWithSlip.filter((e) => e.employee_confirm === 'pending');
-                const expired = pending.filter((e) => e.confirm_deadline && new Date(e.confirm_deadline) <= now);
-                const confirmed = allEmpsWithSlip.filter((e) => e.employee_confirm === 'confirmed');
-                const rejected = allEmpsWithSlip.filter((e) => e.employee_confirm === 'rejected');
-                if (allEmpsWithSlip.length === 0) return null;
-                return (
-                  <>
-                    <div style={{ width: 1, height: 14, background: '#cbd5e1' }} />
-                    <span style={{ fontSize: 11.5, color: '#16a34a', fontWeight: 600 }}>
-                      Đã XN: <b>{confirmed.length}</b>
-                    </span>
-                    {pending.length > 0 && (
-                      <span style={{ fontSize: 11.5, color: '#d97706', fontWeight: 600 }}>
-                        Chờ: <b>{pending.length}</b>
-                      </span>
-                    )}
-                    {rejected.length > 0 && (
-                      <span style={{
-                        fontSize: 11, fontWeight: 700, color: '#b91c1c',
-                        padding: '2px 8px', borderRadius: 6,
-                        background: '#fee2e2', border: '1px solid #fca5a5',
-                        cursor: 'pointer',
-                      }} onClick={() => setConfirmFilter('rejected')} title="Bấm để lọc danh sách khiếu nại">
-                        Khiếu nại: <b>{rejected.length}</b>
-                      </span>
-                    )}
-                    {expired.length > 0 && (
-                      <span style={{
-                        fontSize: 11, fontWeight: 600, color: '#dc2626',
-                        padding: '2px 8px', borderRadius: 6,
-                        background: '#fee2e2',
-                      }}>
-                        Quá hạn: <b>{expired.length}</b>
-                      </span>
-                    )}
-                  </>
-                );
-              })()}
-            </div>
-          )}
-        </div>
-
-        {/* Tier 2: Action Buttons Bar (No icons per user directive) */}
-        <div style={{
-          display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-          flexWrap: 'wrap', gap: 8, background: '#f8fafc', border: '1px solid #e2e8f0',
-          borderRadius: 8, padding: '6px 12px',
-        }}>
-          {/* Operational actions (Left group) */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            <button onClick={handleComputeAll} disabled={computing}
-              style={{
-                padding: '6px 14px', borderRadius: 6,
-                border: 'none', background: '#d97706', color: '#fff',
-                fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap',
-                cursor: computing ? 'not-allowed' : 'pointer',
-                opacity: computing ? .5 : 1, transition: 'all 0.15s ease',
-                boxShadow: '0 1px 2px rgba(217, 119, 6, 0.2)',
-              }}>
-              {computing ? (computeProgress ? `Đang tính (${computeProgress.percent}%)...` : 'Đang khởi chạy...') : 'Tính lương'}
-            </button>
-
-            <button onClick={handleSendMail} disabled={sending || checkedCount === 0}
-              style={{
-                padding: '6px 14px', borderRadius: 6,
-                border: 'none', background: '#2563eb', color: '#fff',
-                fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap',
-                cursor: (sending || checkedCount === 0) ? 'not-allowed' : 'pointer',
-                opacity: (sending || checkedCount === 0) ? .5 : 1, transition: 'all 0.15s ease',
-                boxShadow: '0 1px 2px rgba(37, 99, 235, 0.2)',
-              }}>
-              {sending ? 'Đang gửi...' : checkedCount > 0 ? `Gửi mail (${checkedCount})` : 'Gửi mail'}
-            </button>
-
-            <button onClick={handleBulkResetConfirm} disabled={resetting}
-              title={checkedCount > 0 ? `Reset trạng thái xác nhận của ${checkedCount} NV được chọn về Chờ xác nhận` : 'Reset trạng thái xác nhận của TẤT CẢ nhân viên về Chờ xác nhận'}
-              style={{
-                padding: '6px 14px', borderRadius: 6,
-                border: '1px solid #d1d5db', background: resetting ? '#f3f4f6' : '#fff', color: '#374151',
-                fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap',
-                cursor: resetting ? 'not-allowed' : 'pointer',
-                opacity: resetting ? .6 : 1, transition: 'all 0.15s ease',
-              }}>
-              {resetting ? 'Đang reset...' : checkedCount > 0 ? `Reset XN (${checkedCount})` : 'Reset XN'}
-            </button>
-
-            <button onClick={() => setShowBulkModal(true)}
-              title="Mở công cụ Thưởng & Phạt Hàng Loạt với bộ lọc đa năng"
-              style={{
-                padding: '6px 14px', borderRadius: 6,
-                border: 'none', background: '#059669', color: '#fff',
-                fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap',
-                cursor: 'pointer', transition: 'all 0.15s ease',
-                boxShadow: '0 1px 2px rgba(5, 150, 105, 0.2)',
-              }}>
-              Thưởng & Phạt
-            </button>
-          </div>
-
-          {/* Table & Storage Actions (Right group) */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            <button onClick={handleSaveHistory} disabled={saving || !canSaveHistory}
-              title={canSaveHistory ? 'Lưu vào lịch sử lương' : 'Tất cả nhân viên phải xác nhận hoặc hết hạn trước khi lưu'}
-              style={{
-                padding: '6px 14px', borderRadius: 6,
-                border: 'none', background: canSaveHistory ? '#16a34a' : '#9ca3af', color: '#fff',
-                fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap',
-                cursor: (saving || !canSaveHistory) ? 'not-allowed' : 'pointer',
-                opacity: (saving || !canSaveHistory) ? .6 : 1, transition: 'all 0.15s ease',
-                boxShadow: canSaveHistory ? '0 1px 2px rgba(22, 163, 74, 0.2)' : 'none',
-              }}>
-              {saving ? 'Đang lưu...' : 'Lưu lịch sử'}
-            </button>
-
-            <button onClick={() => setCfgOpen(true)}
-              style={{
-                padding: '6px 14px', borderRadius: 6,
-                border: '1px solid var(--border,#d1d5db)', background: '#fff',
-                fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap',
-                color: '#374151', cursor: 'pointer', transition: 'all 0.15s ease',
-              }}>
-              Cột&nbsp;<b>{visCols.length}/{allCols.length}</b>
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* Progress banner for async payroll computation */}
-      {computeProgress && (
-        <div style={{
-          marginBottom: 10, padding: '10px 16px', borderRadius: 8,
-          background: 'linear-gradient(90deg, #eff6ff 0%, #dbeafe 100%)',
-          border: '1px solid #bfdbfe', display: 'flex', flexDirection: 'column', gap: 6,
-          flexShrink: 0,
-        }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12.5, fontWeight: 600, color: '#1e40af' }}>
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-              Đang tính toán lương ngầm theo Batch (Đã xử lý: {computeProgress.computed} / {computeProgress.total} phiếu)...
+        <div>
+          <div className="pp-banner-title">
+            {reviewOnly ? 'Theo dõi xác nhận phiếu lương: ' : 'Xác nhận công trước khi chốt lương: '}
+            <span className={locked ? 'pp-em' : 'pp-warn-txt'}>
+              {locked ? `Đã khóa công tháng ${period}` : `Chưa khóa công tháng ${period}`}
             </span>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-              <b style={{ fontSize: 13, color: '#1d4ed8' }}>{computeProgress.percent}%</b>
-              <button
-                onClick={() => { setComputeProgress(null); setComputing(false); handleComputeAll(); }}
-                style={{
-                  border: '1px solid #93c5fd', background: '#ffffff', color: '#1d4ed8',
-                  borderRadius: 4, padding: '2px 8px', fontSize: 11, cursor: 'pointer', fontWeight: 600
-                }}
-                title="Bấm để khởi động lại tiến trình nếu bị đứng"
-              >
-                Khởi chạy lại
-              </button>
-            </div>
+            <span className="pp-banner-meta">
+              {' '}· {confirmedCount}/{rows.length} đã xác nhận · Công chuẩn {data.standard_days ?? '—'}
+            </span>
           </div>
-          <div style={{ width: '100%', height: 7, background: '#cbd5e1', borderRadius: 4, overflow: 'hidden' }}>
-            <div style={{
-              width: `${computeProgress.percent}%`, height: '100%',
-              background: 'linear-gradient(90deg, #3b82f6 0%, #1d4ed8 100%)',
-              transition: 'width 0.3s ease-in-out',
-            }} />
+          <div className="pp-banner-sub">
+            {hint || (locked
+              ? `Kỳ lương tháng ${period} đã sẵn sàng. Thực hiện tính lương, gửi phiếu đối soát và trình duyệt.`
+              : `Cần khóa bảng công tháng ${period} trước khi tính lương và trình duyệt.`)}
           </div>
         </div>
-      )}
-
-      {/* table container */}
-      <div style={{
-        flex: '0 1 auto', minHeight: 0,
-        border: '1px solid var(--border,#e5e7eb)', borderRadius: 10,
-        background: '#fff', overflow: 'hidden', display: 'flex', flexDirection: 'column',
-      }}>
-        {!data ? (
-          <div style={{ padding: 40 }}><LoadingState label="Dang tai bang luong..." /></div>
-        ) : emps.length === 0 ? (
-          <div style={{ padding: 40, textAlign: 'center' }}><EmptyState>Khong co du lieu thang {month}/{year}.</EmptyState></div>
-        ) : (
-          <div style={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
-            <table style={{
-              width: '100%', borderCollapse: 'separate', borderSpacing: 0,
-              tableLayout: 'fixed',
-              minWidth: CHK_W + fw.reduce((a, b) => a + b, 0) + visCols.reduce((s, c) => s + getW(c.code, dataDefW), 0) + 100,
-            }}>
-              <thead>
-                <tr>
-                  {/* checkbox header */}
-                  <th style={{
-                    ...P, position: 'sticky', left: 0, top: 0, zIndex: 6,
-                    width: CHK_W, minWidth: CHK_W, maxWidth: CHK_W,
-                    background: '#fafbfd', borderBottom: '1px solid #e5e7eb',
-                    textAlign: 'center', padding: '10px 0',
-                  }}>
-                    <input type="checkbox" checked={allChecked} onChange={toggleAll}
-                      style={{ width: 15, height: 15, accentColor: '#2563eb', cursor: 'pointer' }} />
-                  </th>
-                  {frozenBase.map((b, i) => (
-                    <th key={b.key} style={{
-                      ...sH(i), ...P, position: 'sticky', top: 0,
-                      fontSize: 12, fontWeight: 600, color: '#6b7280',
-                      textAlign: 'left',
-                      borderBottom: '1px solid #e5e7eb', overflow: 'visible',
-                      ...(i === frozenBase.length - 1 ? { boxShadow: '1px 0 0 #e5e7eb' } : {}),
-                    }}>
-                      {b.label}
-                      <div data-rh="1" onMouseDown={(e) => startResize(b.key, fw[i], e)} />
-                    </th>
-                  ))}
-                  {visCols.map((c) => {
-                    const w = getW(c.code, dataDefW);
-                    return (
-                      <th key={c.code} style={{
-                        ...P, position: 'sticky', top: 0, zIndex: 3,
-                        fontSize: 12, fontWeight: 600, color: '#6b7280',
-                        textAlign: 'left', background: '#fafbfd',
-                        borderBottom: '1px solid #e5e7eb', width: w, minWidth: w, maxWidth: w,
-                        overflow: 'visible',
-                      }}>
-                        {c.name}
-                        <div data-rh="1" onMouseDown={(e) => startResize(c.code, w, e)} />
-                      </th>
-                    );
-                  })}
-                  {/* NV xac nhan header */}
-                  <th style={{
-                    ...P, position: 'sticky', top: 0, zIndex: 3,
-                    fontSize: 12, fontWeight: 600, color: '#6b7280',
-                    textAlign: 'center', background: '#fafbfd',
-                    borderBottom: '1px solid #e5e7eb', width: 100, minWidth: 100, maxWidth: 100,
-                  }}>
-                    NV xác nhận
-                  </th>
-                  {/* Thao tác header */}
-                  <th style={{
-                    ...P, position: 'sticky', top: 0, zIndex: 3,
-                    fontSize: 12, fontWeight: 600, color: '#6b7280',
-                    textAlign: 'center', background: '#fafbfd',
-                    borderBottom: '1px solid #e5e7eb', width: 90, minWidth: 90, maxWidth: 90,
-                  }}>
-                    Thao tác
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {emps.map((emp, idx) => {
-                  const statusKey = emp.employee_confirm === 'confirmed'
-                    ? (emp.auto_confirm || emp.is_auto_confirm ? 'auto_confirmed' : 'confirmed')
-                    : emp.employee_confirm === 'rejected' ? 'rejected'
-                    : emp.email_sent ? 'pending_sent' : 'pending_unsent';
-                  const cs = CONFIRM_MAP[statusKey] || CONFIRM_MAP.pending_unsent;
-                  const isAuto = emp.auto_confirm || emp.is_auto_confirm;
-                  const rowBg = emp.employee_confirm === 'confirmed'
-                    ? (isAuto ? '#f0f9ff' : '#f0fdf4')
-                    : emp.employee_confirm === 'rejected' ? '#fef2f2' : '#fff';
-                  const rowHover = emp.employee_confirm === 'confirmed'
-                    ? (isAuto ? '#e0f2fe' : '#dcfce7')
-                    : emp.employee_confirm === 'rejected' ? '#fee2e2' : '#f8fafc';
-                  return (
-                  <tr key={emp.id}
-                    style={{
-                      background: rowBg,
-                    }}
-                    onMouseEnter={(e) => { e.currentTarget.style.background = rowHover; }}
-                    onMouseLeave={(e) => { e.currentTarget.style.background = rowBg; }}>
-                    {/* checkbox cell */}
-                    <td style={{
-                      ...P, position: 'sticky', left: 0, zIndex: 2,
-                      width: CHK_W, minWidth: CHK_W, maxWidth: CHK_W,
-                      background: 'inherit', textAlign: 'center', padding: '10px 0',
-                      borderBottom: '1px solid #e5e7eb',
-                    }}>
-                      {emp.payslip_id && (
-                        <input type="checkbox" checked={!!checked[emp.payslip_id]}
-                          onChange={(e) => { e.stopPropagation(); toggleOne(emp.payslip_id); }}
-                          onClick={(e) => e.stopPropagation()}
-                          style={{ width: 15, height: 15, accentColor: '#2563eb', cursor: 'pointer' }} />
-                      )}
-                    </td>
-                    {frozenBase.map((b, i) => (
-                      <td key={b.key} style={{
-                        ...sD(i), ...P,
-                        background: 'inherit',
-                        textAlign: 'left',
-                        fontWeight: b.key === 'name' ? 600 : 400,
-                        borderBottom: '1px solid #e5e7eb',
-                        ...(i === frozenBase.length - 1 ? { borderRight: '1px solid #e5e7eb' } : {}),
-                      }}>
-                        {b.key === 'name' ? (
-                          <span
-                            onClick={(e) => { e.stopPropagation(); setDetailEmp(emp); }}
-                            style={{ color: '#2563eb', cursor: 'pointer' }}
-                            onMouseEnter={(e) => { e.currentTarget.style.textDecoration = 'underline'; }}
-                            onMouseLeave={(e) => { e.currentTarget.style.textDecoration = 'none'; }}
-                          >{emp.name}</span>
-                        ) : cellVal(emp, b.key, idx)}
-                      </td>
-                    ))}
-                    {visCols.map((c) => {
-                      const w = getW(c.code, dataDefW);
-                      return (
-                        <td key={c.code} style={{
-                          ...P, textAlign: 'right', borderBottom: '1px solid #e5e7eb',
-                          fontVariantNumeric: 'tabular-nums',
-                          width: w, minWidth: w, maxWidth: w,
-                        }}>
-                          {emp.amounts[c.code] != null ? hbVND(emp.amounts[c.code]) : ''}
-                        </td>
-                      );
-                    })}
-                    {/* NV xac nhan cell */}
-                    <td style={{
-                      ...P, textAlign: 'center', borderBottom: '1px solid #e5e7eb',
-                      width: 120, minWidth: 120, maxWidth: 120,
-                    }}>
-                      {emp.payslip_id && (
-                        <span style={{
-                          display: 'inline-block', padding: '3px 10px', borderRadius: 20,
-                          fontSize: 11.5, fontWeight: 700, whiteSpace: 'nowrap',
-                          background: cs.bg, color: cs.color,
-                        }} title={emp.employee_feedback ? `Khiếu nại: ${emp.employee_feedback}` : ''}>
-                          {cs.label}
-                        </span>
-                      )}
-                    </td>
-                    {/* Thao tác cell */}
-                    <td style={{
-                      ...P, textAlign: 'center', borderBottom: '1px solid #e5e7eb',
-                      width: 90, minWidth: 90, maxWidth: 90,
-                    }}>
-                      {emp.payslip_id && (
-                        <div style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}>
-                          <button className="icon-btn" title="Tính lại lương cho NV này" onClick={(e) => handleSingleCompute(emp, e)} disabled={computing}>
-                            <Icon name="calculator" size={14} style={{ color: '#f59e0b' }} />
-                          </button>
-                          <button className="icon-btn" title="Reset xác nhận NV này" onClick={(e) => handleSingleResetConfirm(emp, e)}>
-                            <Icon name="rotateCcw" size={14} style={{ color: '#6b7280' }} />
-                          </button>
-                        </div>
-                      )}
-                    </td>
-                  </tr>
-                  );
-                })}
-              </tbody>
-              <tfoot>
-                <tr>
-                  {/* checkbox footer */}
-                  <td style={{
-                    ...P, position: 'sticky', left: 0, bottom: 0, zIndex: 5,
-                    width: CHK_W, minWidth: CHK_W, maxWidth: CHK_W,
-                    background: '#f8f9fb', borderTop: '1px solid #e5e7eb',
-                  }} />
-                  {frozenBase.map((b, i) => (
-                    <td key={b.key} style={{
-                      ...sF(i), ...P, position: 'sticky', bottom: 0,
-                      fontWeight: 700, borderTop: '1px solid #e5e7eb',
-                      textAlign: b.key === 'name' ? 'right' : 'left',
-                      ...(i === frozenBase.length - 1 ? { borderRight: '1px solid #e5e7eb' } : {}),
-                    }}>
-                      {b.key === 'name' ? 'Tong' : ''}
-                    </td>
-                  ))}
-                  {visCols.map((c) => {
-                    const sum = emps.reduce((s, e) => s + (e.amounts[c.code] || 0), 0);
-                    const w = getW(c.code, dataDefW);
-                    return (
-                      <td key={c.code} style={{
-                        ...P, position: 'sticky', bottom: 0, zIndex: 3,
-                        textAlign: 'right', fontWeight: 700,
-                        background: '#f8f9fb', borderTop: '1px solid #e5e7eb',
-                        fontVariantNumeric: 'tabular-nums',
-                        width: w, minWidth: w, maxWidth: w,
-                      }}>
-                        {sum ? hbVND(sum) : ''}
-                      </td>
-                    );
-                  })}
-                  {/* NV xac nhan footer */}
-                  <td style={{
-                    ...P, position: 'sticky', bottom: 0, zIndex: 3,
-                    background: '#f8f9fb', borderTop: '1px solid #e5e7eb',
-                    width: 100, minWidth: 100, maxWidth: 100,
-                  }} />
-                  {/* Thao tác footer */}
-                  <td style={{
-                    ...P, position: 'sticky', bottom: 0, zIndex: 3,
-                    background: '#f8f9fb', borderTop: '1px solid #e5e7eb',
-                    width: 90, minWidth: 90, maxWidth: 90,
-                  }} />
-                </tr>
-              </tfoot>
-            </table>
-          </div>
+      </div>
+      <div className="pp-banner-actions">
+        <select disabled={busy} aria-label="Tháng" value={month} onChange={filter(setMonth)}>{monthOptions(year).map(o=><option key={o.value} value={o.value}>{o.label}</option>)}</select>
+        <select disabled={busy} aria-label="Năm" value={year} onChange={filter(setYear)}>{yearOptions().map(o=><option key={o.value} value={o.value}>{o.label}</option>)}</select>
+        {payrollMode==='prepare' && draft && !reviewOnly && (
+          <button className="pp-main" disabled={!editable || !rows.length} onClick={handleComputeAll}>
+            {computing ? 'Đang tính ' + (computeProgress?.percent || 0) + '%' : 'Tính lương'}
+          </button>
+        )}
+        {payrollMode==='prepare' && draft && !reviewOnly && (
+          <button className="pp-outline-btn" disabled={!editable || !rows.some(e=>e.ready)} onClick={()=>setShowBulkModal(true)}>Thưởng & phạt</button>
+        )}
+        {payrollMode==='prepare' && draft && (
+          <button className="pp-outline-btn" disabled={busy || !!stop} onClick={()=>review('submit')}>Trình duyệt</button>
+        )}
+        {payrollMode==='approve' && stage==='verify' && (
+          <button className="pp-main" disabled={busy || !!stop || !data.can_approve} onClick={()=>review('approve')}>Phê duyệt</button>
+        )}
+        {['verify','approved'].includes(stage) && (
+          <button className="pp-outline-btn" disabled={busy} onClick={()=>review('return')}>Trả về nháp</button>
+        )}
+        {payrollMode==='prepare' && stage==='approved' && (
+          <button className="pp-main" disabled={busy || !!stop} onClick={()=>review('close')}>Khóa kỳ lương</button>
+        )}
+        {payrollMode==='approve' && stage==='close' && (
+          <button className="pp-outline-btn" onClick={onBank}>Đối chiếu chi trả →</button>
+        )}
+        {onOpenAttendance && (
+          <button type="button" className="pp-text-link" onClick={onOpenAttendance}>Mở bảng công →</button>
         )}
       </div>
-
-      {cfgOpen && allCols.length > 0 && (
-        <CfgModal dataCols={allCols} cfg={cfg} onApply={applyCfg} onClose={() => setCfgOpen(false)} />
-      )}
-      {detailEmp && <SalaryDetail emp={detailEmp} columns={allCols} onClose={() => setDetailEmp(null)} onChanged={load} />}
-      {showBulkModal && (
-        <BulkBonusPenaltyModal
-          month={month}
-          year={year}
-          employees={data ? data.employees : []}
-          onClose={() => setShowBulkModal(false)}
-          onSuccess={() => load()}
-        />
-      )}
     </div>
-  );
+
+    {/* ── 2. 4 KPI Cards with 3px Top Accent Bar (Stitch style) ── */}
+    <div className="pp-kpi-grid">
+      <div className={'pp-kpi-card pp-kpi-top-emerald' + (net < 0 ? ' is-red' : '')}>
+        <div className="pp-kpi-row">
+          <span className="pp-kpi-label">Tổng quỹ lương thực chi</span>
+          <span className="pp-kpi-ic is-emerald"><Icon name="wallet" size={15} /></span>
+        </div>
+        <div className="pp-kpi-val-row">
+          <strong>{fmt(net)} đ</strong>
+          <span className="pp-kpi-chip is-emerald">{rows.some(e=>!e.ready) ? 'Chưa đủ phiếu' : 'Tổng cả kỳ'}</span>
+        </div>
+      </div>
+
+      <div className="pp-kpi-card pp-kpi-top-teal">
+        <div className="pp-kpi-row">
+          <span className="pp-kpi-label">Tổng thu nhập (trước khấu trừ)</span>
+          <span className="pp-kpi-ic is-teal"><Icon name="fileText" size={15} /></span>
+        </div>
+        <div className="pp-kpi-val-row">
+          <strong>{fmt(totalGross)} đ</strong>
+          <span className="pp-kpi-chip is-teal">{rows.length} hồ sơ</span>
+        </div>
+      </div>
+
+      <div className="pp-kpi-card pp-kpi-top-amber">
+        <div className="pp-kpi-row">
+          <span className="pp-kpi-label">Tổng khấu trừ</span>
+          <span className="pp-kpi-ic is-amber"><Icon name="trend" size={15} /></span>
+        </div>
+        <div className="pp-kpi-val-row">
+          <strong>{fmt(totalDed)} đ</strong>
+          <span className="pp-kpi-chip is-amber">Thu nhập − Thực lĩnh</span>
+        </div>
+      </div>
+
+      <button type="button" className={'pp-kpi-card pp-kpi-top-orange' + (issuesOnly ? ' is-active' : '')}
+        onClick={()=>{setIssuesOnly(!issuesOnly);setChecked({});setDept('');setKind('');setMode('');setLocalSearch('');setConfirmFilter('');}}>
+        <div className="pp-kpi-row">
+          <span className="pp-kpi-label">Trạng thái kỳ lương</span>
+          <span className="pp-kpi-ic is-orange"><Icon name="checkCircle" size={15} /></span>
+        </div>
+        <div className="pp-kpi-val-row">
+          <strong>{readyCount} / {rows.length}</strong>
+          <span className="pp-kpi-chip is-orange">{issues.length} cần kiểm tra</span>
+        </div>
+      </button>
+    </div>
+
+    {rows.some(e=>e.net<0) && <div className="pp-alert-red" role="alert">Có {rows.filter(e=>e.net<0).length} phiếu âm. Bấm thẻ “Trạng thái kỳ lương” để kiểm tra công và các khoản khấu trừ.</div>}
+    {data.compute_error && <div className="pp-alert-red">{data.compute_error}</div>}
+
+    {/* ── 3. Filter Pills + Search Row (Stitch style) ── */}
+    <div className="pp-filter-bar">
+      <div className="pp-pills">
+        <button type="button" className={'pp-f-pill' + (!confirmFilter && !issuesOnly ? ' active' : '')}
+          onClick={()=>{setConfirmFilter('');setIssuesOnly(false);setChecked({});}}>
+          {!confirmFilter && !issuesOnly ? '✓ ' : ''}Tất cả ({rows.length})
+        </button>
+        <button type="button" className={'pp-f-pill' + (confirmFilter==='confirmed' ? ' active' : '')}
+          onClick={()=>{setConfirmFilter(confirmFilter==='confirmed'?'':'confirmed');setIssuesOnly(false);setChecked({});}}>
+          Đã xác nhận ({confirmedCount})
+        </button>
+        <button type="button" className={'pp-f-pill' + (confirmFilter==='pending_sent' ? ' active' : '')}
+          onClick={()=>{setConfirmFilter(confirmFilter==='pending_sent'?'':'pending_sent');setIssuesOnly(false);setChecked({});}}>
+          Chờ phản hồi ({pendingSentCount})
+        </button>
+        <button type="button" className={'pp-f-pill' + (confirmFilter==='pending_unsent' ? ' active' : '')}
+          onClick={()=>{setConfirmFilter(confirmFilter==='pending_unsent'?'':'pending_unsent');setIssuesOnly(false);setChecked({});}}>
+          Chưa gửi ({unsentCount})
+        </button>
+        {rejectedCount > 0 && (
+          <button type="button" className={'pp-f-pill' + (confirmFilter==='rejected' ? ' active' : '')}
+            onClick={()=>{setConfirmFilter(confirmFilter==='rejected'?'':'rejected');setIssuesOnly(false);setChecked({});}}>
+            Khiếu nại ({rejectedCount})
+          </button>
+        )}
+        {groups('department','Phòng ban',dept,setDept)}
+      </div>
+      <div className="pp-search-right">
+        <div className="pp-search-box">
+          <Icon name="search" size={14} />
+          <input type="search" placeholder="Tìm tên, mã NV, phòng ban..." aria-label="Tìm nhân viên" value={localSearch} onChange={filter(setLocalSearch)}/>
+        </div>
+        <button type="button" className="pp-outline-btn" disabled={!visible.length} onClick={download}>Xuất Excel</button>
+        {!reviewOnly && <button type="button" className="pp-outline-btn" onClick={()=>setCfgOpen(true)}>Cột</button>}
+      </div>
+    </div>
+
+    {/* ── 4. Clean Table Card ── */}
+    <div className="pp-grid"><table>
+      <thead><tr><th className="pp-check"><input type="checkbox" aria-label="Chọn tất cả đang hiển thị" disabled={!editable || !selectable.length} checked={all}
+        onChange={()=>setChecked(all?{}:Object.fromEntries(selectable.map(e=>[e.payslip_id,true])))}/></th>
+        {base.map(header)}{shown.map(header)}<th className="pp-net">Thực lĩnh (đ)</th><th className="pp-state">Trạng thái</th><th className="pp-doc-col">Phiếu</th></tr></thead>
+      <tbody>{visible.map((e,i)=>{
+        const st = CONFIRM_MAP[e.status] || CONFIRM_MAP.pending_unsent;
+        return <tr key={e.id}>
+          <td className="pp-check"><input type="checkbox" aria-label={'Chọn '+e.name} disabled={!editable || !e.payslip_id} checked={!!checked[e.payslip_id]} onChange={()=>toggleOne(e.payslip_id)}/></td>
+          {base.map(c=><td key={c.key} style={style(c)}>{c.key==='name'?<>
+            <button className="pp-link" onClick={()=>setDetailEmp({...e,editable})}>{e.name}</button>
+            <small>{[e.code, e.department || e.pay_type].filter(Boolean).join(' · ')}</small>
+            {e.issues.map((v,j)=><small key={j} className="pp-red">{v}</small>)}</>:c.key==='stt'?i+1:e[c.key]||'—'}</td>)}
+          {shown.map(c=>{
+            const rawVal = e.amounts[c.code];
+            const isDed = c.code === 'deductions' || rawVal < 0;
+            return <td key={c.code} className={reviewOnly?'':'pp-num' + (isDed && rawVal ? ' pp-ded-val' : '')} style={style(c)}>
+              {reviewOnly ? displayValue(e,c) : fmt(rawVal)}
+            </td>;
+          })}
+          <td className={'pp-net '+(e.net<0?'pp-red':'')}>{fmt(e.net)} đ</td>
+          <td className="pp-state">
+            <span className="pp-st-badge" style={{ background: st.bg || '#FFF7ED', color: st.color || '#9A3412' }}>
+              {st.label}
+            </span>
+            {e.status==='pending_sent' && <small>{deadline(e.confirm_deadline)||'Chưa có hạn'}</small>}
+          </td>
+          <td className="pp-doc-col">
+            <button type="button" className="pp-doc-btn" title="Xem chi tiết phiếu lương" onClick={()=>setDetailEmp({...e,editable})}>
+              <Icon name="fileText" size={15} />
+            </button>
+          </td>
+        </tr>;
+      })}</tbody>
+      <tfoot><tr><td colSpan={1+base.length}>Tổng {visible.length} nhân sự đang hiển thị</td>
+        {shown.map(c=><td key={c.code} className="pp-num">{reviewOnly?'':fmt(sum(visible,c.code))}</td>)}
+        <td className={'pp-net '+(sum(visible,'thuc_lanh')<0?'pp-red':'')}>{fmt(sum(visible,'thuc_lanh'))} đ</td><td className="pp-state"/><td className="pp-doc-col"/></tr></tfoot>
+    </table></div>
+
+    {/* ── 5. Floating Bottom Dark Action Bar when rows selected (Stitch style) ── */}
+    {checkedCount > 0 && (
+      <div className="pp-float-bar">
+        <span className="pp-float-count">✓ Đã chọn {checkedCount} bảng lương</span>
+        <button type="button" className="pp-float-clear" onClick={()=>setChecked({})}>Bỏ chọn</button>
+        {payrollMode==='prepare' && draft && (
+          <>
+            <button type="button" className="pp-float-cta" title={sendReason} disabled={!!sendReason} onClick={handleSendMail}>
+              Gửi phiếu ({checkedCount})
+            </button>
+            <button type="button" className="pp-float-sec" disabled={!editable || selected.some(e=>!e.email_sent)} onClick={reset}>
+              Yêu cầu xác nhận lại
+            </button>
+          </>
+        )}
+      </div>
+    )}
+
+    {!visible.length && <p className="pp-empty">Không có nhân viên phù hợp với kỳ và bộ lọc đang chọn.</p>}
+    {cfgOpen && <CfgModal dataCols={options} cfg={settings} onApply={applyCfg} onClose={()=>setCfgOpen(false)}/>}
+    {showBulkModal && <BulkBonusPenaltyModal month={month} year={year} employees={rows.filter(e=>e.ready)} onClose={()=>setShowBulkModal(false)} onSuccess={()=>{setShowBulkModal(false);load();}}/>}
+  </section>;
 }

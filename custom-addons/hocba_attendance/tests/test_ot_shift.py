@@ -22,22 +22,32 @@ class TestOtShift(TransactionCase):
         return self.env['hocba.work_shift'].with_context(
             tz='Asia/Ho_Chi_Minh').create(base)
 
-    def test_default_level_is_100(self):
-        s = self._shift()
-        self.assertEqual(s.ot_level, '100')
-        self.assertEqual(s.rate, 1.0)
+    def test_default_weekday(self):
+        self.assertEqual(self._shift().rate, 1.5)
+
+    def test_ctv_ignores_ot(self):
+        self.assertEqual(self._shift(shift_type='ctv',ot_level='300').rate,1.0)
 
     def test_level_maps_to_rate(self):
-        self.assertEqual(self._shift(ot_level='150').rate, 1.5)
-        self.assertEqual(self._shift(ot_level='300',
-                         start='2026-06-16 02:00:00',
-                         end='2026-06-16 04:00:00').rate, 3.0)
+        self.assertEqual(self._shift(ot_level='100').rate, 1.5)
+        self.assertEqual(self._shift(start='2026-06-21 02:00:00',end='2026-06-21 04:00:00').rate, 2.0)
 
-    def test_changing_level_recomputes_rate(self):
-        s = self._shift(ot_level='150')
-        self.assertEqual(s.rate, 1.5)
+    def test_changing_level_does_not_override_schedule(self):
+        s = self._shift()
         s.ot_level = '300'
-        self.assertEqual(s.rate, 3.0)
+        self.assertEqual(s.rate, 1.5)
+
+    def test_holiday_priority(self):
+        self.env['resource.calendar.leaves'].create({
+            'name':'QA holiday','calendar_id':self.emp.resource_calendar_id.id,
+            'date_from':'2026-06-15 00:00:00','date_to':'2026-06-15 10:00:00'})
+        self.assertEqual(self._shift().rate, 3.0)
+
+    def test_overlapping(self):
+        from odoo.exceptions import ValidationError
+        self._shift()
+        with self.assertRaises(ValidationError):
+            self._shift(shift_type='ctv')
 
     def test_do_check_non_official_in_window_not_flagged(self):
         from odoo import fields as f

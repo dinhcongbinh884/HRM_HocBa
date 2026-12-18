@@ -146,25 +146,20 @@ def _get_json_body():
         return {}
 
 
-def _is_payroll_admin(env):
-    """Only company Admin/HR role accounts may access payroll management.
+from odoo.addons.hocba_attendance.workflow_access import permissions, payroll_allowed
 
-    Department managers and ordinary employees intentionally do not inherit
-    payroll-wide visibility.  Employees use the two explicitly whitelisted
-    self-service endpoints below to access their own payslips.
-    """
-    user = env.user
-    return (
-        user.has_group('base.group_system')
-        or user.has_group('hr.group_hr_manager')
-    )
+
+def _is_payroll_admin(env):
+    return permissions(env)['payroll']=='prepare'
 
 
 def _payroll_admin_required(method):
     """Preserve Odoo route metadata while enforcing Payroll RBAC server-side."""
     @wraps(method)
     def guarded(*args, **kwargs):
-        if not _is_payroll_admin(request.env):
+        mode=permissions(request.env)['payroll']
+        step=_get_json_body().get('step') if method.__name__=='review_period' else None
+        if not payroll_allowed(mode,method.__name__,step):
             return _error_response(
                 'Bạn không có quyền truy cập dữ liệu quản trị bảng lương.',
                 status=403,
@@ -274,16 +269,13 @@ class PayrollAPI(http.Controller):
             if not batch.exists():
                 return _error_response('Batch not found.', status=404)
 
+            if batch.state != 'draft' or not batch._locked_period(batch.date_start.month, batch.date_start.year):
+                return _error_response('Cần kỳ nháp và bảng công đã khóa.')
             # 1) Find existing slip employee IDs to prevent duplicates
             existing_emp_ids = set(batch.slip_ids.mapped('employee_id.id'))
 
             # Search open contracts first, then get unique employees
-            contracts = request.env['hb.contract'].sudo().search([
-                ('state', '=', 'open'),
-                ('employee_id.active', '=', True),
-                ('date_start', '<=', batch.date_end),
-                '|', ('date_end', '=', False), ('date_end', '>=', batch.date_start),
-            ])
+            contracts = self._eligible_contracts(request.env, batch.date_start, batch.date_end)
             created = 0
             skipped = []
             seen_emp_ids = set()
@@ -346,8 +338,9 @@ class PayrollAPI(http.Controller):
             batch = request.env['hb.payslip.run'].sudo().browse(batch_id)
             if not batch.exists():
                 return _error_response('Batch not found.', status=404)
-            batch.action_close()
-            return _success_response({'state': batch.state}, message='Batch closed.')
+            if batch.company_id != request.env.company:
+                return _error_response('Kỳ lương không thuộc công ty hiện tại.')
+            return self._change_period('close', {'month': batch.date_start.month, 'year': batch.date_start.year})
         except (ValidationError, UserError) as e:
             return _error_response(str(e))
         except Exception as e:
@@ -357,95 +350,51 @@ class PayrollAPI(http.Controller):
     @http.route('/hocba-hrm/api/payroll/batch/close-by-period', type='http',
                 auth='user', methods=['POST'], csrf=False)
     def close_batch_by_period(self, **kw):
-        """Close all batches that have payslips in the given month/year.
-        Only succeeds when every payslip employee has confirmed."""
+        return self._change_period('close', _get_json_body())
+
+    @http.route('/hocba-hrm/api/payroll/batch/review', type='http',
+                auth='user', methods=['POST'], csrf=False)
+    def review_period(self, **kw):
+        body = _get_json_body()
+        return self._change_period(body.get('step'), body)
+
+    def _change_period(self, step, body):
+        env = request.env
         try:
-            body = _get_json_body()
-            month = int(body.get('month', 0))
-            year = int(body.get('year', 0))
-            if not month or not year:
-                return _error_response('month and year are required.')
+            with env.cr.savepoint():
+                month, year = int(body['month']), int(body['year'])
+                runs = self._period_runs(env, month, year)
+                if not runs or any(r.state == 'close' for r in runs):
+                    raise UserError('Kỳ này đã khóa hoặc chưa tạo phiếu.')
+                if step != 'return':
+                    contracts = self._eligible_contracts(env, runs[0].date_start, runs[0].date_end)
+                    slips = runs.slip_ids.filtered(lambda s: s.state != 'cancel')
+                    if len(slips) != len(slips.employee_id) or set(slips.employee_id.ids) != set(contracts.employee_id.ids):
+                        raise UserError('Có phiếu thiếu, trùng hoặc khác danh sách hợp đồng. Hãy đối chiếu trước khi duyệt.')
+                for run in runs:
+                    run._transition(step)
+            return _success_response({'state': runs[0].state})
+        except (UserError, ValueError, KeyError, TypeError) as exc:
+            return _error_response(str(exc))
 
-            nm = month + 1 if month < 12 else 1
-            ny = year if month < 12 else year + 1
-            date_start = f'{year}-{month:02d}-01'
-            date_end = f'{ny}-{nm:02d}-01'
+    @staticmethod
+    def _period_runs(env, month, year):
+        import calendar
+        return env['hb.payslip.run'].sudo().search([
+            ('company_id', '=', env.company.id),
+            ('date_start', '=', f'{year}-{month:02d}-01'),
+            ('date_end', '=', f'{year}-{month:02d}-{calendar.monthrange(year, month)[1]:02d}'),
+        ], order='id desc')
 
-            env = request.env
-
-            # Only process payslips from draft/verify batches (not already closed)
-            closed_batch_ids = env['hb.payslip.run'].sudo().search(
-                [('state', '=', 'close')]).ids
-            slip_domain = [
-                ('date_from', '>=', date_start),
-                ('date_from', '<', date_end),
-                ('state', '!=', 'cancel'),
-            ]
-            if closed_batch_ids:
-                slip_domain.append(('payslip_run_id', 'not in', closed_batch_ids))
-            slips = env['hb.payslip'].sudo().search(slip_domain)
-
-            if not slips:
-                return _error_response('Không có phiếu lương trong kỳ này.')
-
-            # Check all employees confirmed — ONLY auto-confirm 'pending' (never override 'rejected')
-            now = fields.Datetime.now()
-            pending = slips.filtered(
-                lambda s: s.x_employee_confirm == 'pending'
-            )
-            # Auto-confirm payslips that are past their deadline
-            for s in pending:
-                if (s.x_confirm_deadline and s.x_confirm_deadline <= now
-                        and s.x_email_sent):
-                    s.write({
-                        'x_employee_confirm': 'confirmed',
-                        'x_confirmed_date': now,
-                    })
-                    s.message_post(
-                        body=_(
-                            'Hệ thống tự động xác nhận phiếu lương '
-                            '(nhân viên <b>%(name)s</b> không phản hồi '
-                            'trong thời hạn — close-by-period).',
-                            name=s.employee_id.name,
-                        ),
-                        message_type='comment',
-                        subtype_xmlid='mail.mt_note',
-                    )
-
-            # Re-check after auto-confirm
-            not_confirmed = slips.filtered(
-                lambda s: s.x_employee_confirm != 'confirmed'
-            )
-            if not_confirmed:
-                rejected_slips = not_confirmed.filtered(lambda s: s.x_employee_confirm == 'rejected')
-                if rejected_slips:
-                    rej_names = ', '.join(rejected_slips.mapped('employee_id.name')[:5])
-                    msg = f'Không thể chốt sổ đóng kỳ lương vì có {len(rejected_slips)} nhân viên đang khiếu nại chưa giải quyết ({rej_names}). Vui lòng kiểm tra và xử lý khiếu nại trước khi lưu lịch sử.'
-                else:
-                    names = ', '.join(not_confirmed.mapped('employee_id.name')[:5])
-                    remain = len(not_confirmed) - 5
-                    msg = f'Còn {len(not_confirmed)} nhân viên chưa xác nhận hoặc chưa gửi mail: {names}'
-                    if remain > 0:
-                        msg += f' và {remain} người khác'
-                return _error_response(msg)
-
-            # Close all related batches → payslips move to 'done', batch to 'close'
-            batch_ids = slips.mapped('payslip_run_id')
-            closed = []
-            for batch in batch_ids:
-                if batch.state != 'close':
-                    batch.action_close()
-                closed.append({'id': batch.id, 'name': batch.name, 'state': batch.state})
-
-            return _success_response({
-                'closed_batches': closed,
-                'payslip_count': len(slips),
-            }, message=f'Đã lưu lịch sử lương tháng {month:02d}/{year}.')
-        except (ValidationError, UserError) as e:
-            return _error_response(str(e))
-        except Exception as e:
-            _logger.exception('close_batch_by_period error')
-            return _error_response(str(e), status=500)
+    @staticmethod
+    def _eligible_contracts(env, start, end):
+        contracts = env['hb.contract'].sudo().search([
+            ('state', '=', 'open'), ('employee_id.active', '=', True),
+            ('employee_id.company_id', '=', env.company.id),
+            ('date_start', '<=', end), '|', ('date_end', '=', False), ('date_end', '>=', start),
+        ], order='date_start desc, id desc')
+        # Never fall back to the office formula for teachers without a salary structure.
+        return contracts.filtered(lambda c: c.employee_id.x_employee_type_id.code != 'teacher' or c.x_structure_id)
 
     @http.route('/hocba-hrm/api/payroll/compute-all', type='http', auth='user',
                 methods=['POST'], csrf=False)
@@ -470,15 +419,17 @@ class PayrollAPI(http.Controller):
             Batch = env['hb.payslip.run'].sudo()
             Slip = env['hb.payslip'].sudo()
 
-            # 1) Find or create batch for this period
-            # order='id desc': kỳ có nhiều batch draft thì luôn lấy batch MỚI
-            # NHẤT — cùng quy tắc với /compute-status để hai endpoint không trỏ
-            # vào hai batch khác nhau (xem ghi chú ở compute_status).
-            batch = Batch.search([
-                ('date_start', '=', date_start),
-                ('date_end', '=', date_end),
-                ('state', '=', 'draft'),
-            ], limit=1, order='id desc')
+            if not Batch._locked_period(month, year):
+                return _error_response('Cần khóa bảng công trước khi tính lương.')
+            runs = self._period_runs(env, month, year)
+            if any(r.state != 'draft' or r.compute_status == 'processing' for r in runs):
+                return _error_response('Kỳ đang tính, đã trình duyệt hoặc đã khóa.')
+            if len(runs) > 1:
+                return _error_response('Có nhiều kỳ nháp cùng tháng. Cần đối chiếu trước khi tính lại.')
+            contracts = self._eligible_contracts(env, date_start, date_end)
+            if not contracts:
+                return _error_response('Không có hợp đồng đủ điều kiện tính lương.')
+            batch = runs[:1]
             if not batch:
                 batch = Batch.create({
                     'name': f'Lương Tháng {month:02d}/{year}',
@@ -489,44 +440,14 @@ class PayrollAPI(http.Controller):
             # 2) Generate payslips for employees who don't have one yet
             existing_emp_ids = set(
                 Slip.search([
-                    ('payslip_run_id', '=', batch.id),
+                    ('payslip_run_id', '=', batch.id), ('state', '!=', 'cancel'),
                 ]).mapped('employee_id.id')
             )
-            # Build a map of open contracts (employee_id → contract) for the period
-            contracts = env['hb.contract'].sudo().search([
-                ('state', '=', 'open'),
-                ('employee_id.active', '=', True),
-                ('date_start', '<=', batch.date_end),
-                '|', ('date_end', '=', False), ('date_end', '>=', batch.date_start),
-            ])
             contract_map = {}
-            for c in contracts:
-                if c.employee_id.id not in contract_map:
-                    contract_map[c.employee_id.id] = c
-
-            # Create payslips ONLY for employees with valid contracts in the period
-            # AND exclude teachers (teacher salary handled separately)
-            teacher_type = env.ref('hocba_employees.employee_type_teacher', raise_if_not_found=False)
-            contract_domain = [
-                ('state', '=', 'open'),
-                ('employee_id.active', '=', True),
-                ('date_start', '<=', batch.date_end),
-                '|', ('date_end', '=', False), ('date_end', '>=', batch.date_start),
-            ]
-            if teacher_type:
-                contract_domain.append(('employee_id.x_employee_type_id', '!=', teacher_type.id))
-            valid_contracts = env['hb.contract'].sudo().search(contract_domain)
-            emp_ids_with_contract = list(set(valid_contracts.mapped('employee_id.id')))
-            employees = env['hr.employee'].sudo().browse(emp_ids_with_contract)
-            employees = employees.sorted(key=lambda e: (e.x_employee_code or '', e.id))
-
-            # Đồng bộ lương cơ bản trên hợp đồng với phiên bản hồ sơ NV mới nhất
-            for emp in employees:
-                ver = emp.version_id
-                if ver and hasattr(ver, 'wage') and ver.wage:
-                    cnts = env['hb.contract'].sudo().search([('employee_id', '=', emp.id)])
-                    if cnts:
-                        cnts.filtered(lambda c: c.wage != ver.wage).write({'wage': ver.wage})
+            for contract in contracts:
+                contract_map.setdefault(contract.employee_id.id, contract)
+            employees = contracts.employee_id
+            emp_ids_with_contract = employees.ids
 
             # Gom vals rồi bulk INSERT 1 lần thay vì N+1 INSERT riêng lẻ
             slip_vals_list = []
@@ -647,6 +568,7 @@ class PayrollAPI(http.Controller):
                 # tính xong. Chọn tường minh: batch đang chạy → batch draft mới
                 # nhất (đúng batch compute-all dùng) → batch mới nhất của kỳ.
                 period = [
+                    ('company_id', '=', env.company.id),
                     ('date_start', '=', f'{year}-{month:02d}-01'),
                     ('date_end', '=', f'{year}-{month:02d}-{last_day:02d}'),
                 ]
@@ -681,7 +603,10 @@ class PayrollAPI(http.Controller):
                 methods=['GET'], csrf=False)
     def list_payslips(self, **kw):
         try:
-            domain = []
+            domain = [('batch_id.company_id','=',request.env.company.id)]
+            if kw.get('month') and kw.get('year'):
+                ref=fields.Date.to_date('%04d-%02d-01'%(int(kw['year']),int(kw['month'])))
+                domain.extend([('batch_id.date_start','>=',ref),('batch_id.date_start','<=',fields.Date.end_of(ref,'month'))])
             if kw.get('batch_id'):
                 domain.append(('payslip_run_id', '=', int(kw['batch_id'])))
             if kw.get('employee_id'):
@@ -718,10 +643,7 @@ class PayrollAPI(http.Controller):
             today = fields.Date.today()
             month = int(kw.get('month') or today.month)
             year = int(kw.get('year') or today.year)
-            nm = month + 1 if month < 12 else 1
-            ny = year if month < 12 else year + 1
             date_start = f'{year}-{month:02d}-01'
-            next_month_start = f'{ny}-{nm:02d}-01'
             # Ngày cuối kỳ dùng cho điều kiện hợp đồng (inclusive). Không dùng
             # 01 của tháng kế tiếp với toán tử <= vì sẽ làm NV vào 01/08 xuất
             # hiện sai trong bảng lương tháng 07.
@@ -740,73 +662,29 @@ class PayrollAPI(http.Controller):
                 'name': r.name, 'sequence': r.sequence,
             } for r in rules]
 
-            # 2) Payslips trong kỳ — chỉ lấy từ batch draft/verify (chưa lưu lịch sử)
-            #    Payslips từ batch close đã lưu lịch sử → hiển thị ở tab Lịch sử
-            closed_batch_ids = env['hb.payslip.run'].sudo().search(
-                [('state', '=', 'close')]).ids
-            slip_domain = [
-                ('date_from', '>=', date_start),
-                ('date_from', '<', next_month_start),
-                ('state', '!=', 'cancel'),
-            ]
-            if closed_batch_ids:
-                slip_domain.append(('payslip_run_id', 'not in', closed_batch_ids))
-            slips = env['hb.payslip'].sudo().search(
-                slip_domain, order='date_from desc, id desc',
-            )
-            # Auto-confirm unconfirmed slips when past end_day deadline, or reset auto-confirmed if deadline extended
-            ICP = env['ir.config_parameter'].sudo()
-            end_day = int(ICP.get_param('hocba_payroll.confirm_end_day', '10'))
-            today = fields.Date.today()
-            if today.day > end_day:
-                # ONLY auto-confirm slips still in 'pending' (NEVER overwrite 'rejected' disputes!)
-                slips_to_autoconfirm = slips.filtered(
-                    lambda s: s.x_employee_confirm == 'pending'
-                )
-                if slips_to_autoconfirm:
-                    write_vals = {
-                        'x_employee_confirm': 'confirmed',
-                        'x_confirmed_date': fields.Datetime.now(),
-                    }
-                    # Safely set x_auto_confirm if the column exists
-                    try:
-                        slips_to_autoconfirm.write({**write_vals, 'x_auto_confirm': True})
-                    except Exception:
-                        slips_to_autoconfirm.write(write_vals)
-                    env.cr.commit()
-            else:
-                # Within deadline & deadline was extended:
-                # ONLY reset slips that were auto-confirmed (x_auto_confirm=True).
-                # Slips where x_auto_confirm=False (employee manually confirmed) are NEVER touched.
-                auto_confirmed_slips = slips.filtered(
-                    lambda s: s.x_employee_confirm == 'confirmed' and s.x_auto_confirm
-                )
-                if auto_confirmed_slips:
-                    auto_confirmed_slips.write({
-                        'x_employee_confirm': 'pending',
-                        'x_auto_confirm': False,
-                        'x_confirmed_date': False,
-                    })
-                    env.cr.commit()
+            runs = self._period_runs(env, month, year)
+            states = set(runs.mapped('state'))
+            stage = next(iter(states)) if len(states) == 1 else ('mixed' if states else 'draft')
+            slips = runs.slip_ids.filtered(lambda s: s.state != 'cancel').sorted('id', reverse=True)
+            period = runs._locked_period(month, year)
+            if stage == 'close':
+                confirmed = env['hb.bank.file'].sudo().search([
+                    ('batch_id', 'in', runs.ids), ('state', '=', 'confirmed')])
+                def paid_in_full(run):
+                    rows=[item for f in confirmed if f.batch_id==run for item in f._paid_rows()]
+                    expected={s.id:s.net_amount for s in run.slip_ids if s.state=='done' and s.net_amount>0}
+                    return bool(expected) and len(rows)==len(expected) and {item['slip_id']:item['net_amount'] for item in rows}==expected
+                if confirmed and all(paid_in_full(r) for r in runs):
+                    stage = 'paid'
 
             slip_map = {}  # employee_id → payslip (first = latest)
             for s in slips:
                 if s.employee_id.id not in slip_map:
                     slip_map[s.employee_id.id] = s
 
-            # 3) Employees with valid contracts in the period EXCEPT teachers
-            teacher_type = env.ref('hocba_employees.employee_type_teacher', raise_if_not_found=False)
-            contract_domain = [
-                ('state', '=', 'open'),
-                ('employee_id.active', '=', True),
-                ('date_start', '<=', date_end),
-                '|', ('date_end', '=', False), ('date_end', '>=', date_start),
-            ]
-            if teacher_type:
-                contract_domain.append(('employee_id.x_employee_type_id', '!=', teacher_type.id))
-            valid_contracts = env['hb.contract'].sudo().search(contract_domain)
-            emp_ids = list(set(valid_contracts.mapped('employee_id.id')))
-            employees = env['hr.employee'].sudo().browse(emp_ids)
+            employees = slips.employee_id
+            if stage not in ('close', 'paid'):
+                employees |= self._eligible_contracts(env, date_start, date_end).employee_id
             employees = employees.sorted(key=lambda e: (e.x_employee_code or '', e.id))
 
             slip_line_map = {}
@@ -819,8 +697,9 @@ class PayrollAPI(http.Controller):
                 for ln in all_lines:
                     slip_line_map.setdefault(ln.payslip_id.id, {})[ln.code] = ln.amount
                     if ln.code and ln.code not in hist_cols:
+                        rule_rec = getattr(ln, 'rule_id', None)
                         hist_cols[ln.code] = {
-                            'id': ln.salary_rule_id.id if ln.salary_rule_id else 0,
+                            'id': rule_rec.id if rule_rec else ln.id,
                             'code': ln.code,
                             'name': ln.name or ln.code,
                             'sequence': ln.sequence or 999,
@@ -832,10 +711,20 @@ class PayrollAPI(http.Controller):
                     columns.append(col)
             columns.sort(key=lambda c: c.get('sequence', 999))
 
+            from datetime import date
+            policy = env['hocba.attendance.policy'].sudo().search([], limit=1)
+            standard = sum(policy.is_workday(date(year, month, day))
+                           for day in range(1, calendar.monthrange(year, month)[1] + 1)) if policy else None
+            personal = {}
+            for setting in env['hb.employee.salary.override'].sudo().search([
+                ('employee_id', 'in', employees.ids), ('effective_date', '<=', date_end)
+            ], order='effective_date desc, id desc'):
+                personal.setdefault(setting.employee_id.id, setting)
             rows = []
             for emp in employees:
                 slip = slip_map.get(emp.id)
                 amounts = slip_line_map.get(slip.id, {}) if slip else {}
+                setting = personal.get(emp.id)
                 rows.append({
                     'id': emp.id,
                     'code': emp.x_employee_code or '',
@@ -843,6 +732,13 @@ class PayrollAPI(http.Controller):
                     'job_title': emp.job_id.name if emp.job_id else '',
                     'department': emp.department_id.name if emp.department_id else '',
                     'work_email': emp.work_email or '',
+                    'salary_mode': dict(setting._fields['structure_mode'].selection).get(setting.structure_mode) if setting else '',
+                    'personal_allowance': setting.custom_allowance if setting else 0,
+                    'commission':slip.x_kpi_result if slip else None, 'can_quote':True,
+                    'pay_type': {'teacher': 'Giảng viên', 'contractor': 'Cộng tác viên',
+                                 'office_staff': 'Hành chính'}.get(emp.x_employee_type_id.code, 'Khác'),
+                    'computed': bool(slip and slip.x_teaching_computed and 'thuc_lanh' in amounts),
+                    'warning': slip.x_compute_warnings or '' if slip else '',
                     'payslip_id': slip.id if slip else None,
                     'payslip_state': slip.state if slip else None,
                     'employee_confirm': slip.x_employee_confirm if slip else None,
@@ -851,7 +747,7 @@ class PayrollAPI(http.Controller):
                     'email_sent': slip.x_email_sent if slip else False,
                     'gross_amount': slip.gross_amount if slip else 0,
                     'net_amount': slip.net_amount if slip else 0,
-                    'access_token': slip.x_access_token if slip else None,
+                    'access_token': slip.x_access_token if slip and _is_payroll_admin(env) else None,
                     'confirm_deadline': str(slip.x_confirm_deadline) if slip and slip.x_confirm_deadline else None,
                     'amounts': amounts,
                 })
@@ -859,6 +755,13 @@ class PayrollAPI(http.Controller):
             return _success_response({
                 'month': month, 'year': year,
                 'columns': columns, 'employees': rows,
+                'stage': stage, 'locked': bool(period),
+                'can_approve': runs._can_approve() and all(not r._submitted_by_me() for r in runs),
+                'duplicate': len(slips) != len(slip_map),
+                'compute_error': next((r.compute_error for r in runs if r.compute_status == 'failed'), None),
+                'cutoff': date_end, 'standard_days': standard,
+                'mail_start': int(env['ir.config_parameter'].sudo().get_param('hocba_payroll.confirm_start_day', '5')),
+                'mail_end': int(env['ir.config_parameter'].sudo().get_param('hocba_payroll.confirm_end_day', '10')),
             })
         except Exception as e:
             _logger.exception('employee_payroll_summary error')
@@ -890,48 +793,16 @@ class PayrollAPI(http.Controller):
 
             env = request.env
 
-            # Find payslips for the month
-            nm = month + 1 if month < 12 else 1
-            ny = year if month < 12 else year + 1
-            date_start = f'{year}-{month:02d}-01'
-            date_end = f'{ny}-{nm:02d}-01'
 
-            slips = env['hb.payslip'].sudo()
-            if payslip_ids:
-                found_slips = env['hb.payslip'].sudo().browse(payslip_ids).exists()
-                if found_slips:
-                    slips |= found_slips
-                found_slip_emp_ids = found_slips.mapped('employee_id.id')
-                potential_emp_ids = [pid for pid in payslip_ids if pid not in found_slips.ids and pid not in found_slip_emp_ids]
-                if potential_emp_ids:
-                    emps = env['hr.employee'].sudo().browse(potential_emp_ids).exists()
-                    for emp in emps:
-                        existing_slip = env['hb.payslip'].sudo().search([
-                            ('employee_id', '=', emp.id),
-                            ('date_from', '>=', date_start),
-                            ('date_from', '<', date_end),
-                            ('state', '!=', 'cancel'),
-                        ], limit=1)
-                        if existing_slip:
-                            slips |= existing_slip
-                        else:
-                            last_day = calendar.monthrange(year, month)[1]
-                            new_slip = env['hb.payslip'].sudo().create({
-                                'employee_id': emp.id,
-                                'date_from': date_start,
-                                'date_to': f'{year}-{month:02d}-{last_day:02d}',
-                            })
-                            slips |= new_slip
-            else:
-                slips = env['hb.payslip'].sudo().search([
-                    ('date_from', '>=', date_start),
-                    ('date_from', '<', date_end),
-                    ('state', '!=', 'cancel'),
-                ])
-
+            eligible = self._period_runs(env, month, year).slip_ids.filtered(
+                lambda s: s.state != 'cancel' and s.x_teaching_computed)
+            slips = eligible.filtered(lambda s: s.id in payslip_ids) if payslip_ids else eligible
+            if payslip_ids and set(slips.ids) != set(payslip_ids):
+                return _error_response('Có phiếu không thuộc kỳ hoặc chưa tính xong.')
             if not slips:
                 return _error_response('Không tìm thấy phiếu lương nào.')
 
+            slips._check_payroll_edit()
             vals = {}
             if bonus > 0:
                 vals['x_bonus_extra'] = bonus
@@ -942,11 +813,11 @@ class PayrollAPI(http.Controller):
                 if penalty_reason:
                     vals['x_penalty_reason'] = penalty_reason
 
-            if vals:
+            with env.cr.savepoint():
                 slips.write(vals)
-
-            # Auto recompute payslips to update rules, lines & NET salary immediately
-            slips.action_compute_batch()
+                result = slips.action_compute_batch()
+                if result.get('errors'):
+                    raise UserError('Không thể cập nhật toàn bộ phiếu. Đã giữ lại số tiền cũ.')
 
             return _success_response(
                 {'updated': len(slips)},
@@ -988,7 +859,7 @@ class PayrollAPI(http.Controller):
 
             # 2) Payslips từ batch đã close (đã lưu lịch sử)
             closed_batch_ids = env['hb.payslip.run'].sudo().search(
-                [('state', '=', 'close')]).ids
+                [('state', '=', 'close'), ('company_id', '=', env.company.id)]).ids
             if not closed_batch_ids:
                 return _success_response({
                     'month': month, 'year': year,
@@ -1017,8 +888,9 @@ class PayrollAPI(http.Controller):
                 for ln in all_lines:
                     slip_line_map.setdefault(ln.payslip_id.id, {})[ln.code] = ln.amount
                     if ln.code and ln.code not in hist_cols:
+                        rule_rec = getattr(ln, 'rule_id', None)
                         hist_cols[ln.code] = {
-                            'id': ln.salary_rule_id.id if ln.salary_rule_id else 0,
+                            'id': rule_rec.id if rule_rec else ln.id,
                             'code': ln.code,
                             'name': ln.name or ln.code,
                             'sequence': ln.sequence or 999,
@@ -1079,7 +951,8 @@ class PayrollAPI(http.Controller):
             slip = request.env['hb.payslip'].sudo().browse(slip_id)
             if not slip.exists():
                 return _error_response('Payslip not found.', status=404)
-            slip.action_compute_sheet()
+            with request.env.cr.savepoint():
+                slip.action_compute_sheet()
             return _success_response(slip._to_api_dict(), message='Payslip computed successfully.')
         except (ValidationError, UserError) as e:
             return _error_response(str(e))
@@ -1154,51 +1027,6 @@ class PayrollAPI(http.Controller):
 
     # ═════════════════════════════════════════════════════════
     # SEND PAYSLIP MAIL
-    # ═════════════════════════════════════════════════════════
-    @http.route('/hocba-hrm/api/payroll/payslip/send-mail', type='http',
-                auth='user', methods=['POST'], csrf=False)
-    def send_payslip_mail(self, **kw):
-        """Send payslip emails to selected employees."""
-        try:
-            body = _get_json_body()
-            payslip_ids = body.get('payslip_ids', [])
-            if not payslip_ids:
-                return _error_response('Missing payslip_ids.')
-
-            payslips = request.env['hb.payslip'].sudo().browse(payslip_ids)
-            if not payslips.exists():
-                return _error_response('No valid payslips found.', status=404)
-
-            sent = 0
-            skipped = []
-            for slip in payslips:
-                employee = slip.employee_id
-                email_to = employee.work_email or getattr(employee, 'email', False)
-                if not email_to:
-                    skipped.append({
-                        'employee_name': employee.name,
-                        'reason': 'Không có email',
-                    })
-                    continue
-                try:
-                    slip.action_send_payslip_mail()
-                    sent += 1
-                except Exception as e:
-                    skipped.append({
-                        'employee_name': employee.name,
-                        'reason': str(e),
-                    })
-
-            return _success_response({
-                'sent': sent,
-                'skipped': skipped,
-            }, message=f'Đã gửi {sent} email thành công.')
-        except Exception as e:
-            _logger.exception('send_payslip_mail error')
-            return _error_response(str(e), status=500)
-
-    # ═════════════════════════════════════════════════════════
-    # WORK ENTRY
     # ═════════════════════════════════════════════════════════
     @http.route('/hocba-hrm/api/payroll/work-entry', type='http', auth='user',
                 methods=['POST'], csrf=False)
@@ -1328,7 +1156,7 @@ class PayrollAPI(http.Controller):
             getattr(emp, 'address_home_id', None)
             or getattr(emp, 'work_contact_id', None)
         )
-        if partner and partner.bank_ids:
+        if partner and len(partner.bank_ids)==1:
             return partner.bank_ids[0]
         return None
 
@@ -1401,7 +1229,7 @@ class PayrollAPI(http.Controller):
 
         # Find CLOSED batches for this period
         batches = env['hb.payslip.run'].sudo().search([
-            ('state', '=', 'close'),
+            ('state', '=', 'close'), ('company_id', '=', env.company.id),
             ('date_start', '>=', date_start),
             ('date_start', '<=', date_end),
         ])
@@ -1418,10 +1246,9 @@ class PayrollAPI(http.Controller):
             if s.employee_id.id not in slip_map:
                 slip_map[s.employee_id.id] = s
 
-        # Active employees
-        employees = env['hr.employee'].sudo().search(
-            [('active', '=', True)], order='x_employee_code, id',
-        )
+        employees = slips.with_context(active_test=False).mapped('employee_id').sorted('id')
+        if len(employees) != len(slips):
+            raise UserError('Trùng nhân viên trong các phiếu đã khóa. Cần đối chiếu trước khi chi.')
 
         codes_upper = None
         if bank_codes_filter:
@@ -1437,7 +1264,11 @@ class PayrollAPI(http.Controller):
             if not slip:
                 continue
             net_line = slip.line_ids.filtered(lambda l: l.code == 'thuc_lanh')
-            net = net_line[0].amount if net_line else 0.0
+            if len(net_line)!=1 or net_line.amount < 0 or net_line.amount != round(net_line.amount):
+                raise UserError('Kiểm tra thực lĩnh của %s trước khi chi.' % emp.name)
+            net = net_line.amount
+            if not net:
+                continue
 
             bank_acc = self._get_emp_bank(emp)
             acc_number = (bank_acc.acc_number or '').strip() if bank_acc else ''
@@ -1455,6 +1286,8 @@ class PayrollAPI(http.Controller):
                 'bank_code': code,
                 'bank_name': bank_name,
                 'net_amount': int(net),
+                'account_holder': (bank_acc.acc_holder_name or bank_acc.partner_id.name or '').strip() if bank_acc else '',
+                'slip_id':slip.id,
                 'payslip_state': slip.state,
                 'employee_confirm': getattr(slip, 'x_employee_confirm', None),
             })
@@ -1485,18 +1318,18 @@ class PayrollAPI(http.Controller):
             ] if bank_codes_raw else None
 
             # If file_id is given, load from that bank file record
+            if not kw.get('file_id') and permissions(request.env)['payroll']=='approve':
+                return _error_response('Cần chọn file đã lập.',status=403)
             if kw.get('file_id'):
                 bf = request.env['hb.bank.file'].sudo().browse(
                     int(kw['file_id']))
-                if bf.exists():
-                    ds = bf.batch_id.date_start
-                    if ds:
-                        month, year = ds.month, ds.year
-                    if bf.bank_codes and bf.bank_codes != 'ALL':
-                        bank_codes = [
-                            c.strip()
-                            for c in bf.bank_codes.split(',') if c.strip()
-                        ]
+                if not bf.exists() or bf.batch_id.company_id != request.env.company:
+                    return _error_response('Không tìm thấy file.',status=404)
+                if not bf.transfer_rows:
+                    return _error_response('File cũ chưa lưu danh sách gốc. Đối chiếu bản đã lưu trước khi chi.')
+                ds=bf.batch_id.date_start
+                return _success_response({'month':ds.month,'year':ds.year,
+                    'employees':bf.transfer_rows,'bank_formats':[],'failed':bf.failed_slips or [],'state':bf.state})
 
             rows, fmt_list = self._build_transfer_rows(
                 month, year, bank_codes)
@@ -1533,7 +1366,7 @@ class PayrollAPI(http.Controller):
 
             # Must have a closed batch
             batch = env['hb.payslip.run'].sudo().search([
-                ('state', '=', 'close'),
+                ('state', '=', 'close'), ('company_id', '=', env.company.id),
                 ('date_start', '>=', date_start),
                 ('date_start', '<=', date_end),
             ], limit=1)
@@ -1543,8 +1376,25 @@ class PayrollAPI(http.Controller):
                     'Hãy lưu lịch sử bảng lương trước.'
                 )
 
-            rows, _ = self._build_transfer_rows(
-                month, year, bank_codes or None)
+            env.cr.execute('SELECT id FROM hb_payslip_run WHERE id=%s FOR UPDATE',[batch.id])
+            if len(self._period_runs(env,month,year).filtered(lambda r:r.state=='close')) != 1:
+                raise UserError('Có nhiều kỳ lương trong tháng. Cần đối chiếu trước khi lập file.')
+            rows, _ = self._build_transfer_rows(month, year, bank_codes or None)
+            prior = env['hb.bank.file'].sudo().search([('batch_id','=',batch.id)])
+            if any(not f.transfer_rows for f in prior):
+                raise UserError('Kỳ đã có file cũ chưa đối chiếu được danh sách. Không tạo trùng.')
+            used = {r['slip_id'] for f in prior for r in f.transfer_rows if r['slip_id'] not in (f.failed_slips or [])}
+            rows = [r for r in rows if r['slip_id'] not in used]
+            if not rows:
+                raise UserError('Không còn phiếu dương chưa lập file cho lựa chọn này.')
+            from unicodedata import normalize
+            def clean(text):
+                return ''.join(x for x in normalize('NFD',text.upper().replace('Đ','D')) if x.isalnum())
+            invalid = [r['employee_code'] or r['name'] for r in rows if not r['bank_account']
+                       or not r['bank_code'] or not r['account_holder']
+                       or clean(r['account_holder']) != clean(r['name'])]
+            if invalid:
+                raise UserError('Kiểm tra số tài khoản, ngân hàng và chủ tài khoản của ' + ', '.join(invalid))
 
             all_bank_lookup = self._build_bank_lookup(env)
             all_codes = set(all_bank_lookup.keys())
@@ -1560,7 +1410,7 @@ class PayrollAPI(http.Controller):
 
             bf = env['hb.bank.file'].sudo().create({
                 'name': filename,
-                'batch_id': batch.id,
+                'batch_id': batch.id, 'transfer_rows':rows,
                 'bank_codes': codes_str,
                 'payment_date': fields.Date.today(),
                 'total_amount': sum(r['net_amount'] for r in rows),
@@ -1620,7 +1470,10 @@ class PayrollAPI(http.Controller):
                 methods=['GET'], csrf=False)
     def list_bank_files(self, **kw):
         try:
-            domain = []
+            domain = [('batch_id.company_id','=',request.env.company.id)]
+            if kw.get('month') and kw.get('year'):
+                ref=fields.Date.to_date('%04d-%02d-01'%(int(kw['year']),int(kw['month'])))
+                domain.extend([('batch_id.date_start','>=',ref),('batch_id.date_start','<=',fields.Date.end_of(ref,'month'))])
             if kw.get('batch_id'):
                 domain.append(('batch_id', '=', int(kw['batch_id'])))
             files = request.env['hb.bank.file'].sudo().search(
@@ -1636,8 +1489,12 @@ class PayrollAPI(http.Controller):
     def mark_bank_file_uploaded(self, file_id, **kw):
         try:
             bf = request.env['hb.bank.file'].sudo().browse(file_id)
-            if not bf.exists():
-                return _error_response('Bank file not found.', status=404)
+            if not bf.exists() or bf.batch_id.company_id != request.env.company or not bf.transfer_rows:
+                return _error_response('Không có danh sách đã đối chiếu.',status=404)
+            request.env.cr.execute('SELECT id FROM hb_bank_file WHERE id=%s FOR UPDATE',[bf.id])
+            bf.invalidate_recordset()
+            if bf.batch_id.state != 'close' or sum(r['net_amount'] for r in bf.transfer_rows) != bf.total_amount:
+                raise UserError('Kỳ chưa khóa hoặc số tiền không khớp.')
             bf.action_mark_uploaded()
             return _success_response({'state': bf.state})
         except (ValidationError, UserError) as e:
@@ -1650,9 +1507,13 @@ class PayrollAPI(http.Controller):
     def mark_bank_file_confirmed(self, file_id, **kw):
         try:
             bf = request.env['hb.bank.file'].sudo().browse(file_id)
-            if not bf.exists():
-                return _error_response('Bank file not found.', status=404)
-            bf.action_mark_confirmed()
+            if not bf.exists() or bf.batch_id.company_id != request.env.company or not bf.transfer_rows:
+                return _error_response('Không có danh sách đã đối chiếu.',status=404)
+            request.env.cr.execute('SELECT id FROM hb_bank_file WHERE id=%s FOR UPDATE',[bf.id])
+            bf.invalidate_recordset()
+            if bf.batch_id.state != 'close' or sum(r['net_amount'] for r in bf.transfer_rows) != bf.total_amount:
+                raise UserError('Kỳ chưa khóa hoặc số tiền không khớp.')
+            bf._settle(_get_json_body().get('failed',[]))
             return _success_response({'state': bf.state})
         except (ValidationError, UserError) as e:
             return _error_response(str(e))
@@ -2187,7 +2048,7 @@ class PayrollAPI(http.Controller):
                     ICP.get_param('hocba_payroll.confirm_end_day', '10')
                 ),
                 'confirm_period_days': int(
-                    ICP.get_param('hocba_payroll.confirm_period_days', '5')
+                    ICP.get_param('hocba_payroll.confirm_period_days', '2')
                 ),
                 'auto_send_mail': ICP.get_param(
                     'hocba_payroll.auto_send_mail', 'false'
@@ -2223,27 +2084,7 @@ class PayrollAPI(http.Controller):
                     'true' if body['auto_send_mail'] else 'false',
                 )
 
-            # Re-evaluate slips when deadline is extended (today <= new end_day)
-            # ONLY reset slips that were auto-confirmed by the system (x_auto_confirm=True).
-            # Slips where x_auto_confirm=False (employee manually confirmed) are NEVER reset.
-            today = fields.Date.today()
-            if today.day <= end_day:
-                closed_batches = request.env['hb.payslip.run'].sudo().search([('state', '=', 'close')]).ids
-                domain = [
-                    ('state', '!=', 'cancel'),
-                    ('x_employee_confirm', '=', 'confirmed'),
-                    ('x_auto_confirm', '=', True),
-                ]
-                if closed_batches:
-                    domain.append(('payslip_run_id', 'not in', closed_batches))
-                auto_slips = request.env['hb.payslip'].sudo().search(domain)
-                if auto_slips:
-                    auto_slips.write({
-                        'x_employee_confirm': 'pending',
-                        'x_auto_confirm': False,
-                        'x_confirmed_date': False,
-                    })
-                    request.env.cr.commit()
+            # Existing slips retain the deadline included in the email already sent.
             return _success_response({'saved': True},
                                      message='Đã lưu cấu hình khoảng thời gian gửi mail & phản hồi lương.')
         except Exception as e:
@@ -2299,7 +2140,7 @@ class PayrollAPI(http.Controller):
             confirm_data = {
                 'confirm_start_day': int(ICP.get_param('hocba_payroll.confirm_start_day', '5')),
                 'confirm_end_day': int(ICP.get_param('hocba_payroll.confirm_end_day', '10')),
-                'confirm_period_days': int(ICP.get_param('hocba_payroll.confirm_period_days', '5')),
+                'confirm_period_days': int(ICP.get_param('hocba_payroll.confirm_period_days', '2')),
                 'auto_send_mail': ICP.get_param('hocba_payroll.auto_send_mail', 'false') == 'true',
             }
 
@@ -2329,8 +2170,7 @@ class PayrollAPI(http.Controller):
             ICP = request.env['ir.config_parameter'].sudo()
             start_day = int(ICP.get_param('hocba_payroll.confirm_start_day', '5'))
             end_day = int(ICP.get_param('hocba_payroll.confirm_end_day', '10'))
-            today = fields.Date.today()
-            current_day = today.day
+            current_day = fields.Date.context_today(request.env.user.with_context(tz='Asia/Ho_Chi_Minh')).day
 
             if current_day < start_day:
                 return _error_response(
@@ -2339,54 +2179,14 @@ class PayrollAPI(http.Controller):
                 )
             if current_day > end_day:
                 return _error_response(
-                    f'Đã hết thời hạn gửi mail phiếu lương (Hạn chót ngày {end_day:02d} hàng tháng). Các phiếu lương đã tự động được xác nhận. Nếu muốn gửi lại mail, HR vui lòng nới rộng Ngày kết thúc trong tab Cấu hình lương!',
+                    f'Đã hết thời hạn gửi mail phiếu lương (Hạn chót ngày {end_day:02d} hàng tháng). Nếu muốn gửi lại mail, HR vui lòng nới rộng Ngày kết thúc trong tab Cấu hình lương!',
                     status=400
                 )
 
-            slips = request.env['hb.payslip'].sudo().browse(ids)
-            now = fields.Datetime.now()
-            confirm_days = max(1, end_day - start_day)
-            from datetime import timedelta
-            deadline = now + timedelta(days=confirm_days)
-
-            sent_count = 0
-            for slip in slips.filtered(lambda s: s.exists()):
-                vals = {
-                    'x_email_sent': True,
-                    'x_email_sent_date': now,
-                    'x_confirm_deadline': deadline,
-                }
-                if slip.x_employee_confirm == 'rejected':
-                    vals['x_employee_confirm'] = 'pending'
-                    vals['x_employee_feedback'] = False
-                slip.write(vals)
-
-                # Attempt sending via Odoo mail template if exists
-                try:
-                    if hasattr(slip, 'action_send_email'):
-                        slip.action_send_email()
-                except Exception:
-                    pass
-
-                month = slip.date_from.strftime('%m') if slip.date_from else ''
-                year = slip.date_from.strftime('%Y') if slip.date_from else ''
-                email_to = slip.employee_id.work_email or ''
-                slip.message_post(
-                    body=_(
-                        'Đã phát hành email phiếu lương tháng %(m)s/%(y)s tới <b>%(email)s</b>. '
-                        'Khung thời gian phản hồi đến %(dl)s.',
-                        m=month, y=year, email=email_to,
-                        dl=deadline.strftime('%d/%m/%Y %H:%M'),
-                    ),
-                    message_type='comment',
-                    subtype_xmlid='mail.mt_note',
-                )
-                sent_count += 1
-
-            return _success_response({
-                'sent': sent_count,
-                'confirm_deadline': deadline.strftime('%Y-%m-%d %H:%M:%S'),
-            }, message=f'Đã gửi mail phát hành phiếu lương cho {sent_count} nhân viên.')
+            slips = request.env['hb.payslip'].sudo().browse(ids).exists()
+            slips._check_sendable()
+            slips.action_send_payslip_mail()
+            return _success_response({'sent': len(slips)}, message='Đã gửi phiếu lương.')
         except Exception as e:
             _logger.exception('send_payslip_mail error')
             return _error_response(str(e), status=500)
@@ -2403,21 +2203,18 @@ class PayrollAPI(http.Controller):
             ids = body.get('payslip_ids', [])
             if not ids:
                 return _error_response('Missing payslip_ids.')
-            slips = request.env['hb.payslip'].sudo().browse(ids)
+            slips = request.env['hb.payslip'].sudo().browse(ids).exists()
+            slips._check_sendable()
             now = fields.Datetime.now()
             for slip in slips.filtered(lambda s: s.exists()):
                 vals = {'x_email_sent': True, 'x_email_sent_date': now}
                 # Calculate confirm deadline from config
                 ICP = request.env['ir.config_parameter'].sudo()
                 confirm_days = int(
-                    ICP.get_param('hocba_payroll.confirm_period_days', '3')
+                    ICP.get_param('hocba_payroll.confirm_period_days', '2')
                 )
                 from datetime import timedelta
                 vals['x_confirm_deadline'] = now + timedelta(days=confirm_days)
-                # Reset rejected → pending so employee can re-confirm
-                if slip.x_employee_confirm == 'rejected':
-                    vals['x_employee_confirm'] = 'pending'
-                    vals['x_employee_feedback'] = False
                 slip.write(vals)
                 month = slip.date_from.strftime('%m') if slip.date_from else ''
                 year = slip.date_from.strftime('%Y') if slip.date_from else ''
@@ -2448,7 +2245,7 @@ class PayrollAPI(http.Controller):
             # account.  Never fall back to email: shared Admin/HR/Manager role
             # accounts must not be mistaken for an employee account.
             employee = request.env['hr.employee'].sudo().search([
-                ('user_id', '=', user.id),
+                ('user_id', '=', user.id),('company_id','=',request.env.company.id),('x_is_role_account','=',False),
             ], limit=1)
 
             if not employee:
@@ -2532,7 +2329,7 @@ class PayrollAPI(http.Controller):
             # Current user → employee
             user = request.env.user
             employee = request.env['hr.employee'].sudo().search([
-                ('user_id', '=', user.id),
+                ('user_id', '=', user.id),('company_id','=',request.env.company.id),('x_is_role_account','=',False),
             ], limit=1)
             if not employee:
                 return _error_response(
@@ -2548,6 +2345,8 @@ class PayrollAPI(http.Controller):
                     'Bạn không có quyền xác nhận phiếu lương này.', status=403)
 
             now = fields.Datetime.now()
+            if slip.payslip_run_id.state != 'draft' or not slip.x_email_sent or slip.x_employee_confirm != 'pending':
+                return _error_response('Phiếu này không còn chờ phản hồi.')
             if slip.x_confirm_deadline and now > slip.x_confirm_deadline:
                 return _error_response('Đã hết thời hạn phản hồi phiếu lương.')
 
@@ -2614,39 +2413,7 @@ class PayrollAPI(http.Controller):
             if slip.payslip_run_id and slip.payslip_run_id.state == 'close':
                 return _error_response(
                     'Batch đã lưu lịch sử, không thể reset xác nhận.')
-            old_status = slip.x_employee_confirm
-            # Delete all payslip lines (calculation results) for clean reset
-            old_lines = request.env['hb.payslip.line'].sudo().search([('payslip_id', '=', slip.id)])
-            if old_lines:
-                old_lines.unlink()
-            slip.write({
-                'x_employee_confirm': 'pending',
-                'x_auto_confirm': False,
-                'x_employee_feedback': False,
-                'x_confirm_deadline': False,  # #6: clear deadline on reset
-                'x_email_sent': False,
-                'x_email_sent_date': False,
-                'x_teaching_computed': False,
-                'gross_amount': 0,
-                'net_amount': 0,
-            })
-            try:
-                slip.message_post(
-                    body=_(
-                        'HR đã reset trạng thái xác nhận của %(name)s '
-                        '(%(old)s → chờ xác nhận). Bởi: %(user)s',
-                        name=slip.employee_id.name,
-                        old=old_status,
-                        user=request.env.user.name,
-                    ),
-                    message_type='comment',
-                    subtype_xmlid='mail.mt_note',
-                )
-            except Exception:
-                pass
-            return _success_response({
-                'status': 'pending',
-            }, message='Đã reset xác nhận.')
+            return self._reset_confirmation(slip, _get_json_body())
         except Exception as e:
             _logger.exception('reset_payslip_confirm error')
             return _error_response(str(e), status=500)
@@ -2688,24 +2455,7 @@ class PayrollAPI(http.Controller):
             if not valid_slips:
                 return _error_response('Không có phiếu lương hợp lệ để reset.')
 
-            # ⚡ Bulk delete all payslip lines (calculation results) for clean reset
-            old_lines = env['hb.payslip.line'].sudo().search([('payslip_id', 'in', valid_slips.ids)])
-            if old_lines:
-                old_lines.unlink()
-            # ⚡ Bulk update 100% records in 1 single SQL trip (Ultra fast performance)
-            valid_slips.write({
-                'x_employee_confirm': 'pending',
-                'x_employee_feedback': False,
-                'x_confirm_deadline': False,
-                'x_email_sent': False,
-                'x_email_sent_date': False,
-                'x_teaching_computed': False,
-                'gross_amount': 0,
-                'net_amount': 0,
-            })
-            count = len(valid_slips)
-
-            return _success_response({'count': count}, message=f'Đã reset trạng thái xác nhận và mail về Chưa gửi cho {count} phiếu lương.')
+            return self._reset_confirmation(slips.exists(), body)
         except Exception as e:
             _logger.exception('bulk_reset_payslip_confirm error')
             return _error_response(str(e), status=500)
@@ -2713,6 +2463,21 @@ class PayrollAPI(http.Controller):
     # ═════════════════════════════════════════════════════════
     # DEV / SEED — Tạo dữ liệu lương demo (XÓA KHI LÊN PRODUCTION)
     # ═════════════════════════════════════════════════════════
+    def _reset_confirmation(self, slips, body):
+        reason = (body.get('reason') or '').strip()
+        if not reason:
+            return _error_response('Cần nhập lý do yêu cầu xác nhận lại.')
+        if not slips or any(s.payslip_run_id.state != 'draft' or s.payslip_run_id.company_id != request.env.company for s in slips):
+            return _error_response('Chỉ yêu cầu xác nhận lại trong kỳ nháp.')
+        with request.env.cr.savepoint():
+            for slip in slips:
+                slip.message_post(body='Yêu cầu xác nhận lại: %s. Phản hồi cũ: %s' % (
+                    reason, slip.x_employee_feedback or '—'))
+            slips.write({'x_employee_confirm': 'pending', 'x_auto_confirm': False,
+                         'x_employee_feedback': False, 'x_confirmed_date': False,
+                         'x_confirm_deadline': False, 'x_email_sent': False, 'x_email_sent_date': False})
+        return _success_response({'count': len(slips)}, message='Đã đưa phiếu về trạng thái chưa gửi.')
+
     @http.route('/hocba-hrm/api/payroll/seed-history', type='http',
                 auth='user', methods=['POST'], csrf=False)
     def seed_salary_history(self, **kw):
@@ -3160,11 +2925,13 @@ class PayrollAPI(http.Controller):
                 if penalty_reason:
                     vals['x_penalty_reason'] = penalty_reason
 
-            if vals:
+            if any(s.payslip_run_id.id != batch_id or s.payslip_run_id.company_id != request.env.company for s in slips):
+                return _error_response('Phiếu không thuộc kỳ đang chọn.')
+            slips._check_payroll_edit()
+            with request.env.cr.savepoint():
                 slips.write(vals)
-
-            # Recompute payslips to update NET/GROSS amounts
-            slips.action_compute_batch()
+                if slips.action_compute_batch().get('errors'):
+                    raise UserError('Không tính lại được lương, đã giữ nguyên số tiền cũ.')
 
             return _success_response({
                 'updatedCount': len(slips),
@@ -3225,6 +2992,40 @@ class PayrollAPI(http.Controller):
             _logger.exception('api_teacher_rates_list error')
             return _error_response(str(e), status=500)
 
+    @http.route('/hocba-hrm/api/payroll/kpi-quote', type='http', auth='user', methods=['POST'], csrf=False)
+    def kpi_quote(self, **kw):
+        from ..models.commission import quote
+        env=request.env
+        try:
+            body=_get_json_body()
+            slip=env['hb.payslip'].sudo().browse(int(body['slip_id'])).exists()
+            if not slip or not slip.payslip_run_id or slip.payslip_run_id.company_id!=env.company:
+                return _error_response('Không có phiếu trong kỳ.',status=404)
+            env.cr.execute('SELECT id FROM hb_payslip_run WHERE id=%s FOR UPDATE',[slip.payslip_run_id.id])
+            slip.invalidate_recordset()
+            slip._check_payroll_edit()
+            if slip.x_email_sent or slip.payslip_run_id.compute_status=='processing':
+                return _error_response('Phiếu đang tính hoặc đã gửi. Cần đưa về chưa gửi trước.')
+            cfg=env['ir.config_parameter'].sudo().get_param('hocba_payroll.kpi_commission_cfg')
+            if not cfg:
+                return _error_response('Hãy lưu chính sách KPI trước khi tính.')
+            result=quote(json.loads(cfg),body['args'])
+            if body.get('apply'):
+                if result!=body.get('expected'):
+                    return _error_response('Kết quả đã thay đổi, hãy tính thử lại.')
+                with env.cr.savepoint():
+                    slip.x_kpi_result={**result,'args':body['args'],'by':env.user.name,'at':str(fields.Datetime.now())}
+                    slip.action_compute_sheet()
+                    line=slip.line_ids.filtered(lambda r:r.code=='bonus_extra')
+                    if len(line)!=1 or line.amount!=result['amount']+slip.x_bonus_extra:
+                        raise UserError('Cấu trúc phiếu không có khoản thưởng tương ứng. Chưa áp dụng KPI.')
+                    slip.message_post(body='Áp dụng KPI %s đồng, %s' % (result['amount'],env.user.name))
+            return _success_response(result)
+        except (ValueError,KeyError,TypeError,IndexError):
+            return _error_response('Chưa đủ dữ liệu hoặc chính sách KPI.')
+        except UserError as exc:
+            return _error_response(str(exc))
+
     @http.route('/hocba/payroll/api/kpi-config', type='http', auth='user', methods=['GET', 'POST'], csrf=False)
     def api_kpi_config(self, **kw):
         """Lưu & đọc cấu hình KPI & Hoa hồng chung toàn hệ thống qua ir.config_parameter (#11)."""
@@ -3233,8 +3034,8 @@ class PayrollAPI(http.Controller):
             key = 'hocba_payroll.kpi_commission_cfg'
             meta_key = 'hocba_payroll.kpi_commission_meta'
             if request.httprequest.method == 'POST':
-                if not (request.env.user.has_group('hr.group_hr_manager') or request.env.user.has_group('base.group_system')):
-                    return _error_response('Chỉ HR Manager hoặc Admin được lưu cấu hình KPI.', status=403)
+                if not _is_payroll_admin(request.env):
+                    return _error_response('Chỉ Trưởng phòng nhân sự được lưu cấu hình KPI.', status=403)
                 payload = json.loads(request.httprequest.get_data(as_text=True) or '{}')
                 cfg = payload.get('config')
                 if not isinstance(cfg, dict):
@@ -3259,8 +3060,8 @@ class PayrollAPI(http.Controller):
     @http.route('/hocba/payroll/api/teacher-rates/save', type='http', auth='user', methods=['POST'], csrf=False)
     def api_teacher_rates_save(self, **kw):
         try:
-            if not (request.env.user.has_group('hr.group_hr_manager') or request.env.user.has_group('base.group_system')):
-                return _error_response('Chỉ HR Manager hoặc Admin được cập nhật khung đơn giá.', status=403)
+            if not _is_payroll_admin(request.env):
+                return _error_response('Chỉ Trưởng phòng nhân sự được cập nhật khung đơn giá.', status=403)
             data = json.loads(request.httprequest.get_data(as_text=True) or '{}')
             Rate = request.env['hb.teacher.rate.table'].sudo()
             rec_id = int(data.get('id') or 0)
@@ -3306,7 +3107,7 @@ class PayrollAPI(http.Controller):
     def api_employee_overrides_list(self, **kw):
         try:
             Ov = request.env['hb.employee.salary.override'].sudo()
-            recs = Ov.search([('active', '=', True)], order='effective_date desc, id desc')
+            recs = Ov.search([('active', '=', True),('employee_id.company_id','=',request.env.company.id)], order='effective_date desc, id desc')
             modes = dict(Ov._fields['structure_mode'].selection)
             pits = dict(Ov._fields['pit_mode'].selection)
             return _success_response({
@@ -3336,8 +3137,8 @@ class PayrollAPI(http.Controller):
     @http.route('/hocba/payroll/api/employee-overrides/save', type='http', auth='user', methods=['POST'], csrf=False)
     def api_employee_overrides_save(self, **kw):
         try:
-            if not (request.env.user.has_group('hr.group_hr_manager') or request.env.user.has_group('base.group_system')):
-                return _error_response('Chỉ HR Manager hoặc Admin được cấu hình lương cá nhân.', status=403)
+            if not _is_payroll_admin(request.env):
+                return _error_response('Chỉ Trưởng phòng nhân sự được cấu hình lương cá nhân.', status=403)
             data = json.loads(request.httprequest.get_data(as_text=True) or '{}')
             Ov = request.env['hb.employee.salary.override'].sudo()
             vals = {
@@ -3345,7 +3146,7 @@ class PayrollAPI(http.Controller):
                 'effective_date': data.get('effectiveDate') or fields.Date.context_today(request.env.user),
                 'structure_mode': data.get('structureMode', 'office'),
                 'base_salary': float(data.get('baseSalary') or 0),
-                'pay_ratio': float(data.get('payRatio') or 100),
+                'pay_ratio': float(data.get('payRatio',100)),
                 'enable_insurance': bool(data.get('enableInsurance', True)),
                 'insurance_base': float(data.get('insuranceBase') or 0),
                 'pit_mode': data.get('pitMode', 'progressive'),
@@ -3353,12 +3154,21 @@ class PayrollAPI(http.Controller):
                 'teacher_rate_json': data.get('teacherRateJson') or '',
                 'note': data.get('note') or '',
             }
-            oid = int(data.get('id') or 0)
-            if oid:
-                rec = Ov.browse(oid)
-                rec.write(vals)
-            else:
-                rec = Ov.create(vals)
+            import math
+            emp = request.env['hr.employee'].sudo().browse(vals['employee_id']).exists()
+            if not emp or emp.company_id != request.env.company:
+                return _error_response('Không tìm thấy nhân viên trong công ty.', status=403)
+            if not vals['note'].strip() or not data.get('effectiveDate'):
+                return _error_response('Nhập ngày hiệu lực và lý do thay đổi.')
+            if any(not math.isfinite(vals[k]) or vals[k]<0 for k in ('pay_ratio','custom_allowance','insurance_base','base_salary')) or vals['pay_ratio']>100:
+                return _error_response('Kiểm tra số tiền và tỷ lệ hưởng từ 0 đến 100%.')
+            request.env.cr.execute('SELECT id FROM hr_employee WHERE id=%s FOR UPDATE',[emp.id])
+            if Ov.search_count([('employee_id','=',emp.id),('effective_date','=',vals['effective_date'])]):
+                return _error_response('Nhân viên đã có mức lương bắt đầu vào ngày này.')
+            if request.env['hb.payslip'].sudo().search_count([('employee_id','=',emp.id),
+                ('date_to','>=',vals['effective_date']),('payslip_run_id.state','in',['verify','approved','close'])],limit=1):
+                return _error_response('Ngày hiệu lực ảnh hưởng kỳ đã trình duyệt. Hãy lập điều chỉnh riêng.')
+            rec = Ov.create(vals)
             return _success_response({'id': rec.id}, message='Đã lưu cấu hình lương cá nhân.')
         except Exception as e:
             _logger.exception('api_employee_overrides_save error')

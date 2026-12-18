@@ -11,6 +11,9 @@ from odoo import http, fields, SUPERUSER_ID
 from odoo.exceptions import (
     AccessDenied, AccessError, UserError, ValidationError)
 from odoo.fields import Domain
+from odoo.addons.hocba_attendance.workflow_access import (
+    permissions, attendance_domain, attendance_manager, in_scope,
+)
 from odoo.http import request, Response
 from odoo.tools import file_open
 
@@ -404,11 +407,11 @@ def _teaching_days_payload(env, from_str, to_str):
 
 def _att_pending_count(env):
     """Tổng số đơn và ca chờ duyệt trong phạm vi quản lý."""
-    if not _user_can_manage(env):
+    if not attendance_manager(env):
         return 0
     # Đơn sửa chấm công
     req_dom = [('state', '=', 'pending')]
-    for field, op, val in _emp_scope_domain(env):
+    for field, op, val in attendance_domain(env):
         if field == 'id':
             req_dom.append(('employee_id', op, val))
         else:
@@ -438,7 +441,7 @@ def _att_me_info(env):
         'isOfficial': emp.x_employment_status == 'official',
         'isHr': env.user.has_group('hr.group_hr_user'),
         'isHrManager': env.user.has_group('hr.group_hr_manager'),
-        'canManage': _user_can_manage(env),
+        'canManage': attendance_manager(env),
         'isWorkdayToday': policy.is_workday(
             fields.Datetime.context_timestamp(
                 env.user, fields.Datetime.now()).replace(tzinfo=None)),
@@ -477,14 +480,14 @@ def _att_me_info(env):
 def _att_day_table(env, date_str):
     """Bảng chấm công theo ngày. Phạm vi theo vai trò (giống danh sách NV):
     HR/Admin=tất cả; trưởng phòng=phòng mình; giáo vụ=giáo viên; NV thường=của mình."""
-    is_hr = env.user.has_group('hr.group_hr_user')
-    is_mgr = env.user.has_group('hr.group_hr_manager')
-    can_manage = _user_can_manage(env)
+    is_hr = permissions(env)['attendance']=='company'
+    is_mgr = permissions(env)['lock']
+    can_manage = attendance_manager(env)
     day = fields.Date.from_string(date_str) if date_str else fields.Date.context_today(env.user)
     policy = env['hocba.attendance.policy'].sudo().get_policy()
     domain = [('date', '=', day)]
     if can_manage:
-        for field, op, val in _emp_scope_domain(env):  # domain trên hr.employee
+        for field, op, val in attendance_domain(env):  # domain trên hr.employee
             if field == 'id':            # ('id','=',0): không thuộc nhóm nào
                 domain.append(('employee_id', op, val))
             else:                         # department_id / x_employee_type_id.code
@@ -503,10 +506,11 @@ def _att_day_table(env, date_str):
     }
     if (is_hr or is_mgr) and policy.is_workday(day):
         total = env['hr.employee'].sudo().search_count(
-            [('x_employment_status', '=', 'official')])
+            [('x_employment_status', '=', 'official')]+attendance_domain(env))
         counts['missing'] = max(0, total - len(rows))
     return {
         'isHr': is_hr, 'isHrManager': is_mgr, 'canManage': can_manage,
+        'canEditTime':is_hr, 'canDeleteTime':is_mgr,
         'date': _d(day),
         'policy': _policy_dict(policy),
         'counts': counts,
@@ -519,7 +523,17 @@ def _ot_row(env, s):
     counted = ca đã check-in; congCa = giờ_chấm/8 × hệ số (0 nếu chưa chấm)."""
     att = env['hocba.shift.attendance'].sudo().search([('shift_id', '=', s.id)], limit=1)
     hours = att.worked_hours if att else 0.0
-    counted = bool(att and att.check_in)
+    counted = bool(att and att.check_in and att.check_out)
+    status = 'done' if counted else ('missing' if s.end < fields.Datetime.now() else 'working') if att and att.check_in else 'waiting'
+    rate = s.rate
+    if counted and hours > 0:
+        start = max(att.check_in, s.start)
+        end = min(att.check_out, s.end)
+        hours = max(0.0, (end-start).total_seconds()/3600)
+        boundary = (start + timedelta(hours=7)).replace(hour=0,minute=0,second=0,microsecond=0) + timedelta(hours=17)
+        if start < boundary < end and s.shift_type == 'ot':
+            second = s._OT_RATE[s._level_on((boundary + timedelta(hours=7)).date())]
+            rate = ((boundary-start).total_seconds()*rate + (end-boundary).total_seconds()*second)/(end-start).total_seconds()
     d = fields.Datetime.context_timestamp(s, s.start).date() if s.start else None
     emp = s.employee_id
     return {
@@ -528,9 +542,9 @@ def _ot_row(env, s):
         'depName': emp.department_id.name or 'Chưa gán',
         'date': _d(d) if d else None,
         'start': _dt_local(s, s.start), 'end': _dt_local(s, s.end),
-        'shiftType': s.shift_type, 'otLevel': s.ot_level, 'rate': s.rate,
+        'shiftType': s.shift_type, 'otLevel': s.ot_level, 'rate': rate, 'attendanceStatus': status,
         'hours': round(hours, 2), 'counted': counted,
-        'congCa': round((hours / 8.0) * s.rate, 2) if counted else 0.0,
+        'congCa': round((hours / 8.0) * rate, 2) if counted else 0.0,
         'state': s.state,
     }
 
@@ -539,7 +553,7 @@ def _ot_for_employee(env, emp, first, last):
     """Tổng OT của 1 NV trong [first,last] (ca approved, start trong tháng,
     chỉ cộng ca counted). Trả {otHours, otCong}."""
     shifts = env['hocba.work_shift'].sudo().search([
-        ('employee_id', '=', emp.id), ('state', '=', 'approved')])
+        ('employee_id', '=', emp.id), ('state', '=', 'approved'), ('shift_type', '=', 'ot')])
     rows = []
     for s in shifts:
         d = fields.Datetime.context_timestamp(s, s.start).date()
@@ -574,8 +588,8 @@ def _ot_table(env, month_str, date_from=None, date_to=None):
     end_utc = end_dt_local.astimezone(utc).replace(tzinfo=None)
     domain = [('state', '=', 'approved'),
               ('start', '>=', start_utc), ('start', '<=', end_utc)]
-    if _user_can_manage(env):
-        for field, op, val in _emp_scope_domain(env):
+    if attendance_manager(env):
+        for field, op, val in attendance_domain(env):
             if field == 'id':
                 domain.append(('employee_id', op, val))
             else:
@@ -587,7 +601,7 @@ def _ot_table(env, month_str, date_from=None, date_to=None):
     rows = [_ot_row(env, s) for s in recs]
     return {
         'month': '%04d-%02d' % (y, m),
-        'canManage': _user_can_manage(env),
+        'canManage': attendance_manager(env),
         'rows': rows,
         'totals': {
             'otHours': round(sum(r['hours'] for r in rows if r['counted']), 2),
@@ -631,11 +645,14 @@ def _shift_history_row(env, s, att, row_type):
     missing_min = max(0, shift_min - worked_min) if checked_in else 0
 
     # workCredit = congCa
-    cong_ca = round((hours / 8.0) * (s.rate or 1.0), 2) if checked_in else 0.0
+    calculated = _ot_row(env, s)
+    cong_ca = calculated['congCa']
 
     # statusKey
     if not checked_in:
         status_key = 'none'
+    elif not att.check_out:
+        status_key = 'forget'
     elif late_min > 0:
         status_key = 'late'
     else:
@@ -645,7 +662,7 @@ def _shift_history_row(env, s, att, row_type):
     t_start = start_local.strftime('%H:%M') if start_local else '?'
     t_end = end_local.strftime('%H:%M') if end_local else '?'
     if row_type == 'ot':
-        level_label = '%s%%' % (s.ot_level,) if s.ot_level else '100%'
+        level_label = '%g%%' % round(calculated['rate'] * 100,2)
         shift_label = 'OT %s · %s–%s' % (level_label, t_start, t_end)
     else:
         shift_label = 'CTV · %s–%s' % (t_start, t_end)
@@ -712,7 +729,10 @@ def _get_month_range(env, y, m):
         ny, nm = y, m + 1
 
     days_in_nm = calendar.monthrange(ny, nm)[1]
-    next_first = date(ny, nm, min(start_day, days_in_nm))
+    next_history = env['hocba.attendance.period.history'].sudo().search([
+        ('apply_from','<=',date(ny,nm,1))],order='apply_from desc',limit=1)
+    next_day = next_history.period_start_day if next_history else (policy.period_start_day or 1)
+    next_first = date(ny, nm, min(next_day, days_in_nm))
 
     # Ngày cuối cùng = Ngày đầu tháng sau - 1 ngày
     last = next_first - timedelta(days=1)
@@ -880,7 +900,7 @@ def _att_manager_summary(env, month_str, date_from=None, date_to=None, role=None
     """Tổng hợp chấm công theo tháng cho manager: 1 dòng/NV trong phạm vi quản lý.
     Cột: tổng công thường, OT, thiếu, tổng tháng.
     role: 'official' | 'teacher' | 'ctv' | 'all'."""
-    if not _user_can_manage(env):
+    if not attendance_manager(env):
         raise AccessError('Không có quyền')
 
     if date_from and date_to:
@@ -902,7 +922,7 @@ def _att_manager_summary(env, month_str, date_from=None, date_to=None, role=None
     end_utc = end_dt_local.astimezone(utc).replace(tzinfo=None)
 
     policy = env['hocba.attendance.policy'].sudo().get_policy()
-    emp_domain = _emp_scope_domain(env)
+    emp_domain = attendance_domain(env)
 
     if role == 'official':
         emp_domain.append(('x_employment_status', '=', 'official'))
@@ -913,8 +933,11 @@ def _att_manager_summary(env, month_str, date_from=None, date_to=None, role=None
         emp_domain.append(('x_employment_status', '!=', 'official'))
         emp_domain.append(('x_cms_user_id', '=', False))
 
-    employees = env['hr.employee'].sudo().search(
-        emp_domain, order='department_id, name')
+    employees = env['hr.employee'].sudo().with_context(active_test=False).search(
+        emp_domain + [('company_id','=',env.company.id)], order='department_id, name')
+    employees = employees.filtered(lambda e: (e.active or e.departure_date)
+        and (not e.departure_date or e.departure_date >= first)
+        and (e.x_probation_start or e.x_official_date or first) <= last)
 
     rows = []
     for emp in employees:
@@ -922,7 +945,8 @@ def _att_manager_summary(env, month_str, date_from=None, date_to=None, role=None
             ('employee_id', '=', emp.id),
             ('date', '>=', first), ('date', '<=', last),
         ])
-        att_rows = [_att_row(r, policy) for r in att_recs]
+        att_rows = [_att_row(r, policy) for r in att_recs
+                    if (emp.x_probation_start or emp.x_official_date or first) <= r.date <= (emp.departure_date or last)]
         total_regular = round(sum(r['workCredit'] for r in att_rows), 2)
 
         violations = sorted(
@@ -957,6 +981,9 @@ def _att_manager_summary(env, month_str, date_from=None, date_to=None, role=None
             'code': emp.x_employee_code or '—',
             'depId': emp.department_id.id if emp.department_id else None,
             'depName': emp.department_id.name or 'Chưa gán',
+            'daysMap': {r['date']:{'credit':r['workCredit'], 'missing':not r['checkIn'] or not r['checkOut'],
+                'status':r['statusKey']} for r in att_rows},
+            'incomplete':sum(1 for r in att_rows if not r['checkIn'] or not r['checkOut']),
             'totalRegular': total_regular,
             'totalOt': ot['otCong'],
             'totalCtv': ctv_cong,
@@ -973,12 +1000,12 @@ def _att_manager_summary(env, month_str, date_from=None, date_to=None, role=None
 def _att_emp_history(env, emp_id, month_str, att_type, date_from=None, date_to=None):
     """Lịch sử chấm công đầy đủ cho 1 NV cụ thể (manager xem/sửa).
     att_type: 'all' | 'regular' | 'ot' | 'ctv'. Kiểm tra phạm vi quản lý."""
-    if not _user_can_manage(env):
+    if not attendance_manager(env):
         raise AccessError('Không có quyền')
     emp = env['hr.employee'].sudo().browse(emp_id)
     if not emp.exists():
         raise UserError('Nhân viên không tồn tại')
-    if not _emp_in_scope(env, emp):
+    if not in_scope(env, emp):
         raise AccessError('Ngoài phạm vi quản lý')
 
     policy = env['hocba.attendance.policy'].sudo().get_policy()
@@ -1091,6 +1118,10 @@ def _req_row(req):
         'depName': emp.department_id.name or 'Chưa gán',
         'requestDate': _d(req.request_date),
         'attendanceId': req.attendance_id.id or None,
+        'originalIn':_dt_local(req,req.original_in),
+        'originalOut':_dt_local(req,req.original_out),
+        'actualIn':_dt_local(req,req.attendance_id.check_in) if req.attendance_id else None,
+        'actualOut':_dt_local(req,req.attendance_id.check_out) if req.attendance_id else None,
         'checkIn': _dt_local(req, req.proposed_check_in),
         'checkOut': _dt_local(req, req.proposed_check_out),
         'reason': req.reason or '',
@@ -1123,7 +1154,8 @@ def _attendance_edit(env, rec_id, body):
     rec = env['hocba.attendance'].sudo().browse(rec_id)
     if not rec.exists():
         return None
-    if not (_user_can_manage(env) and _emp_in_scope(env, rec.employee_id)):
+    if (permissions(env)['attendance']!='company' or rec.employee_id.user_id==env.user
+            or not in_scope(env,rec.employee_id)):
         raise AccessError('forbidden')
     vals = {}
     if 'checkIn' in body:
@@ -1134,7 +1166,12 @@ def _attendance_edit(env, rec_id, body):
         vals['notes'] = body.get('notes') or False
     if 'check_in' in vals and not vals['check_in']:
         raise ValidationError('Giờ check-in là bắt buộc.')
+    period = _guard_request_day(env,rec.employee_id,rec.date)
+    _validate_request_times(env,rec.date,vals.get('check_in',rec.check_in),vals.get('check_out',rec.check_out))
     rec.sudo().write(vals)
+    if period and period.state=='confirming':
+        period.confirmation_ids.filtered(lambda c:c.employee_id==rec.employee_id and c.state!='disputed').write({
+            'state':'pending','sent_at':False,'reply_by':False,'confirmed_at':False,'delivery_error':'Giờ công thay đổi. Gửi lại để xác nhận.'})
     return _att_row(rec, env['hocba.attendance.policy'].sudo().get_policy())
 
 
@@ -1144,8 +1181,12 @@ def _attendance_delete(env, rec_id):
     rec = env['hocba.attendance'].sudo().browse(rec_id)
     if not rec.exists():
         return None
-    if not (_user_can_manage(env) and _emp_in_scope(env, rec.employee_id)):
+    if (permissions(env)['attendance']!='company' or rec.employee_id.user_id==env.user
+            or not in_scope(env,rec.employee_id)):
         raise AccessError('forbidden')
+    if not permissions(env)['lock']:
+        raise AccessError('forbidden')
+    _guard_request_day(env,rec.employee_id,rec.date)
     rec.sudo().unlink()
     return {'ok': True}
 
@@ -1205,6 +1246,19 @@ def _validate_request_times(env, req_date, ci_utc, co_utc):
         raise ValidationError('Giờ ra đề xuất phải sau giờ vào đề xuất.')
 
 
+def _guard_request_day(env, employee, day):
+    env.cr.execute('SELECT id FROM hr_employee WHERE id=%s FOR UPDATE',[employee.id])
+    for ref in (day,day.replace(day=1)-timedelta(days=1)):
+        start,end = _get_month_range(env,ref.year,ref.month)
+        if start <= day <= end:
+            period = env['hb.attendance.period'].sudo().search([
+                ('month','=',ref.month),('year','=',ref.year)],limit=1)
+            if period:
+                period._serialize()
+                if period.state == 'locked':
+                    raise ValidationError('Công đã khóa. Hãy lập điều chỉnh sau khóa.')
+            return period
+
 def _request_create(env, body):
     """User tạo đơn chấm công cho CHÍNH MÌNH (pin employee, chống giả mạo).
     Trả _req_row; None nếu user chưa có hồ sơ NV; ValidationError nếu thiếu lý
@@ -1218,27 +1272,31 @@ def _request_create(env, body):
     Att = env['hocba.attendance'].sudo()
     att_id = body.get('attendanceId') or None
     attendance = Att.browse(int(att_id)) if att_id else Att.browse()
-    if not att_id or not attendance.exists() or attendance.employee_id != emp:
+    if att_id and (not attendance.exists() or attendance.employee_id != emp):
         raise ValidationError('Bản ghi không hợp lệ.')
-    # --- Auto-approve first 2 requests per month ---
-    today = fields.Date.context_today(env.user)
-    first_of_month = today.replace(day=1)
-    last_of_month = date(today.year, today.month, calendar.monthrange(today.year, today.month)[1])
-
-    # Count requests created by this employee in the current month
-    request_count = env['hocba.attendance.request'].sudo().search_count([
-        ('employee_id', '=', emp.id),
-        ('create_date', '>=', fields.Datetime.to_string(datetime.combine(first_of_month, time.min))),
-        ('create_date', '<=', fields.Datetime.to_string(datetime.combine(last_of_month, time.max))),
-    ])
-
-    ci_utc = _to_utc(env, body.get('checkIn'))
-    co_utc = _to_utc(env, body.get('checkOut'))
-    _validate_request_times(env, attendance.date, ci_utc, co_utc)
+    try:
+        day = attendance.date if attendance else fields.Date.to_date(body.get('requestDate'))
+    except (TypeError,ValueError) as exc:
+        raise ValidationError('Ngày công không hợp lệ.') from exc
+    if not day or day>fields.Date.context_today(emp):
+        raise ValidationError('Không giải trình cho ngày tương lai.')
+    _guard_request_day(env,emp,day)
+    if not attendance and Att.search_count([('employee_id','=',emp.id),('date','=',day)]):
+        raise ValidationError('Đã có bản ghi ngày này. Hãy gửi đơn từ lịch sử chấm công.')
+    if env['hocba.attendance.request'].sudo().search_count([
+            ('employee_id','=',emp.id),('request_date','=',day),('state','=','pending')],limit=1):
+        raise ValidationError('Đã có giải trình chờ duyệt cho ngày này.')
+    ci_utc = _to_utc(env, body.get('checkIn')) or (attendance.check_in if attendance else None)
+    co_utc = _to_utc(env, body.get('checkOut')) or (attendance.check_out if attendance else None)
+    if not ci_utc or not co_utc or co_utc>fields.Datetime.now():
+        raise ValidationError('Cần đủ giờ vào, ra đã phát sinh.')
+    _validate_request_times(env, day, ci_utc, co_utc)
 
     req_vals = {
         'employee_id': emp.id,
-        'request_date': attendance.date,
+        'request_date': day,
+        'original_in':attendance.check_in if attendance else False,
+        'original_out':attendance.check_out if attendance else False,
         'attendance_id': attendance.id,
         'proposed_check_in': ci_utc,
         'proposed_check_out': co_utc,
@@ -1259,8 +1317,14 @@ def _request_decide(env, req_id, approve, body):
     req = env['hocba.attendance.request'].sudo().browse(req_id)
     if not req.exists():
         return None
-    if not (_user_can_manage(env) and _emp_in_scope(env, req.employee_id)):
+    if not (attendance_manager(env) and in_scope(env, req.employee_id)):
         raise AccessError('forbidden')
+    if req.employee_id.user_id == env.user:
+        raise AccessError('Không tự duyệt đơn của mình.')
+    period = _guard_request_day(env,req.employee_id,req.request_date)
+    req.invalidate_recordset()
+    if not approve and not (body.get('reviewNote') or '').strip():
+        raise ValidationError('Cần lý do từ chối.')
     if req.state != 'pending':
         raise UserError('already_decided')
     vals = {
@@ -1271,8 +1335,20 @@ def _request_decide(env, req_id, approve, body):
     if approve:
         ci = _to_utc(env, body['checkIn']) if 'checkIn' in body else req.proposed_check_in
         co = _to_utc(env, body['checkOut']) if 'checkOut' in body else req.proposed_check_out
-        _validate_request_times(env, req.request_date, ci or None, co or None)
+        if not ci or not co or co>fields.Datetime.now():
+            raise ValidationError('Kiểm tra lại giờ vào và giờ ra.')
+        if not req.attendance_id and env['hocba.attendance'].sudo().search_count([
+                ('employee_id','=',req.employee_id.id),('date','=',req.request_date)]):
+            raise ValidationError('Đã có bản ghi mới. Cần đối chiếu và lập lại đơn.')
+        if req.attendance_id and (req.original_in or req.original_out) and (
+                req.original_in!=req.attendance_id.check_in or req.original_out!=req.attendance_id.check_out):
+            raise ValidationError('Giờ công đã thay đổi sau khi gửi đơn. Cần lập lại đơn.')
+        _validate_request_times(env, req.request_date, ci, co)
         _request_apply(env, req, ci or None, co or None)
+        if period and period.state == 'confirming':
+            period.confirmation_ids.filtered(lambda c:c.employee_id==req.employee_id and c.state!='disputed').write({
+                'state':'pending','confirmed_at':False,'sent_at':False,'reply_by':False,
+                'delivery_error':'Giờ công vừa thay đổi. Vui lòng gửi lại.'})
         vals['state'] = 'approved'
     else:
         vals['state'] = 'rejected'
@@ -1286,7 +1362,7 @@ def _request_preview(env, req_id, body):
     req = env['hocba.attendance.request'].sudo().browse(req_id)
     if not req.exists():
         return None
-    if not (_user_can_manage(env) and _emp_in_scope(env, req.employee_id)):
+    if not (attendance_manager(env) and in_scope(env, req.employee_id)):
         raise AccessError('forbidden')
     ci = _to_utc(env, body['checkIn']) if 'checkIn' in body else req.proposed_check_in
     co = _to_utc(env, body['checkOut']) if 'checkOut' in body else req.proposed_check_out
@@ -1317,13 +1393,15 @@ def _att_requests_mine(env):
     return [_req_row(r) for r in reqs]
 
 
-def _att_requests_pending(env):
+def _att_requests_pending(env,history=False):
     """Đơn đang chờ duyệt trong phạm vi vai trò của manager. [] nếu không phải
     manager. Áp _emp_scope_domain lên employee_id (prefix như bảng ngày Gói 2)."""
-    if not _user_can_manage(env):
+    if not attendance_manager(env):
         return []
-    domain = [('state', '=', 'pending')]
-    for field, op, val in _emp_scope_domain(env):
+    domain = [('employee_id.company_id','=',env.company.id)]
+    if not history:
+        domain.append(('state','=','pending'))
+    for field, op, val in attendance_domain(env):
         if field == 'id':            # ('id','=',0): không thuộc nhóm nào
             domain.append(('employee_id', op, val))
         else:
@@ -1335,13 +1413,13 @@ def _att_requests_pending(env):
 def _employee_search(env, q):
     """Tìm NV theo mã (x_employee_code) hoặc tên cho manager (add-for-anyone).
     [] nếu không phải manager hoặc query rỗng. Giới hạn theo phạm vi vai trò."""
-    if not _user_can_manage(env):
+    if not attendance_manager(env):
         return []
     q = (q or '').strip()
     if not q:
         return []
     domain = ['|', ('x_employee_code', 'ilike', q), ('name', 'ilike', q)]
-    domain += _emp_scope_domain(env)
+    domain += attendance_domain(env)
     emps = env['hr.employee'].sudo().search(domain, limit=20)
     return [{
         'id': e.id,
@@ -1356,9 +1434,9 @@ def _shift_scope_domain(env, type_filter=None):
     - Manager: theo _emp_scope_domain (dịch sang employee_id.*) + lọc loại nếu gửi.
     - CTV (x_employment_status='ctv'): chỉ thấy ca CTV (của mọi người).
     - NV thường: chỉ thấy ca OT (của mọi người)."""
-    if _user_can_manage(env):
+    if attendance_manager(env):
         dom = []
-        for field, op, val in _emp_scope_domain(env):
+        for field, op, val in attendance_domain(env):
             if field == 'id':
                 dom.append(('employee_id', op, val))
             else:
@@ -1406,10 +1484,10 @@ def _shift_create(env, body):
     Trả _shift_row; None nếu user chưa có hồ sơ NV; ValidationError nếu dữ liệu sai."""
     Shift = env['hocba.work_shift'].sudo()
     emp_id = body.get('empId')
-    as_manager = bool(emp_id) and _user_can_manage(env)
+    as_manager = bool(emp_id) and attendance_manager(env)
     if as_manager:
         emp = env['hr.employee'].sudo().browse(int(emp_id))
-        if not emp.exists() or not _emp_in_scope(env, emp):
+        if not emp.exists() or emp.user_id==env.user or not in_scope(env, emp):
             raise ValidationError('Nhân viên ngoài phạm vi.')
     else:
         emp = env.user.employee_id
@@ -1419,7 +1497,7 @@ def _shift_create(env, body):
     if shift_type not in ('ctv', 'ot'):
         raise ValidationError('Loại ca không hợp lệ.')
     level = body.get('otLevel') or '100'
-    if level not in ('100', '150', '300'):
+    if level not in ('100', '150', '200', '300'):
         raise ValidationError('Mức hệ số không hợp lệ.')
     if shift_type == 'ctv':
         level = '100'   # CTV cố định 100%, bỏ qua giá trị client gửi
@@ -1453,7 +1531,7 @@ def _shifts_week(env, monday_str, type_filter=None):
     end_local = start_local + timedelta(days=7)
     start_utc = start_local.astimezone(utc).replace(tzinfo=None)
     end_utc = end_local.astimezone(utc).replace(tzinfo=None)
-    can_manage = _user_can_manage(env)
+    can_manage = attendance_manager(env)
     scope = _shift_scope_domain(env, type_filter)
     env['hocba.work_shift'].sudo()._auto_reject_expired(scope)  # lazy backstop (Section 3)
     me = user.employee_id
@@ -1484,7 +1562,7 @@ def _shift_decide(env, shift_id, approve, body):
     shift = env['hocba.work_shift'].sudo().browse(shift_id)
     if not shift.exists():
         return None
-    if not (_user_can_manage(env) and _emp_in_scope(env, shift.employee_id)):
+    if shift.employee_id.user_id==env.user or not in_scope(env, shift.employee_id):
         raise AccessError('forbidden')
     if shift.state == 'rejected':
         raise UserError('already_decided')
@@ -1504,7 +1582,7 @@ def _shift_decide(env, shift_id, approve, body):
                 raise ValidationError('Loại ca không hợp lệ.')
             vals['shift_type'] = body['shiftType']
         if 'otLevel' in body:
-            if body['otLevel'] not in ('100', '150', '300'):
+            if body['otLevel'] not in ('100', '150', '200', '300'):
                 raise ValidationError('Mức hệ số không hợp lệ.')
             vals['ot_level'] = body['otLevel']
         vals['state'] = 'approved'
@@ -1515,23 +1593,7 @@ def _shift_decide(env, shift_id, approve, body):
 
 
 def _shift_set_level(env, shift_id, level):
-    """Manager (trong phạm vi) đổi mốc hệ số 1 ca approved (màn Chấm công OT).
-    Trả _shift_row; None nếu không tồn tại; AccessError nếu vượt quyền;
-    ValidationError nếu mốc sai / ca không ở trạng thái approved."""
-    if level not in ('100', '150', '300'):
-        raise ValidationError('Mức hệ số không hợp lệ.')
-    shift = env['hocba.work_shift'].sudo().browse(shift_id)
-    if not shift.exists():
-        return None
-    if not (_user_can_manage(env) and _emp_in_scope(env, shift.employee_id)):
-        raise AccessError('forbidden')
-    shift._assert_actionable()
-    if shift.state != 'approved':
-        raise ValidationError('Chỉ đổi mức cho ca đã duyệt.')
-    if shift.shift_type == 'ctv':
-        raise ValidationError('Ca CTV cố định hệ số 100%.')
-    shift.write({'ot_level': level})
-    return _shift_row(shift)
+    raise ValidationError('Hệ số được xác định theo lịch làm việc và ngày lễ.')
 
 
 def _shift_cancel(env, shift_id):
@@ -1543,7 +1605,7 @@ def _shift_cancel(env, shift_id):
         return None
     me = env.user.employee_id
     is_owner = bool(me) and shift.employee_id == me
-    if not (is_owner or (_user_can_manage(env) and _emp_in_scope(env, shift.employee_id))):
+    if not (is_owner or (attendance_manager(env) and in_scope(env, shift.employee_id))):
         raise AccessError('forbidden')
     shift._assert_actionable()
     if shift.state != 'pending':
@@ -1950,7 +2012,7 @@ def _account_list(env):
             'code': e.x_employee_code or '',
             'depId': e.department_id.id or 0,
             'depName': e.department_id.name or '',
-            'login': u.login, 'active': u.active, 'role': role,
+            'login': u.login, 'active': u.active, 'role': role, 'workflow':permissions(env,e),
             'empActive': e.active,
             # _account_set_active từ chối đụng tài khoản quản trị hệ thống →
             # FE ẩn nút thay vì bày ra chỉ để báo lỗi.
@@ -2918,7 +2980,7 @@ def _dashboard_attendance(env):
             continue
         k = (s['start'].year, s['start'].month)
         h = max((s['end'] - s['start']).total_seconds() / 3600.0, 0)
-        d = ot.setdefault(k, {'100': 0.0, '150': 0.0, '300': 0.0})
+        d = ot.setdefault(k, {'100': 0.0, '150': 0.0, '200': 0.0, '300': 0.0})
         d[s['ot_level'] or '100'] += h
     ot_by_month = []
     for (y, m) in months:
@@ -2927,6 +2989,7 @@ def _dashboard_attendance(env):
             'label': _m_label(y, m),
             'h100': round(d.get('100', 0.0), 1),
             'h150': round(d.get('150', 0.0), 1),
+            'h200': round(d.get('200', 0.0), 1),
             'h300': round(d.get('300', 0.0), 1),
         })
     return {'rateByMonth': rate_by_month, 'topLate': top_late,
@@ -4978,7 +5041,7 @@ class HocBaHRM(http.Controller):
             'login': user.login,
             'employeeId': emp.id if emp else False,
             'hasEmployee': _has_self_profile(user),
-            'roleLabel': ' · '.join(roles),
+            'roleLabel': ' · '.join(roles), 'workflow':permissions(request.env),
             'isAdmin': is_admin,
             'isHrManager': is_hr_mgr,
             'isHrUser': is_hr_user,
@@ -5115,7 +5178,7 @@ class HocBaHRM(http.Controller):
             return request.make_json_response(
                 {'error': 'spa_disabled'}, status=410)
         _, is_mgr = self._hr_flags()
-        if not (is_mgr or request.env.user.has_group('base.group_system')):
+        if permissions(request.env)['payroll'] not in ('prepare','approve'):
             return request.make_json_response(
                 {'error': 'forbidden'}, status=403)
         return request.make_json_response(_dashboard_payroll(request.env))
@@ -5264,7 +5327,7 @@ class HocBaHRM(http.Controller):
         emp = request.env.user.employee_id
         if not emp:
             return request.make_json_response({'error': 'no_employee'}, status=400)
-        if _user_can_manage(request.env):
+        if not permissions(request.env)['personal']:
             return request.make_json_response(
                 {'error': 'manager_no_checkin'}, status=403)
         payload = request.get_json_data()
@@ -5301,7 +5364,7 @@ class HocBaHRM(http.Controller):
     def api_shift_attendance_check(self, shift_id, **kw):
         if not request.env.user.employee_id:
             return request.make_json_response({'error': 'no_employee'}, status=400)
-        if _user_can_manage(request.env):
+        if not permissions(request.env)['personal']:
             return request.make_json_response({'error': 'manager_no_checkin'}, status=403)
         payload = request.get_json_data()
         kind = 'out' if request.httprequest.path.endswith('check-out') else 'in'
@@ -5379,7 +5442,7 @@ class HocBaHRM(http.Controller):
                 type='http', methods=['GET'])
     def api_attendance_requests_pending(self, **kw):
         return request.make_json_response(
-            {'rows': _att_requests_pending(request.env)})
+            {'rows': _att_requests_pending(request.env,kw.get('history')=='1')})
 
     def _decide_request(self, req_id, approve):
         try:
@@ -5506,7 +5569,7 @@ class HocBaHRM(http.Controller):
     @http.route('/hocba-hrm/api/attendance/config', auth='user', type='http', methods=['GET'])
     def api_attendance_config_get(self, **kw):
         """Lấy cấu hình chấm công (Policy + History). Chỉ Admin."""
-        if not request.env.user.has_group('base.group_system'):
+        if not permissions(request.env)['lock']:
             return request.make_json_response({'error': 'forbidden'}, status=403)
 
         policy = request.env['hocba.attendance.policy'].sudo().get_policy()
@@ -5540,7 +5603,7 @@ class HocBaHRM(http.Controller):
     @http.route('/hocba-hrm/api/attendance/config', auth='user', type='http', methods=['POST'], csrf=False)
     def api_attendance_config_set(self, **kw):
         """Cập nhật cấu hình chấm công. Chỉ Admin."""
-        if not request.env.user.has_group('base.group_system'):
+        if not permissions(request.env)['lock']:
             return request.make_json_response({'error': 'forbidden'}, status=403)
 
         payload = request.get_json_data()
@@ -5722,33 +5785,45 @@ class HocBaHRM(http.Controller):
     # STEP 1: MONTHLY ATTENDANCE CONFIRMATION & LOCK GATE + CMS SYNC ADAPTER
     # ═══════════════════════════════════════════════════════════════════════
     def _get_or_create_period(self, env, month, year):
+        if not permissions(env)['lock']:
+            raise AccessError('Chỉ Trưởng phòng nhân sự được đối soát toàn kỳ.')
         Period = env['hb.attendance.period'].sudo()
         Conf = env['hb.attendance.confirmation'].sudo()
         period = Period.search([('month', '=', month), ('year', '=', year)], limit=1)
         if not period:
             period = Period.create({'month': month, 'year': year, 'state': 'draft'})
-        existing_eids = set(period.confirmation_ids.mapped('employee_id').ids)
-        emps = env['hr.employee'].sudo().search([('active', '=', True)])
-        to_create = []
-        for e in emps:
-            if e.id in existing_eids:
-                continue
-            dep_name = (e.department_id.name or '').lower()
-            is_teacher = ('giảng viên' in dep_name) or ('giáo viên' in dep_name)
-            to_create.append({
-                'period_id': period.id,
-                'employee_id': e.id,
-                'work_group': 'teacher' if is_teacher else 'office',
-                'summary_text': 'Đang tổng hợp từ CMS' if is_teacher else 'Công hành chính tháng',
-                'state': 'pending',
-            })
-        if to_create:
-            Conf.create(to_create)
+        if period.state == 'locked':
+            return period
+        period._serialize()
+        if period.state == 'locked':
+            return period
+        first, last = _get_month_range(env, year, month)
+        summaries = _att_manager_summary(env, '%04d-%02d' % (year,month))['rows']
+        existing = {c.employee_id.id:c for c in period.confirmation_ids}
+        for row in summaries:
+            eid = row['empId']
+            teaching = env['hocba.teaching.attendance'].sudo().search_count([
+                ('employee_id','=',eid),('session_date','>=',first),('session_date','<=',last),
+                ('check_in','!=',False),('check_out','!=',False)])
+            summary = 'HC %s · OT %s · CTV %s · Dạy %s buổi · Thiếu %s công' % (
+                row['totalRegular'],row['totalOt'],row['totalCtv'],teaching,row['totalMissing'])
+            c = existing.get(eid)
+            if not c:
+                Conf.create({'employee_id':eid, 'period_id':period.id,'summary_text':summary,
+                             'work_group':'teacher' if teaching else 'office'})
+            elif c.summary_text != summary:
+                vals = {'summary_text':summary}
+                if c.state != 'disputed':
+                    vals.update(state='pending',sent_at=False,reply_by=False,confirmed_at=False,
+                                delivery_error='Dữ liệu thay đổi, cần gửi lại.')
+                c.write(vals)
         return period
 
     @http.route('/hocba-hrm/api/attendance/period', type='http', auth='user', methods=['GET'], csrf=False)
     def api_attendance_period_get(self, month=None, year=None, **kw):
         env = request.env
+        if not permissions(env).get('send_confirm'):
+            return request.make_json_response({'message':'Chỉ HCNS / Trưởng phòng nhân sự được đối soát toàn kỳ.'},status=403)
         today = fields.Date.context_today(env.user)
         m = int(month) if month else today.month
         y = int(year) if year else today.year
@@ -5766,12 +5841,14 @@ class HocBaHRM(http.Controller):
                 'summary': c.summary_text or '',
                 'note': c.dispute_note or '',
                 'status': c.state,
+                'sent': bool(c.sent_at), 'error':c.delivery_error or '',
+                'replyBy': (c.reply_by+timedelta(hours=7)).strftime('%d/%m/%Y %H:%M') if c.reply_by else '',
                 'updatedAt': c.confirmed_at.strftime('%d/%m/%Y · %H:%M') if c.confirmed_at else 'Chưa phản hồi',
             })
         return request.make_json_response({
             'period': {
                 'id': period.id,
-                'name': period.name,
+                'name': period.name, 'deliveryEnabled': True,
                 'month': period.month,
                 'year': period.year,
                 'state': period.state,
@@ -5786,40 +5863,60 @@ class HocBaHRM(http.Controller):
     @http.route('/hocba-hrm/api/attendance/period/send', type='http', auth='user', methods=['POST'], csrf=False)
     def api_attendance_period_send(self, **kw):
         env = request.env
-        if not (env.user.has_group('hr.group_hr_manager') or env.user.has_group('base.group_system')):
-            return request.make_json_response({'error': 'forbidden', 'message': 'Chỉ HR Manager hoặc Admin được gửi bảng công.'}, status=403)
+        if not permissions(env).get('send_confirm'):
+            return request.make_json_response({'error': 'forbidden', 'message': 'Chỉ HCNS / Trưởng phòng nhân sự được gửi bảng công.'}, status=403)
         payload = json.loads(request.httprequest.get_data(as_text=True) or '{}')
-        period = self._get_or_create_period(env, int(payload.get('month', 12)), int(payload.get('year', 2026)))
-        period.action_send()
-        return request.make_json_response({
-            'ok': True,
-            'state': period.state,
-            'sentCount': len(period.confirmation_ids),
-            'message': f'Đã gửi bảng công {period.name} đến {len(period.confirmation_ids)} nhân sự để đối soát.',
-        })
+        period = self._get_or_create_period(env, int(payload['month']), int(payload['year']))
+        try:
+            sent, failed = period.action_send(remind=False)
+        except UserError as exc:
+            return request.make_json_response({'message':str(exc)},status=400)
+        return request.make_json_response({'ok':True,'sentCount':sent,'failedCount':failed,
+            'message':f'Đã gửi {sent} email. Không gửi được {failed} email.'})
 
     @http.route('/hocba-hrm/api/attendance/period/remind', type='http', auth='user', methods=['POST'], csrf=False)
     def api_attendance_period_remind(self, **kw):
         env = request.env
-        if not (env.user.has_group('hr.group_hr_manager') or env.user.has_group('base.group_system')):
+        if not permissions(env).get('send_confirm'):
             return request.make_json_response({'error': 'forbidden', 'message': 'Không có quyền gửi nhắc.'}, status=403)
         payload = json.loads(request.httprequest.get_data(as_text=True) or '{}')
-        period = self._get_or_create_period(env, int(payload.get('month', 12)), int(payload.get('year', 2026)))
-        pending = period.confirmation_ids.filtered(lambda c: c.state == 'pending')
-        return request.make_json_response({
-            'ok': True,
-            'remindedCount': len(pending),
-            'message': f'Đã gửi thông báo nhắc xác nhận công đến {len(pending)} nhân sự chưa phản hồi.',
-        })
+        period = self._get_or_create_period(env, int(payload['month']), int(payload['year']))
+        try:
+            sent, failed = period.action_send(remind=True)
+        except UserError as exc:
+            return request.make_json_response({'message':str(exc)},status=400)
+        return request.make_json_response({'ok':True,'sentCount':sent,'failedCount':failed,
+            'message':f'Đã gửi {sent} email. Không gửi được {failed} email.'})
 
     @http.route('/hocba-hrm/api/attendance/period/lock', type='http', auth='user', methods=['POST'], csrf=False)
     def api_attendance_period_lock(self, **kw):
         env = request.env
-        if not (env.user.has_group('hr.group_hr_manager') or env.user.has_group('base.group_system')):
-            return request.make_json_response({'error': 'forbidden', 'message': 'Chỉ HR Manager hoặc Admin được khóa bảng công.'}, status=403)
+        if not permissions(env)['lock']:
+            return request.make_json_response({'error': 'forbidden', 'message': 'Chỉ Trưởng phòng nhân sự được khóa bảng công.'}, status=403)
         payload = json.loads(request.httprequest.get_data(as_text=True) or '{}')
-        period = self._get_or_create_period(env, int(payload.get('month', 12)), int(payload.get('year', 2026)))
+        period = self._get_or_create_period(env, int(payload['month']), int(payload['year']))
         try:
+            first,last = _get_month_range(env,period.year,period.month)
+            ids = period.confirmation_ids.employee_id.ids
+            if 'hr.leave' in env and env['hr.leave'].sudo().search_count([
+                    ('employee_id','in',ids),('state','in',['confirm','validate1']),
+                    ('request_date_from','<=',last),('request_date_to','>=',first)],limit=1):
+                raise UserError('Còn đơn nghỉ phép chờ duyệt trong kỳ.')
+            if env['hocba.attendance.request'].sudo().search_count([
+                ('employee_id','in',ids),('request_date','>=',first),('request_date','<=',last),
+                ('state','=','pending')],limit=1):
+                raise UserError('Còn đơn giải trình cần xử lý trong kỳ.')
+            start = datetime.combine(first,time.min)-timedelta(hours=7)
+            stop = datetime.combine(last,time.max)-timedelta(hours=7)
+            if env['hocba.attendance'].sudo().search_count([
+                ('employee_id','in',ids),('date','>=',first),('date','<=',last),
+                '|',('check_in','=',False),('check_out','=',False)],limit=1):
+                raise UserError('Còn bản ghi công thiếu giờ vào hoặc giờ ra.')
+            if env['hocba.shift.attendance'].sudo().search_count([
+                ('shift_id.employee_id','in',ids),('shift_id.state','=','approved'),
+                ('shift_id.start','>=',start),('shift_id.start','<=',stop),
+                ('check_in','!=',False),('check_out','=',False)],limit=1):
+                raise UserError('Còn ca thiếu giờ ra.')
             period.action_lock()
         except UserError as ex:
             return request.make_json_response({'error': 'blocked', 'message': str(ex)}, status=400)
@@ -5828,10 +5925,10 @@ class HocBaHRM(http.Controller):
     @http.route('/hocba-hrm/api/attendance/period/unlock', type='http', auth='user', methods=['POST'], csrf=False)
     def api_attendance_period_unlock(self, **kw):
         env = request.env
-        if not (env.user.has_group('hr.group_hr_manager') or env.user.has_group('base.group_system')):
-            return request.make_json_response({'error': 'forbidden', 'message': 'Chỉ HR Manager hoặc Admin được mở khóa bảng công.'}, status=403)
+        if not permissions(env)['lock']:
+            return request.make_json_response({'error': 'forbidden', 'message': 'Chỉ Trưởng phòng nhân sự được mở khóa bảng công.'}, status=403)
         payload = json.loads(request.httprequest.get_data(as_text=True) or '{}')
-        period = self._get_or_create_period(env, int(payload.get('month', 12)), int(payload.get('year', 2026)))
+        period = self._get_or_create_period(env, int(payload['month']), int(payload['year']))
         try:
             period.action_unlock(payload.get('reason', ''))
         except UserError as ex:
@@ -5842,34 +5939,57 @@ class HocBaHRM(http.Controller):
     def api_attendance_period_resolve(self, **kw):
         env = request.env
         payload = json.loads(request.httprequest.get_data(as_text=True) or '{}')
-        conf = env['hb.attendance.confirmation'].sudo().browse(int(payload.get('id', 0)))
-        if not conf.exists():
-            return request.make_json_response({'error': 'not_found'}, status=404)
+        if not permissions(env).get('send_confirm'):
+            return request.make_json_response({'message':'Không có quyền.'},status=403)
+        c = env['hb.attendance.confirmation'].sudo().browse(int(payload.get('id',0))).exists()
+        note = (payload.get('note') or '').strip()
+        if not c or c.employee_id.company_id != env.company or not note or (c.employee_id.user_id==env.user and c.state!='disputed'):
+            return request.make_json_response({'message':'Cần chọn nhân viên và nhập lý do.'},status=400)
+        c.period_id._serialize()
+        if c.period_id.state != 'confirming' or c.state not in ('pending','disputed'):
+            return request.make_json_response({'message':'Phiếu không còn chờ xử lý.'},status=409)
         now = fields.Datetime.now()
-        ts = now.strftime('%d/%m/%Y %H:%M')
-        actor = env.user.name or 'HR'
-        hr_note = (payload.get('note') or '').strip()
-        prev_note = (conf.dispute_note or '').strip()
-        lines = []
-        if prev_note:
-            if not prev_note.startswith('['):
-                lines.append(f'[NV báo sai] {prev_note}')
-            else:
-                lines.append(prev_note)
-        if conf.state == 'disputed':
-            lines.append(f'[HR xử lý · {ts} · {actor}] {hr_note or "Đã sửa công & chốt"}')
+        log = (c.dispute_note or '') + f'\n[{now} · {env.user.name}] {note}'
+        if c.state == 'disputed':
+            c.write({'state':'pending','sent_at':False,'reply_by':False,'confirmed_at':False,
+                     'dispute_note':log,'delivery_error':'Cần đối soát và gửi lại.'})
         else:
-            lines.append(f'[HR xác nhận hộ · {ts} · {actor}] {hr_note or "Đã đối chiếu và xác nhận công"}')
-        conf.write({
-            'state': payload.get('state', 'confirmed'),
-            'dispute_note': '\n'.join(lines),
-            'confirmed_at': now,
-        })
-        return request.make_json_response({'ok': True})
+            if not c.sent_at:
+                return request.make_json_response({'message':'Cần gửi bảng công thành công trước.'},status=400)
+            c.write({'state':'confirmed','confirmed_at':now,'dispute_note':log})
+        return request.make_json_response({'ok':True})
+
+    @http.route('/hocba-hrm/api/attendance/my-confirmations',type='http',auth='user',methods=['GET','POST'],csrf=False)
+    def my_confirmations(self, **kw):
+        env = request.env
+        rows = env['hb.attendance.confirmation'].sudo().search([
+            ('employee_id','=',env.user.employee_id.id or -1),('period_id.state','=','confirming'),
+            ('state','=','pending'),('sent_at','!=',False)])
+        if request.httprequest.method == 'POST':
+            data = request.get_json_data()
+            c = rows.filtered(lambda r:r.id == data.get('id'))
+            if not c:
+                return request.make_json_response({'message':'Không tìm được phiếu đang chờ.'},status=404)
+            c.period_id._serialize()
+            now = fields.Datetime.now()
+            if c.state != 'pending' or c.period_id.state != 'confirming' or not c.sent_at or not c.reply_by or c.reply_by <= now or str(c.sent_at) != data.get('version'):
+                return request.make_json_response({'message':'Phiếu đã thay đổi hoặc hết hạn.'},status=409)
+            note = (data.get('note') or '').strip()
+            if data.get('action') not in ('confirm','dispute') or (data['action']=='dispute' and not note):
+                return request.make_json_response({'message':'Vui lòng nhập nội dung báo sai.'},status=400)
+            c.write({'state':'disputed' if data['action']=='dispute' else 'confirmed','confirmed_at':now,
+                     'dispute_note':(c.dispute_note or '') + (f'\n[NV · {now}] {note}' if note else '')})
+            return request.make_json_response({'ok':True})
+        return request.make_json_response({'rows':[{'id':r.id,'name':r.period_id.name,
+            'summary':r.sent_summary,'version':str(r.sent_at),
+            'deadline':(r.reply_by+timedelta(hours=7)).strftime('%d/%m/%Y %H:%M')}
+            for r in rows if r.reply_by and r.reply_by > fields.Datetime.now()]})
 
     @http.route('/hocba-hrm/api/attendance/cms/sync', type='http', auth='user', methods=['POST'], csrf=False)
     def api_attendance_cms_sync(self, **kw):
         env = request.env
+        if permissions(env)['attendance'] not in ('company','teachers'):
+            return request.make_json_response({'error':'forbidden'},status=403)
         icp = env['ir.config_parameter'].sudo()
         cms_url = icp.get_param('hocba.cms.api_url', '')
         count = env['hocba.teaching.attendance'].sudo().search_count([])

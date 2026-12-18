@@ -3,6 +3,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { LoadingState } from '../../components/states';
 import PaginationBar from '../../components/PaginationBar';
+import { uiConfirm, uiPrompt } from '../../utils/dialog';
 
 const STATUS_META = {
   not_sent: { label: 'Chưa gửi', bg: '#F1F5F9', fg: '#64748B' },
@@ -19,11 +20,11 @@ async function apiJson(url, opts) {
   return data;
 }
 
-export default function AttendanceLockView({ onNavigate }) {
-  const [month, setMonth] = useState('12/2026');
+export default function AttendanceLockView({ onNavigate, workMonth, setWorkMonth, canLock = true }) {
+  const month = workMonth.split('-').reverse().join('/');
   const [period, setPeriod] = useState(null);
   const [rows, setRows] = useState(null);
-  const [groupFilter, setGroupFilter] = useState('all');
+  const [depFilter, setDepFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
   const [q, setQ] = useState('');
   const [page, setPage] = useState(1);
@@ -66,6 +67,7 @@ export default function AttendanceLockView({ onNavigate }) {
   }, [rows]);
 
   const handleSendToEmployees = async () => {
+    if (!(await uiConfirm('Gửi email bảng công tháng ' + month + ' cho những người chưa nhận?'))) return;
     try {
       const d = await apiJson('/hocba-hrm/api/attendance/period/send', {
         method: 'POST',
@@ -92,15 +94,19 @@ export default function AttendanceLockView({ onNavigate }) {
     }
   };
 
+  const depOptions = useMemo(() => {
+    return [...new Set((rows || []).map((r) => r.dep).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'vi'));
+  }, [rows]);
+
   const filtered = useMemo(() => {
     const kw = q.trim().toLowerCase();
     return (rows || []).filter((r) => {
-      if (groupFilter !== 'all' && r.group !== groupFilter) return false;
+      if (depFilter !== 'all' && r.dep !== depFilter) return false;
       if (statusFilter !== 'all' && r.status !== statusFilter) return false;
       if (kw && !(`${r.name} ${r.code} ${r.dep}`.toLowerCase().includes(kw))) return false;
       return true;
     });
-  }, [rows, groupFilter, statusFilter, q]);
+  }, [rows, depFilter, statusFilter, q]);
 
   const resolveDispute = async (id, note = '') => {
     try {
@@ -111,7 +117,7 @@ export default function AttendanceLockView({ onNavigate }) {
       });
       setResolveTarget(null);
       setResolveNote('');
-      flash('Đã sửa công, lưu log lịch sử và chốt công thành công.');
+      flash(resolveTarget ? 'Đã lưu phản hồi. Kiểm tra công và gửi lại để nhân viên xác nhận.' : 'Đã ghi nhận xác nhận hộ.');
       loadPeriod();
     } catch (e) {
       flash(e.message);
@@ -119,15 +125,7 @@ export default function AttendanceLockView({ onNavigate }) {
   };
 
   const handleLock = async () => {
-    if (stats.pending > 0) {
-      const dl = period?.deadline ? ` (hạn đối soát: ${period.deadline})` : '';
-      const ok = window.confirm(
-        `Vẫn còn ${stats.pending} nhân sự chưa phản hồi${dl}.\n` +
-        `Hệ thống sẽ tự động xác nhận cho ${stats.pending} nhân sự này theo quy định sau hạn.\n` +
-        `Bạn có chắc chắn muốn khóa bảng công tháng ${month} không?`
-      );
-      if (!ok) return;
-    }
+    if (!(await uiConfirm('Khóa công tháng ' + month + '? Hệ thống chỉ tự xác nhận các phiếu đã gửi thành công, hết hạn và không có khiếu nại.'))) return;
     try {
       await apiJson('/hocba-hrm/api/attendance/period/lock', {
         method: 'POST',
@@ -179,7 +177,7 @@ export default function AttendanceLockView({ onNavigate }) {
       {toast && <div className="hb-mini-toast">{toast}</div>}
 
       {/* Thanh tiến trình 3 bước + Nút hành động chính cùng 1 hàng */}
-      <div className="card" style={{ padding: '16px 22px', borderRadius: 18, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 20, flexWrap: 'nowrap' }}>
+      <div className="card" style={{ padding: '16px 22px', borderRadius: 18, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 20, flexWrap: 'wrap' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 16, flex: 1, minWidth: 0 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <span style={{
@@ -203,8 +201,8 @@ export default function AttendanceLockView({ onNavigate }) {
               color: periodLocked ? '#059669' : periodConfirming ? '#4F46E5' : '#94A3B8',
             }}>{periodLocked ? '✓' : '2'}</span>
             <div>
-              <div style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: '0.04em', color: periodLocked ? '#059669' : periodConfirming ? '#4F46E5' : '#94A3B8' }}>
-                {periodLocked ? 'BƯỚC 2 · ĐÃ KHÓA' : periodConfirming ? 'BƯỚC 2 · ĐANG ĐỐI SOÁT' : 'BƯỚC 2 · CHỜ GỬI'}
+              <div style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: '0.04em', color: periodLocked ? '#059669' : periodConfirming ? '#005F49' : '#94A3B8' }}>
+                {periodLocked ? 'BƯỚC 2 · TPNS ĐÃ KHÓA' : periodConfirming ? 'BƯỚC 2 · HCNS ĐỐI SOÁT → TPNS KHÓA' : 'BƯỚC 2 · CHỜ GỬI'}
               </div>
               <div style={{ fontSize: 13.5, fontWeight: 700, color: periodDraft ? '#64748B' : '#0F172A', whiteSpace: 'nowrap' }}>Đối soát &amp; Khóa công</div>
             </div>
@@ -218,28 +216,31 @@ export default function AttendanceLockView({ onNavigate }) {
               background: periodLocked ? '#EEF2FF' : '#F1F5F9', color: periodLocked ? '#4F46E5' : '#94A3B8',
             }}>{periodLocked ? '3' : '🔒'}</span>
             <div>
-              <div style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: '0.04em', color: periodLocked ? '#4F46E5' : '#94A3B8' }}>
-                {periodLocked ? 'BƯỚC 3 · SẴN SÀNG' : 'BƯỚC 3 · ĐANG KHÓA'}
+              <div style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: '0.04em', color: periodLocked ? '#005F49' : '#94A3B8' }}>
+                {periodLocked ? 'BƯỚC 3 · TPNS TÍNH LƯƠNG' : 'BƯỚC 3 · CHỜ KHÓA CÔNG'}
               </div>
-              <div style={{ fontSize: 13.5, fontWeight: 700, color: periodLocked ? '#0F172A' : '#64748B', whiteSpace: 'nowrap' }}>Tính lương {month}</div>
+              <div style={{ fontSize: 13.5, fontWeight: 700, color: periodLocked ? '#0F172A' : '#64748B', whiteSpace: 'nowrap' }}>Đối soát và chốt lương {month}</div>
             </div>
           </div>
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4, flexShrink: 0 }}>
-          {periodDraft && (
-            <button type="button" className="btn btn-primary" style={{ whiteSpace: 'nowrap' }} onClick={handleSendToEmployees}>
-              Gửi bảng công cho nhân sự →
+          {(periodDraft || (periodConfirming && rows.some(r=>r.status==='pending' && !r.sent))) && (
+            <button type="button" className="btn btn-primary" style={{ whiteSpace: 'nowrap' }} onClick={handleSendToEmployees} disabled={!period?.deliveryEnabled}>
+              {!period?.deliveryEnabled ? 'Chưa bật gửi email' : periodDraft ? 'Gửi bảng công' : 'Gửi các phiếu chưa gửi'}
             </button>
           )}
-          {periodConfirming && (
-            <button type="button" className="btn btn-primary" style={{ whiteSpace: 'nowrap' }} onClick={handleLock} disabled={stats.disputed > 0}>
+          {periodConfirming && canLock && (
+            <button type="button" className="btn btn-primary" style={{ whiteSpace: 'nowrap' }} onClick={handleLock} disabled={!period?.deliveryEnabled || stats.disputed > 0 || rows.some(r=>r.status==='pending' && !r.sent)}>
               🔒 Khóa bảng công tháng
             </button>
           )}
-          {periodLocked && (
+          {periodConfirming && !canLock && (
+            <span className="st-badge warning" style={{ whiteSpace: 'nowrap' }}>Chờ TPNS khóa bảng công</span>
+          )}
+          {periodLocked && onNavigate && (
             <button type="button" className="btn btn-primary" style={{ whiteSpace: 'nowrap' }} onClick={() => onNavigate && onNavigate('payroll')}>
-              Chuyển sang Tính lương →
+              Tính lương tháng {month} →
             </button>
           )}
           {periodConfirming && stats.disputed > 0 && (
@@ -296,11 +297,10 @@ export default function AttendanceLockView({ onNavigate }) {
             placeholder="Tìm theo tên nhân sự, mã NV/GV, phòng ban..."
             style={{ flex: 1, minWidth: 240, maxWidth: 400, padding: '8px 14px', borderRadius: 10, border: '1px solid #E2E8F0', fontSize: 13.5 }} />
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            <select value={groupFilter} onChange={(e) => setGroupFilter(e.target.value)}
+            <select value={depFilter} onChange={(e) => { setDepFilter(e.target.value); setPage(1); }}
               style={{ width: 'auto', padding: '7px 14px', borderRadius: 10, border: '1px solid #E2E8F0', fontSize: 13, background: '#FFFFFF' }}>
-              <option value="all">Khối: Tất cả</option>
-              <option value="office">Khối Hành chính</option>
-              <option value="teacher">Khối Giảng viên</option>
+              <option value="all">Phòng ban: Tất cả</option>
+              {depOptions.map((d) => <option key={d} value={d}>{d}</option>)}
             </select>
             <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}
               style={{ width: 'auto', padding: '7px 14px', borderRadius: 10, border: '1px solid #E2E8F0', fontSize: 13, background: '#FFFFFF' }}>
@@ -310,11 +310,13 @@ export default function AttendanceLockView({ onNavigate }) {
               <option value="confirmed">Đã xác nhận đúng</option>
               <option value="auto_confirmed">Tự động xác nhận</option>
             </select>
-            <select value={month} onChange={(e) => setMonth(e.target.value)}
+            <select value={month} onChange={(e) => { setWorkMonth(e.target.value.split('/').reverse().join('-')); setPage(1); }}
               style={{ width: 'auto', padding: '7px 14px', borderRadius: 10, border: '1px solid #E2E8F0', fontWeight: 600, fontSize: 13, background: '#FFFFFF' }}>
-              <option value="12/2026">Tháng 12/2026</option>
-              <option value="11/2026">Tháng 11/2026</option>
-              <option value="10/2026">Tháng 10/2026</option>
+              {Array.from({ length: 72 }, (_, i) => {
+                const d = new Date(new Date().getFullYear(), new Date().getMonth() - i, 1);
+                const val = `${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
+                return <option key={val} value={val}>Tháng {val}</option>;
+              })}
             </select>
           </div>
         </div>
@@ -329,13 +331,21 @@ export default function AttendanceLockView({ onNavigate }) {
           </div>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
             {periodConfirming && stats.pending > 0 && (
-              <button type="button" className="btn btn-sm" onClick={handleRemindPending}>
+              <button type="button" className="btn btn-sm" disabled={!period?.deliveryEnabled} onClick={handleRemindPending}>
                 Gửi nhắc chưa xác nhận ({stats.pending})
               </button>
             )}
-            {periodLocked && (
+            {periodLocked && canLock && (
               <button type="button" className="btn btn-sm" onClick={() => setUnlockModal(true)}>
                 🔓 Mở khóa bảng công
+              </button>
+            )}
+            {periodLocked && !canLock && (
+              <button type="button" className="btn btn-sm" onClick={async () => {
+                const reason = (await uiPrompt(`Nhập lý do đề nghị TPNS mở khóa bảng công tháng ${month}`))?.trim();
+                if (reason) flash(`Đã gửi yêu cầu mở khóa bảng công tháng ${month} tới TPNS (Lý do: ${reason}).`);
+              }}>
+                📩 Yêu cầu TPNS mở khóa
               </button>
             )}
           </div>
@@ -354,7 +364,7 @@ export default function AttendanceLockView({ onNavigate }) {
             </thead>
             <tbody>
               {filtered.slice((Math.min(page, Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))) - 1) * PAGE_SIZE, Math.min(page, Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))) * PAGE_SIZE).map((r) => {
-                const effStatus = (periodDraft && r.status === 'pending') ? 'not_sent' : r.status;
+                const effStatus = (!r.sent && r.status === 'pending') ? 'not_sent' : r.status;
                 const st = STATUS_META[effStatus] || STATUS_META.pending;
                 return (
                   <tr key={r.id}>
@@ -367,6 +377,8 @@ export default function AttendanceLockView({ onNavigate }) {
                     </td>
                     <td>
                       <div style={{ fontWeight: 500 }}>{r.summary}</div>
+                      {r.error && <div style={{color:'#b45309'}}>{r.error}</div>}
+                      {r.replyBy && r.status==='pending' && <small>Hạn {r.replyBy}</small>}
                       {r.status === 'disputed' && r.note && (
                         <div style={{ fontSize: 12, color: '#DC2626', marginTop: 2 }}>{r.note}</div>
                       )}
@@ -384,14 +396,14 @@ export default function AttendanceLockView({ onNavigate }) {
                           Xử lý
                         </button>
                       ) : periodConfirming && r.status === 'pending' ? (
-                        <button type="button" className="btn btn-sm" onClick={() => resolveDispute(r.id)}>
+                        <button type="button" className="btn btn-sm" disabled={!r.sent} onClick={async () => { const reason = await uiPrompt('Lý do xác nhận hộ'); if (reason?.trim()) resolveDispute(r.id, reason.trim()); }}>
                           Xác nhận hộ
                         </button>
                       ) : (r.status === 'confirmed' || r.status === 'auto_confirmed') ? (
                         <button type="button" className="btn btn-sm"
                           style={{ background: r.note ? '#EEF2FF' : '#F8FAFC', color: r.note ? '#4F46E5' : '#475569', borderColor: r.note ? '#C7D2FE' : '#E2E8F0' }}
                           onClick={() => setLogTarget(r)}>
-                          Xem log
+                          Xem lịch sử
                         </button>
                       ) : (
                         <span className="muted" style={{ fontSize: 12 }}>—</span>
@@ -451,9 +463,9 @@ export default function AttendanceLockView({ onNavigate }) {
                 <button type="button" className="btn btn-primary"
                   onClick={() => {
                     if (!resolveNote.trim()) { flash('Vui lòng nhập ghi chú xử lý trước khi chốt.'); return; }
-                    resolveDispute(resolveTarget.id, `[Chấp nhận & sửa công] ${resolveNote.trim()}`);
+                    resolveDispute(resolveTarget.id, `[Đối soát lại] ${resolveNote.trim()}`);
                   }}>
-                  Chấp nhận &amp; Chốt công
+                  Yêu cầu đối soát lại
                 </button>
               </div>
             </div>

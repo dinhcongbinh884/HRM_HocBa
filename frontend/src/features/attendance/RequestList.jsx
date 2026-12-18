@@ -101,7 +101,7 @@ export default function RequestList({ rows, loading, error, onReload, canReview 
       <div className="card" style={{ padding: '14px 18px', borderRadius: 16 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
           <input type="search" value={q} onChange={(e) => setQ(e.target.value)}
-            placeholder="Tìm theo tên nhân sự, mã NV, phòng ban, lý do..."
+            placeholder={canReview ? 'Tìm theo tên nhân sự, mã NV, phòng ban, lý do...' : 'Tìm theo ngày, loại đơn hoặc lý do...'}
             style={{ flex: 1, minWidth: 220, maxWidth: 360, padding: '8px 14px', borderRadius: 10, border: '1px solid #E2E8F0', fontSize: 13.5 }} />
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}
@@ -144,9 +144,9 @@ export default function RequestList({ rows, loading, error, onReload, canReview 
             <table className="tbl hb-grid-tbl" style={{ tableLayout: 'auto' }}>
               <thead>
                 <tr>
-                  <th style={{ minWidth: 210 }}>Nhân sự</th>
+                  {canReview && <th style={{ minWidth: 210 }}>Nhân sự</th>}
                   <th style={{ minWidth: 165 }}>Ngày &amp; Loại đơn</th>
-                  <th style={{ minWidth: 115 }}>Giờ đề xuất</th>
+                  <th style={{ minWidth: 115 }}>{canReview ? 'Giờ đề xuất' : 'Giờ thực tế'}</th>
                   <th>Lý do giải trình</th>
                   <th style={{ minWidth: 110 }}>Trạng thái</th>
                   <th style={{ textAlign: 'right', minWidth: 90 }}>Thao tác</th>
@@ -158,15 +158,17 @@ export default function RequestList({ rows, loading, error, onReload, canReview 
                   const tp = TYPE_LABEL[getReqType(r)];
                   return (
                     <tr key={r.id}>
-                      <td style={{ whiteSpace: 'normal' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                          <Avatar emp={{ id: r.empId, name: r.empName, hasImg: false }} size={34} />
-                          <div>
-                            <div style={{ fontWeight: 600, fontSize: 13.5, color: '#0F172A' }}>{r.empName}</div>
-                            <div className="muted" style={{ fontSize: 12 }}>{r.code} · {r.depName}</div>
+                      {canReview && (
+                        <td style={{ whiteSpace: 'normal' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                            <Avatar emp={{ id: r.empId, name: r.empName, hasImg: false }} size={34} />
+                            <div>
+                              <div style={{ fontWeight: 600, fontSize: 13.5, color: '#0F172A' }}>{r.empName}</div>
+                              <div className="muted" style={{ fontSize: 12 }}>{r.code} · {r.depName}</div>
+                            </div>
                           </div>
-                        </div>
-                      </td>
+                        </td>
+                      )}
                       <td>
                         <div className="mono" style={{ fontWeight: 600, fontSize: 13, marginBottom: 4 }}>{fmtDate(r.requestDate)}</div>
                         <span style={{ display: 'inline-block', padding: '2px 8px', borderRadius: 999, fontSize: 11, fontWeight: 600, background: tp.bg, color: tp.fg }}>
@@ -221,8 +223,8 @@ export default function RequestList({ rows, loading, error, onReload, canReview 
 }
 
 function RequestReviewModal({ r, canReview, onClose, onDone }) {
-  const [ci, setCi] = useState(extractTime(r.checkIn) || '08:30');
-  const [co, setCo] = useState(extractTime(r.checkOut) || '17:30');
+  const [ci, setCi] = useState(extractTime(r.checkIn) || '');
+  const [co, setCo] = useState(extractTime(r.checkOut) || '');
   const [note, setNote] = useState(r.reviewNote || '');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(null);
@@ -298,8 +300,10 @@ function RequestReviewModal({ r, canReview, onClose, onDone }) {
 
           <div style={{ background: '#FFFBEB', border: '1px solid #FDE68A', borderRadius: 12, padding: '12px 14px' }}>
             <div style={{ fontSize: 11.5, fontWeight: 700, color: '#92400E', textTransform: 'uppercase', marginBottom: 4 }}>
-              Nội dung trình báo của nhân sự
+              Nội dung giải trình
             </div>
+            <p>Giờ gốc · {extractTime(r.originalIn)||'—'} – {extractTime(r.originalOut)||'—'}</p>
+            {r.state==='approved' && <p>Giờ đã ghi nhận · {extractTime(r.actualIn)||'—'} – {extractTime(r.actualOut)||'—'}</p>}
             <div style={{ fontSize: 13.5, color: '#78350F', lineHeight: 1.5 }}>{r.reason || '—'}</div>
           </div>
 

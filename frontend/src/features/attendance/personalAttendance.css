@@ -1,0 +1,18 @@
+.personal-attendance{background:#f6faf6;color:#182d25;border-radius:18px;padding:clamp(14px,2vw,28px);display:grid;gap:16px;min-width:0}
+.personal-attendance h1,.personal-attendance h2{color:#164d3e;letter-spacing:-.025em}
+.personal-attendance h2{font-size:20px;margin:0}
+.personal-attendance .card,.personal-tasks{min-width:0;border:1px solid #d8e5dd;border-radius:16px;background:white;box-shadow:0 3px 14px #193e2910}
+.personal-tasks{padding:20px;display:grid;gap:12px}
+.personal-tasks p{margin:0;color:#465c51}
+.personal-actions{display:flex;flex-wrap:wrap;gap:10px}
+.personal-attendance .tabs{flex-wrap:wrap}
+.personal-attendance .tab.active,.personal-attendance .personal-actions .btn{color:#005f49;background:#e5f4ec;border-color:#a8cbbb}
+.personal-attendance .btn-primary{background:#005f49;border-color:#005f49;color:white}
+.personal-attendance .tbl-wrap{overflow-x:auto}
+
+.personal-attendance>.tabs{background:#fff;border:1px solid #d8e5dd;border-radius:14px;padding:6px;gap:4px}
+.personal-attendance>.tabs .tab{border-radius:9px;padding:10px 15px}
+.personal-attendance>.tabs .tab.active{background:#005f49;color:#fff}
+.personal-attendance .tbl th{background:#edf4ef;color:#365549}
+.personal-attendance .personal-tasks>.btn{justify-self:start}
+@media(max-width:800px){.personal-attendance .stat-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important}.personal-attendance>.tabs .tab{flex:1 1 auto}}

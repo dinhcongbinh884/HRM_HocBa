@@ -253,9 +253,14 @@ function CfgModal({ dataCols, baseCols, cfg, onApply, onClose }) {
 }
 
 /* ── Main ── */
-export default function SalaryHistory() {
-  const [month, setMonth] = useState(currentMonth());
-  const [year, setYear] = useState(currentYear());
+export default function SalaryHistory({workMonth, setWorkMonth}) {
+  const [year, rawMonth] = workMonth.split('-');
+  const month = String(Number(rawMonth));
+  const setMonth = value => setWorkMonth(year + '-' + String(value).padStart(2,'0'));
+  const setYear = value => {
+    const last = +value === new Date().getFullYear() ? new Date().getMonth()+1 : 12;
+    setWorkMonth(value + '-' + String(Math.min(+month,last)).padStart(2,'0'));
+  };
   const [data, setData] = useState(null);
   const [err, setErr] = useState(null);
   const [detailEmp, setDetailEmp] = useState(null);
@@ -278,7 +283,10 @@ export default function SalaryHistory() {
 
   const load = () => {
     setErr(null); setData(null);
-    fetchSalaryHistory({ month, year }).then(setData).catch((e) => setErr(e.message));
+    fetchSalaryHistory({ month, year }).then(d=>{
+      if(!Array.isArray(d?.columns)||!Array.isArray(d?.employees))throw new Error('Không đọc được lịch sử kỳ lương. Hãy tải lại.');
+      setData(d);
+    }).catch((e) => setErr(e.message));
   };
   useEffect(load, [month, year]);
 
@@ -418,7 +426,7 @@ export default function SalaryHistory() {
                 <div style={{ fontSize: 12, fontWeight: 600, color: '#6b7280', marginBottom: 8 }}>Chọn kỳ lương</div>
                 <div style={{ display: 'flex', gap: 8 }}>
                   <select className="sel" value={month} onChange={(e) => { setMonth(e.target.value); setPeriodOpen(false); }} style={{ flex: 1 }}>
-                    {monthOptions().map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                    {monthOptions(year).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
                   </select>
                   <select className="sel" value={year} onChange={(e) => { setYear(e.target.value); setPeriodOpen(false); }} style={{ flex: 1 }}>
                     {yearOptions().map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}

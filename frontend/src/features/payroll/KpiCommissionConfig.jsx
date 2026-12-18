@@ -1,6 +1,7 @@
 /* Màn Cơ chế KPI & Hoa hồng — đầy đủ 7 vị trí theo file (PL 02 / PL 04 / PL 02.2) Học Bá Education.
    Hỗ trợ chỉnh sửa trực tiếp tất cả thông số, lưu cấu hình & tính thử COM tức thì. */
 import { useState, useMemo, useEffect } from 'react';
+import { uiConfirm } from '../../utils/dialog';
 
 const LS_KEY = 'hb_kpi_commission_cfg_v1';
 const fmtVnd = (n) => `${Math.round(Number(n) || 0).toLocaleString('vi-VN')}đ`;
@@ -156,7 +157,11 @@ export default function KpiCommissionConfig() {
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState('');
   const [role, setRole] = useState('sale');
+  const [hires,setHires]=useState('');
+  const [target,setTarget]=useState('');
   const [simRev, setSimRev] = useState(150000000);
+  const [days, setDays] = useState(25);
+  const [standard, setStandard] = useState(25);
   const [simMere, setSimMere] = useState(16);
 
   useEffect(() => {
@@ -200,12 +205,12 @@ export default function KpiCommissionConfig() {
         body: JSON.stringify({ config: cfg }),
       });
       const json = await res.json().catch(() => ({}));
-      if (!res.ok || json.success === false) throw new Error(json.message || 'Lỗi lưu database');
+      if (!res.ok || json.success === false) throw new Error(json.error || json.message || 'Chưa lưu được chính sách');
       const d = json.data || json;
       if (d?.meta) setMeta(d.meta);
       localStorage.setItem(LS_KEY, JSON.stringify(cfg));
       setDirty(false);
-      flash('Đã lưu cấu hình KPI & Hoa hồng chung vào database!');
+      flash('Đã lưu chính sách KPI và hoa hồng.');
     } catch (e) {
       flash(e.message || 'Lỗi lưu cấu hình KPI.');
     } finally {
@@ -213,103 +218,101 @@ export default function KpiCommissionConfig() {
     }
   };
 
-  const handleReset = () => {
-    if (!confirm('Khôi phục toàn bộ thông số KPI & Hoa hồng về chuẩn mặc định theo file Excel?')) return;
+  const handleReset = async () => {
+    if (!(await uiConfirm('Khôi phục toàn bộ thông số KPI & Hoa hồng về chuẩn mặc định theo file Excel?'))) return;
     localStorage.removeItem(LS_KEY);
     setCfg(structuredClone(DEFAULT_CFG));
-    setDirty(false);
+    setDirty(true);
     flash('Đã khôi phục thông số mặc định.');
   };
 
   const saleSim = useMemo(() => {
-    const rev = Number(simRev) || 0;
+    const rev = simRev === '' ? NaN : Number(simRev);
     const hit = [...cfg.sale].reverse().find((r) => rev >= r.kpi) || cfg.sale[0];
     const ok = rev >= cfg.sale[0].kpi;
     const com = ok ? Math.round(rev * (hit.pct / 100)) : 0;
-    return { lv: ok ? hit.lv : 'Dưới A1', pct: ok ? hit.pct : 0, base: hit.base, com, total: hit.base + com };
-  }, [simRev, cfg.sale]);
+    return { lv: ok ? hit.lv : 'Dưới A1', pct: ok ? hit.pct : 0, base: hit.base, com, total: rev >= 0 && standard > 0 && days !== "" && days >= 0 ? Math.round(hit.base * days / standard) + com : null };
+  }, [simRev, cfg.sale, days, standard]);
 
   const mktKey = (role === 'digital' || role === 'lead_mkt' || role === 'content') ? role : 'digital';
   const mktCfg = cfg[mktKey];
   const mktSim = useMemo(() => {
-    const rev = Number(simRev) || 0;
-    const mere = Number(simMere) || 17;
-    const hitA = [...mktCfg.levels].reverse().find((r) => rev >= r.rev);
-    const hitL = [...mktCfg.mere].reverse().find((m) => mere <= m.mere) || mktCfg.mere[0];
-    const effPct = hitA ? +(hitA.pct * (hitL.mult / 100)).toFixed(2) : 0;
-    const com = hitA ? Math.round(rev * (effPct / 100)) : 0;
-    return { lvA: hitA?.lv || 'Chưa đạt A1', lvL: hitL.lv, mult: hitL.mult, effPct, com };
+    const rev = simRev === '' ? NaN : Number(simRev);
+    const mere = simMere === '' ? NaN : Number(simMere);
+    const hitA = [...mktCfg.levels].reverse().find(r => rev >= r.rev);
+    const hitL = mere >= 0 && mere <= 19 && [...mktCfg.mere].reverse().find(m => mere <= m.mere);
+    const mult = hitL?.mult ?? 0;
+    const effPct = (hitA?.pct ?? 0) * mult / 100;
+    return { lvA: hitA?.lv || 'Chưa đạt A1', lvL: hitL?.lv || (mere > 19 ? 'Vượt giới hạn 19%' : 'Ngoài bảng hệ số'), mult, effPct: +effPct.toFixed(6), com: rev>=0 && mere>=0 ? Math.round(rev * effPct / 100) : null };
   }, [simRev, simMere, mktCfg]);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 16, paddingBottom: 24 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14, paddingBottom: 24, fontFamily: "'Inter', system-ui, sans-serif" }}>
       {toast && <div className="hb-mini-toast">{toast}</div>}
 
-      {/* Thanh chọn 7 vị trí + nút Lưu / Khôi phục */}
-      <div className="card" style={{ padding: '10px 14px', borderRadius: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-        <div style={{ display: 'inline-flex', background: '#F1F5F9', padding: 4, borderRadius: 12, gap: 4, flexWrap: 'wrap' }}>
-          {ROLE_TABS.map(([id, lbl]) => (
-            <button key={id} type="button" onClick={() => setRole(id)} style={{
-              border: 'none', outline: 'none', padding: '7px 13px', borderRadius: 9, fontSize: 13, fontWeight: 600, cursor: 'pointer',
-              background: role === id ? '#FFFFFF' : 'transparent',
-              color: role === id ? '#4F46E5' : '#475569',
-              boxShadow: role === id ? '0 1px 3px rgba(15,23,42,.08)' : 'none',
-            }}>{lbl}</button>
-          ))}
+      {/* Header (Stitch style) */}
+      <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+        <div>
+          <h2 style={{ margin: 0, fontSize: 21, fontWeight: 800, color: '#0F172A', letterSpacing: '-0.02em' }}>
+            Cấu hình KPI & Hoa hồng (7 vị trí)
+          </h2>
+          <p style={{ margin: '4px 0 0', fontSize: 13, color: '#64748B' }}>
+            Thiết lập bậc doanh số, lương cứng theo level và tỷ lệ hoa hồng (COM%) tự động áp dụng vào kỳ tính lương Học Bá HRM.
+            {meta?.updatedBy && (
+              <span style={{ marginLeft: 8, color: '#475569' }}>
+                · Lưu bởi <b>{meta.updatedBy}</b> ({meta.updatedAt})
+              </span>
+            )}
+          </p>
         </div>
-
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-          {meta?.updatedBy && (
-            <span className="muted" style={{ fontSize: 11.5 }}>
-              Lưu bởi <b>{meta.updatedBy}</b> · {meta.updatedAt}
-            </span>
-          )}
-          <button type="button" className="btn btn-sm" onClick={handleReset}>Khôi phục mặc định</button>
-          <button type="button" className={`btn btn-sm ${dirty ? 'btn-primary' : ''}`} disabled={saving} onClick={handleSave}>
-            {saving ? 'Đang lưu...' : dirty ? 'Lưu vào hệ thống ●' : 'Đã lưu DB'}
+          <button type="button" className="pp-outline-btn" onClick={handleReset}>Đặt lại mặc định</button>
+          <button type="button" className="pp-main" disabled={saving} onClick={handleSave}>
+            {saving ? 'Đang lưu...' : dirty ? 'Lưu cấu hình KPI ●' : 'Lưu cấu hình KPI'}
           </button>
         </div>
       </div>
 
-      {role !== 'sale' && <div role="note" style={{ border: '1px solid #FDE68A', background: '#FFFBEB', color: '#713F12', borderRadius: 10, padding: '10px 14px', fontSize: 12.5, lineHeight: 1.5 }}>
-        Bảng <b>{ROLE_TABS.find(([id]) => id === role)?.[1]}</b> hiện chỉ để tham khảo. Chỉnh sửa và lưu chưa được hỗ trợ cho vị trí này.
-      </div>}
+      {/* Thanh chọn 7 vị trí (Stitch Emerald Pills) */}
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        {ROLE_TABS.map(([id, lbl]) => {
+          const active = role === id;
+          return (
+            <button key={id} type="button" onClick={() => setRole(id)} style={{
+              border: active ? '1px solid #005F49' : '1px solid #E2E8F0',
+              outline: 'none', padding: '8px 14px', borderRadius: 10, fontSize: 12.5, fontWeight: 600, cursor: 'pointer',
+              background: active ? '#005F49' : '#FFFFFF',
+              color: active ? '#FFFFFF' : '#475569',
+              boxShadow: active ? '0 2px 6px rgba(0,95,73,0.18)' : '0 1px 2px rgba(15,23,42,0.03)',
+              transition: 'all .15s',
+            }}>{lbl}</button>
+          );
+        })}
+      </div>
 
-      {role !== 'sale' && <div role="note" style={{ border: '1px solid #FDE68A', background: '#FFFBEB', color: '#713F12', borderRadius: 10, padding: '10px 14px', fontSize: 12.5, lineHeight: 1.5 }}>
-        Bảng <b>{ROLE_TABS.find(([id]) => id === role)?.[1]}</b> hiện chỉ để tham khảo. Chỉnh sửa và lưu chưa được hỗ trợ cho vị trí này.
-      </div>}
-
-      {/* 1. NV SALE */}
+      {/* 1. NV SALE — 2-Column Stitch Layout (Table Left + Live Calculator Right) */}
       {role === 'sale' && (
-        <>
-          <div className="card" style={{ padding: '12px 18px', borderRadius: 16, background: '#F5F7FF', borderColor: '#C7D2FE', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 14, flexWrap: 'wrap' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <span style={{ fontWeight: 700, fontSize: 13, color: '#312E81' }}>Tính thử COM Sale:</span>
-              <input type="number" step="10" value={+(simRev / 1000000).toFixed(2)} onChange={(e) => setSimRev(Number(e.target.value) * 1000000)} style={numInput(90)} />
-              <span className="muted" style={{ fontSize: 12.5, fontWeight: 600 }}>triệu đ</span>
-            </div>
-            <div style={{ display: 'flex', gap: 18, fontSize: 13, flexWrap: 'wrap' }}>
-              <span>Bậc: <b style={{ color: '#4F46E5' }}>{saleSim.lv}</b> ({saleSim.pct}%)</span>
-              <span>Lương COM: <b style={{ color: '#059669' }}>{fmtVnd(saleSim.com)}</b></span>
-              <span>Tổng TN: <b style={{ color: '#0F172A' }}>{fmtVnd(saleSim.total)}</b></span>
-            </div>
-          </div>
-
-          <div className="card" style={{ borderRadius: 16, overflow: 'hidden' }}>
-            <div className="card-head" style={{ padding: '14px 18px' }}>
-              <h3 style={{ margin: 0 }}>(PL 02) Cấu hình Lương &amp; COM — Nhân viên Sale (TVTS)</h3>
-              <span className="sub">Thay đổi được lưu trên trình duyệt hiện tại</span>
+        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.85fr) minmax(290px, 1fr)', gap: 14, alignItems: 'start' }}>
+          <div className="pp-card">
+            <div className="pp-card-head">
+              <div>
+                <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700, color: '#0F172A' }}>1. NV Sale TVTS — Bậc A1 → A10</h3>
+                <div style={{ fontSize: 12, color: '#64748B', marginTop: 2 }}>
+                  Lương cứng tăng dần theo cấp bậc cộng hoa hồng lũy tiến theo doanh số thực thu trong kỳ.
+                </div>
+              </div>
+              <span className="pp-st-badge" style={{ background: '#DCFCE7', color: '#005F49' }}>✓ Đang áp dụng</span>
             </div>
             <div className="tbl-wrap">
-              <table className="tbl hb-grid-tbl" style={{ tableLayout: 'auto' }}>
+              <table className="pp-dtable">
                 <thead>
                   <tr>
-                    <th>Level</th>
-                    <th className="tbl-num">Lương cơ bản (Triệu đ)</th>
-                    <th className="tbl-num">KPI Doanh thu (Triệu đ)</th>
-                    <th className="tbl-num">% COM</th>
-                    <th className="tbl-num">Lương COM mẫu</th>
-                    <th className="tbl-num">Tổng TN mẫu</th>
+                    <th>Cấp bậc</th>
+                    <th className="r">Ngưỡng Doanh số (Triệu đ)</th>
+                    <th className="r">Lương cứng (Triệu đ)</th>
+                    <th className="r">COM %</th>
+                    <th className="r">Lương COM mẫu</th>
+                    <th className="r">Tổng TN mẫu</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -317,20 +320,86 @@ export default function KpiCommissionConfig() {
                     const com = Math.round(r.kpi * (r.pct / 100));
                     return (
                       <tr key={r.lv}>
-                        <td><span style={{ padding: '3px 10px', borderRadius: 99, fontWeight: 700, fontSize: 12, background: '#EEF2FF', color: '#4F46E5' }}>{r.lv}</span></td>
-                        <td className="tbl-num"><input type="number" step="0.2" value={+(r.base / 1000000).toFixed(2)} onChange={(e) => updateList('sale', i, 'base', Number(e.target.value) * 1000000)} style={numInput(80)} /> <span className="muted">tr</span></td>
-                        <td className="tbl-num"><input type="number" step="5" value={+(r.kpi / 1000000).toFixed(2)} onChange={(e) => updateList('sale', i, 'kpi', Number(e.target.value) * 1000000)} style={numInput(85)} /> <span className="muted">tr</span></td>
-                        <td className="tbl-num"><input type="number" step="0.1" value={r.pct} onChange={(e) => updateList('sale', i, 'pct', e.target.value)} style={numInput(70)} /> %</td>
-                        <td className="tbl-num mono" style={{ fontWeight: 600, color: '#059669' }}>{fmtVnd(com)}</td>
-                        <td className="tbl-num mono" style={{ fontWeight: 700 }}>{fmtVnd(r.base + com)}</td>
+                        <td><span className="pp-st-badge" style={{ background: '#ECFDF5', color: '#005F49', fontWeight: 700 }}>{r.lv}</span></td>
+                        <td className="r"><input type="number" step="5" value={+(r.kpi / 1000000).toFixed(2)} onChange={(e) => updateList('sale', i, 'kpi', Number(e.target.value) * 1000000)} style={numInput(82)} /> <span className="m">tr</span></td>
+                        <td className="r"><input type="number" step="0.2" value={+(r.base / 1000000).toFixed(2)} onChange={(e) => updateList('sale', i, 'base', Number(e.target.value) * 1000000)} style={numInput(78)} /> <span className="m">tr</span></td>
+                        <td className="r" style={{ color: '#005F49', fontWeight: 700 }}><input type="number" step="0.1" value={r.pct} onChange={(e) => updateList('sale', i, 'pct', e.target.value)} style={numInput(64)} /> %</td>
+                        <td className="r" style={{ fontWeight: 600, color: '#005F49' }}>{fmtVnd(com)}</td>
+                        <td className="r b">{fmtVnd(r.base + com)}</td>
                       </tr>
                     );
                   })}
                 </tbody>
               </table>
             </div>
+            <div style={{ padding: '12px 18px', borderTop: '1px solid #F1F5F9', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, background: '#F8FAFC', fontSize: 12, color: '#64748B' }}>
+              <span>Các giá trị chỉnh sửa sẽ được đồng bộ trực tiếp vào kỳ tính lương khi bấm Lưu.</span>
+              <button type="button" className="pp-outline-btn" onClick={handleReset}>Đặt lại mặc định</button>
+            </div>
           </div>
-        </>
+
+          {/* Right: Live Calculator Card */}
+          <div className="pp-card pp-pay-card" style={{ position: 'sticky', top: 12 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
+              <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700, color: '#0F172A' }}>Tính thử KPI & Hoa hồng</h3>
+              <span className="pp-st-badge" style={{ background: '#ECFDF5', color: '#005F49' }}>Live</span>
+            </div>
+
+            <div style={{ display: 'grid', gap: 12 }}>
+              <label style={{ display: 'grid', gap: 5, fontSize: 12.5, fontWeight: 600, color: '#475569' }}>
+                Doanh số thực thu (Triệu VNĐ)
+                <input
+                  type="number" step="10" min="0"
+                  value={simRev === '' ? '' : +(simRev / 1000000).toFixed(2)}
+                  onChange={(e) => setSimRev(e.target.value === '' ? '' : Number(e.target.value) * 1000000)}
+                  style={{ width: '100%', padding: '9px 12px', borderRadius: 10, border: '1px solid #E2E8F0', background: '#F8FAFC', fontSize: 14, fontWeight: 700, color: '#0F172A', boxSizing: 'border-box' }}
+                />
+              </label>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                <label style={{ display: 'grid', gap: 5, fontSize: 12.5, fontWeight: 600, color: '#475569' }}>
+                  Ngày công thực tế
+                  <input
+                    type="number" min="0" step="0.5" value={days}
+                    onChange={(e) => setDays(e.target.value)}
+                    style={{ width: '100%', padding: '9px 12px', borderRadius: 10, border: '1px solid #E2E8F0', background: '#F8FAFC', fontSize: 14, fontWeight: 700, color: '#0F172A', boxSizing: 'border-box' }}
+                  />
+                </label>
+                <label style={{ display: 'grid', gap: 5, fontSize: 12.5, fontWeight: 600, color: '#475569' }}>
+                  Công chuẩn
+                  <input
+                    type="number" min="1" value={standard}
+                    onChange={(e) => setStandard(e.target.value)}
+                    style={{ width: '100%', padding: '9px 12px', borderRadius: 10, border: '1px solid #E2E8F0', background: '#F8FAFC', fontSize: 14, fontWeight: 700, color: '#0F172A', boxSizing: 'border-box' }}
+                  />
+                </label>
+              </div>
+
+              <div style={{ background: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: 12, padding: '14px 16px', display: 'grid', gap: 9, fontSize: 13 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                  <span style={{ color: '#64748B' }}>Bậc đạt được</span>
+                  <b style={{ color: '#005F49' }}>{saleSim.lv} ({saleSim.pct}%)</b>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                  <span style={{ color: '#64748B' }}>Lương cứng theo công</span>
+                  <b style={{ fontVariantNumeric: 'tabular-nums' }}>
+                    {standard > 0 && days !== '' && days >= 0 ? fmtVnd(Math.round(saleSim.base * days / standard)) : '—'}
+                  </b>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                  <span style={{ color: '#64748B' }}>Hoa hồng / Thưởng KPI</span>
+                  <b style={{ color: '#005F49', fontVariantNumeric: 'tabular-nums' }}>+{fmtVnd(saleSim.com)}</b>
+                </div>
+                <div style={{ borderTop: '1px solid #E2E8F0', paddingTop: 10, marginTop: 2, display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+                  <span style={{ fontWeight: 700, color: '#0F172A' }}>Tổng thu nhập ước tính</span>
+                  <strong style={{ fontSize: 20, fontWeight: 800, color: '#005F49', fontVariantNumeric: 'tabular-nums' }}>
+                    {saleSim.total === null ? 'Kiểm tra công' : fmtVnd(saleSim.total)}
+                  </strong>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* 2. LEAD SALE */}
@@ -466,6 +535,13 @@ export default function KpiCommissionConfig() {
       )}
 
       {/* 4. HCNS */}
+      {role === 'hcns' && <section className="card" style={{padding:16,display:'flex',gap:18,flexWrap:'wrap',alignItems:'center'}}>
+        <label>Chỉ tiêu tuyển <input type="number" min="1" value={target} onChange={e=>setTarget(e.target.value)} style={numInput(75)}/></label>
+        <label>Đã tuyển <input type="number" min="0" value={hires} onChange={e=>setHires(e.target.value)} style={numInput(75)}/></label>
+        <strong>{target>0 && hires!=='' && hires>=0 && Number.isInteger(+target) && Number.isInteger(+hires)
+          ? (100*hires/target).toLocaleString('vi-VN',{maximumFractionDigits:2})+'% · Thưởng dự kiến '+fmtVnd([...cfg.hcns].sort((a,b)=>b.pct-a.pct).find(r=>100*hires>=r.pct*target)?.com ?? 0)
+          : 'Nhập số người để tính thử'}</strong>
+      </section>}
       {role === 'hcns' && (
         <div className="card" style={{ borderRadius: 16, overflow: 'hidden' }}>
           <div className="card-head" style={{ padding: '14px 18px' }}>
@@ -511,7 +587,7 @@ export default function KpiCommissionConfig() {
             <div style={{ display: 'flex', gap: 16, fontSize: 13, flexWrap: 'wrap' }}>
               <span>Bậc: <b style={{ color: '#4F46E5' }}>{mktSim.lvA} × {mktSim.lvL}</b> ({mktSim.mult}%)</span>
               <span>% COM thực: <b>{mktSim.effPct}%</b></span>
-              <span>Tiền COM: <b style={{ color: '#059669' }}>{fmtVnd(mktSim.com)}</b></span>
+              <span>Tiền COM: <b style={{ color: '#059669' }}>{mktSim.com === null ? 'Chưa đủ dữ liệu' : fmtVnd(mktSim.com)}</b></span>
             </div>
           </div>
 

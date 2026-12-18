@@ -1,7 +1,4 @@
-"""
-Public Payslip Controller — token-based payslip view and confirmation.
-Employees access their payslip via unique token link (no login required).
-"""
+"""Employee payslip links require a signed-in owner and a valid token."""
 import logging
 
 from odoo import http, fields, _
@@ -18,7 +15,11 @@ class PayrollPublicController(http.Controller):
         slip = request.env['hb.payslip'].sudo().search(
             [('x_access_token', '=', token)], limit=1,
         )
-        return slip if slip.exists() else None
+        from odoo.addons.hocba_attendance.workflow_access import permissions
+        env = request.env
+        if not slip or slip.employee_id != env.user.employee_id or not permissions(env)['personal']:
+            return None
+        return slip
 
     @http.route('/payslip/view/<string:token>', type='http',
                 auth='user', methods=['GET'], csrf=False)
@@ -27,33 +28,18 @@ class PayrollPublicController(http.Controller):
         if not slip:
             return request.render('hocba_payroll.payslip_public_not_found')
 
-        user = request.env.user
-        user_email = (user.partner_id.email or user.login or '').strip().lower()
-        emp_email = (slip.employee_id.work_email or '').strip().lower()
-
-        # Strict matching: currently logged-in user MUST be the payslip employee
-        is_owner = (slip.employee_id.user_id.id == user.id) or (emp_email and user_email == emp_email)
-
-        if not is_owner:
-            return request.render('hocba_payroll.payslip_unauthorized', {
-                'employee_name': slip.employee_id.name,
-                'employee_email': slip.employee_id.work_email or 'Chưa cập nhật',
-                'user_name': user.name or user.login,
-                'user_email': user_email,
-                'token': token,
-            })
-
-        # Authorized owner! Redirect to the real SPA app (http://localhost:8069/hocba-hrm)
         return request.redirect(f'/hocba-hrm?payslip_id={slip.id}')
 
     @http.route('/payslip/view/<string:token>/confirm', type='http',
-                auth='public', methods=['POST'], csrf=False)
+                auth='user', methods=['POST'], csrf=True)
     def confirm_payslip_public(self, token, **kw):
         slip = self._get_payslip_by_token(token)
         if not slip:
             return Response('Payslip not found.', status=404)
 
         now = fields.Datetime.now()
+        if slip.payslip_run_id.state != 'draft' or not slip.x_email_sent or slip.x_employee_confirm != 'pending':
+            return request.redirect(f'/payslip/view/{token}?msg=expired')
         if slip.x_confirm_deadline and now > slip.x_confirm_deadline:
             return request.redirect(f'/payslip/view/{token}?msg=expired')
 
@@ -70,13 +56,15 @@ class PayrollPublicController(http.Controller):
         return request.redirect(f'/payslip/view/{token}?msg=confirmed')
 
     @http.route('/payslip/view/<string:token>/reject', type='http',
-                auth='public', methods=['POST'], csrf=False)
+                auth='user', methods=['POST'], csrf=True)
     def reject_payslip_public(self, token, **kw):
         slip = self._get_payslip_by_token(token)
         if not slip:
             return Response('Payslip not found.', status=404)
 
         now = fields.Datetime.now()
+        if slip.payslip_run_id.state != 'draft' or not slip.x_email_sent or slip.x_employee_confirm != 'pending':
+            return request.redirect(f'/payslip/view/{token}?msg=expired')
         if slip.x_confirm_deadline and now > slip.x_confirm_deadline:
             return request.redirect(f'/payslip/view/{token}?msg=expired')
 
