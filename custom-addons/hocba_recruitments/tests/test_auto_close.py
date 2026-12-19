@@ -268,3 +268,106 @@ class TestAutoCloseRecruitment(TransactionCase):
         req = self._approved_request(dept, job, 1)
         self._hire_for(job, 'UV Mode Stop')
         self.assertEqual(req.state, 'recruiting')
+
+    # ── PA 1: Tách 2 mốc — Tạm tắt tin khi đủ người nhận việc, Đóng phiếu khi Chính thức ──
+
+    def test_16_pa1_onboard_full_pauses_job_keeps_request_open(self):
+        """Mốc 1 (PA 1): Đủ người Onboarding/Thử việc → Tạm tắt tin web, GIỮ PHIẾU MỞ;
+        Mốc 2: Lên Chính thức (hired) đủ chỉ tiêu → Đóng phiếu."""
+        st_onb = self.env.ref('hocba_recruitments.hb_stage_onboarding')
+        st_prob = self.env.ref('hocba_recruitments.hb_stage_probation')
+        dept, job = self._fresh_job('Vị trí PA1 2 mốc', expected=0)
+        req = self._approved_request(dept, job, 2)
+        a1 = self.env['hr.applicant'].create({
+            'partner_name': 'UV PA1 - 1', 'job_id': job.id,
+            'hb_request_id': req.id, 'stage_id': self.stage_new.id,
+        })
+        a2 = self.env['hr.applicant'].create({
+            'partner_name': 'UV PA1 - 2', 'job_id': job.id,
+            'hb_request_id': req.id, 'stage_id': self.stage_new.id,
+        })
+        # Mới 1/2 người nhận việc → tin vẫn bật
+        a1.write({'stage_id': st_onb.id})
+        self.assertTrue(job.x_published)
+        self.assertEqual(job.recruitment_status, 'recruiting')
+        self.assertEqual(req.state, 'recruiting')
+
+        # Đủ 2/2 người (1 Onboarding + 1 Đang thử việc) → tự Tạm tắt tin, PHIẾU VẪN MỞ
+        a2.write({'stage_id': st_prob.id})
+        self.assertFalse(job.x_published, 'Đủ người nhận việc phải tự tạm tắt tin web')
+        self.assertEqual(job.recruitment_status, 'stopped')
+        self.assertEqual(req.state, 'recruiting', 'Phiếu phải giữ mở để bảo hành thử việc')
+        self.assertEqual(job.no_of_recruitment, 2, 'Chưa trừ chỉ tiêu chính thức')
+
+        # Mốc 2: cả 2 lên Chính thức (hired_stage) → mới tự đóng phiếu
+        (a1 + a2).write({'stage_id': self.stage_hired.id})
+        self.assertEqual(req.state, 'closed')
+        self.assertEqual(job.no_of_recruitment, 0)
+
+    def test_17_pa1_two_open_requests_only_pauses_when_all_filled(self):
+        """Vị trí có 2 phiếu mở: chỉ tạm tắt tin khi TẤT CẢ phiếu đều đủ người nhận việc."""
+        st_onb = self.env.ref('hocba_recruitments.hb_stage_onboarding')
+        dept, job = self._fresh_job('Vị trí PA1 hai phiếu', expected=0)
+        req_a = self._approved_request(dept, job, 1)
+        req_b = self._approved_request(dept, job, 1)
+        a = self.env['hr.applicant'].create({
+            'partner_name': 'UV Phiếu A', 'job_id': job.id,
+            'hb_request_id': req_a.id, 'stage_id': self.stage_new.id,
+        })
+        a.write({'stage_id': st_onb.id})
+        self.assertTrue(job.x_published, 'Phiếu B chưa có người nên KHÔNG được tắt tin')
+        self.assertEqual(job.recruitment_status, 'recruiting')
+
+        b = self.env['hr.applicant'].create({
+            'partner_name': 'UV Phiếu B', 'job_id': job.id,
+            'hb_request_id': req_b.id, 'stage_id': self.stage_new.id,
+        })
+        b.write({'stage_id': st_onb.id})
+        self.assertFalse(job.x_published, 'Cả 2 phiếu đủ người nhận việc → tạm tắt tin')
+        self.assertEqual(job.recruitment_status, 'stopped')
+        self.assertEqual(req_a.state, 'recruiting')
+        self.assertEqual(req_b.state, 'recruiting')
+
+    def test_18_pa1_no_show_and_failed_not_counted_as_occupied(self):
+        """Ứng viên bùng nhận việc (no_show) hoặc rớt thử việc (failed) KHÔNG tính giữ ghế."""
+        st_onb = self.env.ref('hocba_recruitments.hb_stage_onboarding')
+        st_prob = self.env.ref('hocba_recruitments.hb_stage_probation')
+        dept, job = self._fresh_job('Vị trí PA1 loại bùng/rớt', expected=0)
+        req = self._approved_request(dept, job, 1)
+        self.env['hr.applicant'].create({
+            'partner_name': 'UV Bùng', 'job_id': job.id,
+            'hb_request_id': req.id, 'stage_id': st_onb.id,
+            'onboard_result': 'no_show',
+        })
+        self.env['hr.applicant'].create({
+            'partner_name': 'UV Rớt TV', 'job_id': job.id,
+            'hb_request_id': req.id, 'stage_id': st_prob.id,
+            'probation_result': 'failed',
+        })
+        self.assertEqual(req._occupied_count(), 0)
+        self.assertTrue(job.x_published)
+        self.assertEqual(job.recruitment_status, 'recruiting')
+
+    def test_19_pa1_respects_auto_close_mode_off_and_warn(self):
+        """Chế độ off/warn phải tôn trọng ở cả Mốc 1 (PA 1)."""
+        st_onb = self.env.ref('hocba_recruitments.hb_stage_onboarding')
+        self._set_mode('off')
+        dept, job = self._fresh_job('Vị trí PA1 mode off', expected=0)
+        req = self._approved_request(dept, job, 1)
+        self.env['hr.applicant'].create({
+            'partner_name': 'UV Off', 'job_id': job.id,
+            'hb_request_id': req.id, 'stage_id': st_onb.id,
+        })
+        self.assertTrue(job.x_published)
+        self.assertEqual(job.recruitment_status, 'recruiting')
+
+        self._set_mode('warn')
+        dept2, job2 = self._fresh_job('Vị trí PA1 mode warn', expected=0)
+        req2 = self._approved_request(dept2, job2, 1)
+        before = len(job2.message_ids)
+        self.env['hr.applicant'].create({
+            'partner_name': 'UV Warn', 'job_id': job2.id,
+            'hb_request_id': req2.id, 'stage_id': st_onb.id,
+        })
+        self.assertTrue(job2.x_published)
+        self.assertGreater(len(job2.message_ids), before)

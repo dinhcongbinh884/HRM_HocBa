@@ -161,3 +161,44 @@ class TestRbac3Roles(HttpCase):
                 'department_id': self.dept_sale.id, 'job_title': 'Test sal invalid',
                 'qty_expected': 1, 'salary_from': 20000000, 'salary_to': 10000000,
             })
+
+    def test_06_salary_display_and_legacy_fallback(self):
+        Req = self.env['hb.recruitment.request']
+        r_both = Req.create({
+            'department_id': self.dept_sale.id, 'job_title': 'Sal both',
+            'qty_expected': 1, 'salary_from': 12000000, 'salary_to': 18000000,
+            'salary_range': 'Chữ cũ bị bỏ qua',
+        })
+        self.assertEqual(r_both._format_salary_display(), '12.000.000 – 18.000.000 VNĐ')
+
+        r_from = Req.create({
+            'department_id': self.dept_sale.id, 'job_title': 'Sal from',
+            'qty_expected': 1, 'salary_from': 10000000,
+        })
+        self.assertEqual(r_from._format_salary_display(), 'Từ 10.000.000 VNĐ')
+
+        r_to = Req.create({
+            'department_id': self.dept_sale.id, 'job_title': 'Sal to',
+            'qty_expected': 1, 'salary_to': 20000000,
+        })
+        self.assertEqual(r_to._format_salary_display(), 'Đến 20.000.000 VNĐ')
+
+        r_legacy = Req.create({
+            'department_id': self.dept_sale.id, 'job_title': 'Sal legacy',
+            'qty_expected': 1, 'salary_range': '10–15 triệu+',
+        })
+        self.assertEqual(r_legacy._format_salary_display(), '10–15 triệu+')
+
+        r_empty = Req.create({
+            'department_id': self.dept_sale.id, 'job_title': 'Sal empty',
+            'qty_expected': 1,
+        })
+        self.assertEqual(r_empty._format_salary_display(), '')
+        self.assertEqual(r_empty._format_salary_display(fallback_negotiable=True), 'Thoả thuận')
+
+    def test_07_hr_manager_can_publish_job(self):
+        res = self._post('job/%s' % self.job_sale.id, {'published': True}, 'test_rbac3_hrm')
+        self.assertEqual(res.status_code, 200)
+        body = res.json()
+        self.assertTrue(body.get('published'))
+        self.assertIn('websiteUrl', body)
