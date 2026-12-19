@@ -5,6 +5,8 @@ import { LoadingState, ErrorState, EmptyState } from '../../components/states';
 import { approveRequest, rejectRequest } from '../../api/attendance';
 import { fmtDate } from '../../utils/format';
 import { fmtTime } from './util';
+import '../payroll/Period.css';
+import Pager, { usePaged } from '../../components/Pager';
 import { uiAlert, uiPrompt } from '../../utils/dialog';
 
 export default function TeamRequestsView({ rows, loading, error, onReload }) {
@@ -33,6 +35,7 @@ export default function TeamRequestsView({ rows, loading, error, onReload }) {
     if (typeFilter !== 'all' && r.kind !== typeFilter) return false;
     return true;
   }), [enriched, stFilter, typeFilter]);
+  const pg = usePaged(filtered, JSON.stringify([stFilter, typeFilter]));
 
   const doApprove = async (r) => {
     setBusyId(r.id);
@@ -58,54 +61,68 @@ export default function TeamRequestsView({ rows, loading, error, onReload }) {
   if (loading && !rows) return <LoadingState label="Đang tải đơn từ phòng ban…" />;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-      {/* 4 Pastel KPI Cards */}
-      <section className="st-kpi-grid">
-        <div className="st-kpi warning">
-          <span className="st-kpi-label">Đơn chờ duyệt</span>
-          <span className="st-kpi-val">{stats.pending} đơn</span>
-          <span className="st-kpi-sub">Cần xử lý trước chốt công</span>
-        </div>
-        <div className="st-kpi accent">
-          <span className="st-kpi-label">Quên chấm công</span>
-          <span className="st-kpi-val">{stats.missing} đơn</span>
-          <span className="st-kpi-sub">Thiếu lượt vào hoặc ra</span>
-        </div>
-        <div className="st-kpi primary">
-          <span className="st-kpi-label">Đi muộn / Về sớm</span>
-          <span className="st-kpi-val">{stats.late} đơn</span>
-          <span className="st-kpi-sub">Kèm lý do và minh chứng</span>
-        </div>
-        <div className="st-kpi success">
-          <span className="st-kpi-label">Đã xử lý trong tháng</span>
-          <span className="st-kpi-val">{stats.done} đơn</span>
-          <span className="st-kpi-sub">{stats.approved} duyệt • {stats.rejected} từ chối</span>
-        </div>
-      </section>
-
-      {/* Filter Bar + Table */}
-      <section className="st-card">
-        <div className="st-card-head">
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-            {[['all', 'Tất cả'], ['pending', 'Chờ duyệt'], ['approved', 'Đã duyệt'], ['rejected', 'Từ chối']].map(([k, lbl]) => (
-              <button key={k} type="button" onClick={() => setStFilter(k)}
-                className={'st-subnav-btn' + (stFilter === k ? ' active' : '')}
-                style={{ padding: '6px 12px', border: '1px solid var(--st-border)' }}>
-                {lbl}
-              </button>
-            ))}
+    <div className="pp">
+      <div className="pp-banner">
+        <div className="pp-banner-left">
+          <span className={'pp-banner-icon ' + (stats.pending ? 'is-warn' : 'is-ok')}>✉</span>
+          <div>
+            <div className="pp-banner-title">Đơn từ &amp; Giải trình · {stats.pending
+              ? <span className="pp-warn-txt">{stats.pending} đơn chờ duyệt</span>
+              : <span className="pp-em">Không có đơn chờ duyệt</span>}</div>
+            <div className="pp-banner-sub">Duyệt đơn quên chấm công, đi muộn/về sớm và sửa giờ công trước khi chốt công tháng.</div>
           </div>
-          <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)} aria-label="Lọc loại đơn"
-            style={{ height: 36, padding: '0 12px', borderRadius: 8, border: '1px solid var(--st-border)', background: '#FFFFFF', fontSize: 13 }}>
-            <option value="all">Tất cả loại đơn</option>
-            <option value="missing">Quên chấm công</option>
-            <option value="late">Đi muộn / Về sớm</option>
-            <option value="other">Sửa giờ công</option>
-          </select>
         </div>
+        <div className="pp-banner-actions">
+          <button type="button" className="pp-outline-btn" onClick={onReload}>↻ Tải lại</button>
+        </div>
+      </div>
 
+      <div className="pp-kpi-grid">
+        <button type="button" className={'pp-kpi-card pp-kpi-top-amber' + (stFilter === 'pending' ? ' is-active' : '')} onClick={() => setStFilter(stFilter === 'pending' ? 'all' : 'pending')}>
+          <div className="pp-kpi-row"><span className="pp-kpi-label">Đơn chờ duyệt</span><span className="pp-kpi-ic is-amber">⏳</span></div>
+          <div className="pp-kpi-val-row"><strong>{stats.pending}</strong><span className="pp-kpi-chip is-amber">Lọc chờ duyệt →</span></div>
+        </button>
+        <button type="button" className={'pp-kpi-card pp-kpi-top-orange' + (typeFilter === 'missing' ? ' is-active' : '')} onClick={() => setTypeFilter(typeFilter === 'missing' ? 'all' : 'missing')}>
+          <div className="pp-kpi-row"><span className="pp-kpi-label">Quên chấm công</span><span className="pp-kpi-ic is-orange">!</span></div>
+          <div className="pp-kpi-val-row"><strong>{stats.missing}</strong><span className="pp-kpi-chip is-orange">Thiếu vào/ra</span></div>
+        </button>
+        <button type="button" className={'pp-kpi-card pp-kpi-top-teal' + (typeFilter === 'late' ? ' is-active' : '')} onClick={() => setTypeFilter(typeFilter === 'late' ? 'all' : 'late')}>
+          <div className="pp-kpi-row"><span className="pp-kpi-label">Đi muộn / Về sớm</span><span className="pp-kpi-ic is-teal">⏱</span></div>
+          <div className="pp-kpi-val-row"><strong>{stats.late}</strong><span className="pp-kpi-chip is-teal">Có lý do</span></div>
+        </button>
+        <div className="pp-kpi-card pp-kpi-top-emerald">
+          <div className="pp-kpi-row"><span className="pp-kpi-label">Đã xử lý trong tháng</span><span className="pp-kpi-ic is-emerald">✓</span></div>
+          <div className="pp-kpi-val-row"><strong>{stats.done}</strong><span className="pp-kpi-chip is-emerald">{stats.approved} duyệt · {stats.rejected} từ chối</span></div>
+        </div>
+      </div>
+
+      <div className="pp-filter-bar">
+        <div className="pp-pills">
+          {[['all', 'Tất cả'], ['pending', 'Chờ duyệt'], ['approved', 'Đã duyệt'], ['rejected', 'Từ chối']].map(([k, lbl]) => (
+            <button key={k} type="button" className={'pp-f-pill' + (stFilter === k ? ' active' : '')} onClick={() => setStFilter(k)}>{lbl}</button>
+          ))}
+        </div>
+        <div className="pp-search-right">
+          <div className="pp-pills">
+            <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)} aria-label="Lọc loại đơn">
+              <option value="all">Loại đơn: Tất cả</option>
+              <option value="missing">Quên chấm công</option>
+              <option value="late">Đi muộn / Về sớm</option>
+              <option value="other">Sửa giờ công</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <div className="pp-card">
+        <div className="pp-card-head">
+          <div style={{ display: 'flex', alignItems: 'baseline', gap: 10 }}>
+            <h3>Danh sách đơn từ</h3>
+            <span>{filtered.length} đơn</span>
+          </div>
+        </div>
         <div style={{ overflowX: 'auto' }}>
-          <table>
+          <table className="tbl hb-grid-tbl">
             <thead>
               <tr>
                 <th>Nhân sự &amp; Loại đơn</th>
@@ -117,7 +134,7 @@ export default function TeamRequestsView({ rows, loading, error, onReload }) {
               </tr>
             </thead>
             <tbody>
-              {filtered.map((r) => (
+              {pg.pageItems.map((r) => (
                 <tr key={r.id}>
                   <td>
                     <div style={{ fontWeight: 600, color: 'var(--st-ink)' }}>{r.empName}</div>
@@ -139,8 +156,8 @@ export default function TeamRequestsView({ rows, loading, error, onReload }) {
                   <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
                     {r.state === 'pending' ? (
                       <div style={{ display: 'inline-flex', gap: 6 }}>
-                        <button type="button" className="st-btn st-btn-danger" style={{ padding: '5px 10px', fontSize: 12 }} disabled={busyId === r.id} onClick={() => doReject(r)}>Từ chối</button>
-                        <button type="button" className="st-btn st-btn-primary" style={{ padding: '5px 12px', fontSize: 12 }} disabled={busyId === r.id} onClick={() => doApprove(r)}>Duyệt</button>
+                        <button type="button" className="pp-outline-btn" style={{ color: '#DC2626', borderColor: '#FECACA' }} disabled={busyId === r.id} onClick={() => doReject(r)}>Từ chối</button>
+                        <button type="button" className="pp-main" disabled={busyId === r.id} onClick={() => doApprove(r)}>Duyệt</button>
                       </div>
                     ) : (
                       <span className={`st-badge ${r.state === 'approved' ? 'success' : 'error'}`}>
@@ -153,8 +170,9 @@ export default function TeamRequestsView({ rows, loading, error, onReload }) {
             </tbody>
           </table>
         </div>
+        <Pager {...pg} unit="đơn" />
         {filtered.length === 0 && <div style={{ padding: 24 }}><EmptyState>Không có đơn giải trình nào.</EmptyState></div>}
-      </section>
+      </div>
     </div>
   );
 }

@@ -5,6 +5,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { fetchEmployeePayroll, sendPayslipMail, markPayslipsSent, closeBatchByPeriod, computeAllPayslips, reviewPeriod, computePayslip, fetchEmailjsConfig, resetPayslipConfirm, bulkResetPayslipConfirm, fetchComputeStatus } from '../../api/payroll';
 import emailjs from '@emailjs/browser';
 import Icon from '../../components/Icon';
+import Pager, { PAGE_SIZE } from '../../components/Pager';
 import Modal from '../../components/Modal';
 import BulkBonusPenaltyModal from './BulkBonusPenaltyModal';
 import { LoadingState, ErrorState } from '../../components/states';
@@ -198,7 +199,7 @@ function SalaryDetailPage({ emp, allRows, columns, period, standardDays, locked,
       await resetPayslipConfirm(emp.payslip_id, reason);
       if (onChanged) onChanged();
     } catch (e) {
-      setErr(e.message || 'Reset thất bại');
+      setErr(e.message || 'Yêu cầu xác nhận lại thất bại');
     } finally { setBusy(false); }
   };
 
@@ -718,6 +719,10 @@ export default function BatchList({ mode:payrollMode, search, workMonth, setWork
     }
   };
 
+  const [gridPage, setGridPage] = useState(1);
+  const gridKey = JSON.stringify([issuesOnly, mode, dept, kind, confirmFilter, localSearch, search, workMonth]);
+  useEffect(() => { setGridPage(1); }, [gridKey]);
+
   if (err) return <ErrorState message={err} onRetry={load} />;
 
 
@@ -736,7 +741,12 @@ export default function BatchList({ mode:payrollMode, search, workMonth, setWork
     && [e.name,e.code,e.department,e.job_title].some(v => v?.toLowerCase().includes(q)));
   const selected = rows.filter(e => e.payslip_id && checked[e.payslip_id]);
   const selectable = visible.filter(e => e.payslip_id);
-  const all = selectable.length > 0 && selectable.every(e => checked[e.payslip_id]);
+  const gridTotalPages = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
+  const gridSafePage = Math.min(gridPage, gridTotalPages);
+  const pg = { page: gridSafePage, setPage: setGridPage, totalPages: gridTotalPages, total: visible.length, size: PAGE_SIZE,
+    offset: (gridSafePage - 1) * PAGE_SIZE, pageItems: visible.slice((gridSafePage - 1) * PAGE_SIZE, gridSafePage * PAGE_SIZE) };
+  const pageSelectable = pg.pageItems.filter(e => e.payslip_id);
+  const all = pageSelectable.length > 0 && pageSelectable.every(e => checked[e.payslip_id]);
   const today = Number(new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Ho_Chi_Minh',day:'numeric'}).format(new Date()));
   const outside = today < data.mail_start || today > data.mail_end;
   const sendReason = !editable ? 'Cần kỳ nháp, công đã khóa và không trùng phiếu.'
@@ -831,6 +841,7 @@ export default function BatchList({ mode:payrollMode, search, workMonth, setWork
         onChanged={load}
         onOpenAttendance={onOpenAttendance}
         onSendSingle={async (target) => {
+          if (!await uiConfirm(`Gửi phiếu lương cho ${target.name} để xác nhận?`)) return;
           setChecked({ [target.payslip_id]: true });
           await sendPayslipMail([target.payslip_id]);
           uiAlert(`Đã gửi phiếu lương cho ${target.name}.`);
@@ -912,7 +923,7 @@ export default function BatchList({ mode:payrollMode, search, workMonth, setWork
       <div className="pp-kpi-card pp-kpi-top-teal">
         <div className="pp-kpi-row">
           <span className="pp-kpi-label">Tổng thu nhập (trước khấu trừ)</span>
-          <span className="pp-kpi-ic is-teal"><Icon name="fileText" size={15} /></span>
+          <span className="pp-kpi-ic is-teal"><Icon name="file" size={15} /></span>
         </div>
         <div className="pp-kpi-val-row">
           <strong>{fmt(totalGross)} đ</strong>
@@ -986,17 +997,17 @@ export default function BatchList({ mode:payrollMode, search, workMonth, setWork
 
     {/* ── 4. Clean Table Card ── */}
     <div className="pp-grid"><table>
-      <thead><tr><th className="pp-check"><input type="checkbox" aria-label="Chọn tất cả đang hiển thị" disabled={!editable || !selectable.length} checked={all}
-        onChange={()=>setChecked(all?{}:Object.fromEntries(selectable.map(e=>[e.payslip_id,true])))}/></th>
+      <thead><tr><th className="pp-check"><input type="checkbox" aria-label="Chọn tất cả trên trang này" disabled={!editable || !pageSelectable.length} checked={all}
+        onChange={()=>setChecked(prev=>{ const n={...prev}; pageSelectable.forEach(e=>{ if(all) delete n[e.payslip_id]; else n[e.payslip_id]=true; }); return n; })}/></th>
         {base.map(header)}{shown.map(header)}<th className="pp-net">Thực lĩnh (đ)</th><th className="pp-state">Trạng thái</th><th className="pp-doc-col">Phiếu</th></tr></thead>
-      <tbody>{visible.map((e,i)=>{
+      <tbody>{pg.pageItems.map((e,i)=>{
         const st = CONFIRM_MAP[e.status] || CONFIRM_MAP.pending_unsent;
         return <tr key={e.id}>
           <td className="pp-check"><input type="checkbox" aria-label={'Chọn '+e.name} disabled={!editable || !e.payslip_id} checked={!!checked[e.payslip_id]} onChange={()=>toggleOne(e.payslip_id)}/></td>
           {base.map(c=><td key={c.key} style={style(c)}>{c.key==='name'?<>
             <button className="pp-link" onClick={()=>setDetailEmp({...e,editable})}>{e.name}</button>
             <small>{[e.code, e.department || e.pay_type].filter(Boolean).join(' · ')}</small>
-            {e.issues.map((v,j)=><small key={j} className="pp-red">{v}</small>)}</>:c.key==='stt'?i+1:e[c.key]||'—'}</td>)}
+            {e.issues.map((v,j)=><small key={j} className="pp-red">{v}</small>)}</>:c.key==='stt'?pg.offset+i+1:e[c.key]||'—'}</td>)}
           {shown.map(c=>{
             const rawVal = e.amounts[c.code];
             const isDed = c.code === 'deductions' || rawVal < 0;
@@ -1013,7 +1024,7 @@ export default function BatchList({ mode:payrollMode, search, workMonth, setWork
           </td>
           <td className="pp-doc-col">
             <button type="button" className="pp-doc-btn" title="Xem chi tiết phiếu lương" onClick={()=>setDetailEmp({...e,editable})}>
-              <Icon name="fileText" size={15} />
+              <Icon name="file" size={15} />
             </button>
           </td>
         </tr>;
@@ -1022,6 +1033,7 @@ export default function BatchList({ mode:payrollMode, search, workMonth, setWork
         {shown.map(c=><td key={c.code} className="pp-num">{reviewOnly?'':fmt(sum(visible,c.code))}</td>)}
         <td className={'pp-net '+(sum(visible,'thuc_lanh')<0?'pp-red':'')}>{fmt(sum(visible,'thuc_lanh'))} đ</td><td className="pp-state"/><td className="pp-doc-col"/></tr></tfoot>
     </table></div>
+    <Pager {...pg} unit="nhân sự" />
 
     {/* ── 5. Floating Bottom Dark Action Bar when rows selected (Stitch style) ── */}
     {checkedCount > 0 && (

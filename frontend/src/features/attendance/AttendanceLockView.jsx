@@ -2,8 +2,10 @@
    Hoàn tất Bước 1 để mở khóa Bước 2 (Tính lương). */
 import { useState, useEffect, useMemo } from 'react';
 import { LoadingState } from '../../components/states';
-import PaginationBar from '../../components/PaginationBar';
+import Pager, { usePaged } from '../../components/Pager';
 import { uiConfirm, uiPrompt } from '../../utils/dialog';
+import Modal from '../../components/Modal';
+import '../payroll/Period.css';
 
 const STATUS_META = {
   not_sent: { label: 'Chưa gửi', bg: '#F1F5F9', fg: '#64748B' },
@@ -27,8 +29,6 @@ export default function AttendanceLockView({ onNavigate, workMonth, setWorkMonth
   const [depFilter, setDepFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
   const [q, setQ] = useState('');
-  const [page, setPage] = useState(1);
-  const PAGE_SIZE = 20;
   const [unlockModal, setUnlockModal] = useState(false);
   const [unlockReason, setUnlockReason] = useState('');
   const [resolveTarget, setResolveTarget] = useState(null);
@@ -170,148 +170,182 @@ export default function AttendanceLockView({ onNavigate, workMonth, setWorkMonth
     }
   };
 
+
+  const requestUnlock = async () => {
+    const reason = (await uiPrompt(`Nhập lý do đề nghị TPNS mở khóa bảng công tháng ${month}`))?.trim();
+    if (!reason) return;
+    try {
+      await apiJson('/hocba-hrm/api/attendance/period/request-unlock', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ month: mNum, year: yNum, reason }),
+      });
+      flash(`Đã gửi yêu cầu mở khóa bảng công tháng ${month} tới TPNS.`);
+      loadPeriod();
+    } catch (e) { flash(e.message); }
+  };
+
+  const pg = usePaged(filtered, JSON.stringify([month, depFilter, statusFilter, q]));
+
   if (!rows) return <LoadingState label="Đang tải bảng xác nhận công tháng từ Odoo…" />;
 
+  const notSent = rows.filter((r) => r.status === 'pending' && !r.sent).length;
+  const sentCount = stats.total - notSent;
+  const pendingSent = stats.pending - notSent;
+  const pageRows = pg.pageItems;
+  const setFilter = (v) => { setStatusFilter(v); };
+  const pills = [
+    ['all', 'Tất cả', stats.total],
+    ['disputed', 'Báo sai sót', stats.disputed],
+    ['pending', 'Chờ phản hồi', stats.pending],
+    ['confirmed', 'Đã xác nhận', rows.filter((r) => r.status === 'confirmed').length],
+    ['auto_confirmed', 'Tự động xác nhận', rows.filter((r) => r.status === 'auto_confirmed').length],
+  ];
+  const stepCls = (done, cur) => 'al-step' + (done ? ' is-done' : cur ? ' is-cur' : '');
+
   return (
-    <div className="hb-lock-wrap" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+    <div className="pp">
       {toast && <div className="hb-mini-toast">{toast}</div>}
 
-      {/* Thanh tiến trình 3 bước + Nút hành động chính cùng 1 hàng */}
-      <div className="card" style={{ padding: '16px 22px', borderRadius: 18, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 20, flexWrap: 'wrap' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 16, flex: 1, minWidth: 0 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <span style={{
-              width: 30, height: 30, borderRadius: '50%', display: 'grid', placeItems: 'center', fontWeight: 700, fontSize: 13, flexShrink: 0,
-              background: periodDraft ? '#EEF2FF' : '#ECFDF5', color: periodDraft ? '#4F46E5' : '#059669',
-            }}>{periodDraft ? '1' : '✓'}</span>
+      {/* 1. Banner tiến trình 3 bước + hành động chính */}
+      <div className="pp-banner">
+        <div className="al-steps">
+          <div className={stepCls(!periodDraft, periodDraft)}>
+            <span className="al-step-dot">{periodDraft ? '1' : '✓'}</span>
             <div>
-              <div style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: '0.04em', color: periodDraft ? '#4F46E5' : '#059669' }}>
-                {periodDraft ? 'BƯỚC 1 · CHƯA GỬI' : 'BƯỚC 1 · ĐÃ GỬI'}
-              </div>
-              <div style={{ fontSize: 13.5, fontWeight: 700, color: '#0F172A', whiteSpace: 'nowrap' }}>Gửi bảng công</div>
+              <div className="al-step-k">Bước 1 · {periodDraft ? 'Chưa gửi' : `Đã gửi ${sentCount}/${stats.total}`}</div>
+              <div className="al-step-t">Gửi bảng công</div>
             </div>
           </div>
-
-          <div style={{ flex: 1, height: 1.5, background: periodDraft ? '#E2E8F0' : '#A7F3D0', minWidth: 20 }} />
-
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <span style={{
-              width: 30, height: 30, borderRadius: '50%', display: 'grid', placeItems: 'center', fontWeight: 700, fontSize: 13, flexShrink: 0,
-              background: periodLocked ? '#ECFDF5' : periodConfirming ? '#EEF2FF' : '#F1F5F9',
-              color: periodLocked ? '#059669' : periodConfirming ? '#4F46E5' : '#94A3B8',
-            }}>{periodLocked ? '✓' : '2'}</span>
+          <span className={'al-step-line' + (!periodDraft ? ' is-done' : '')} />
+          <div className={stepCls(periodLocked, periodConfirming)}>
+            <span className="al-step-dot">{periodLocked ? '✓' : '2'}</span>
             <div>
-              <div style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: '0.04em', color: periodLocked ? '#059669' : periodConfirming ? '#005F49' : '#94A3B8' }}>
-                {periodLocked ? 'BƯỚC 2 · TPNS ĐÃ KHÓA' : periodConfirming ? 'BƯỚC 2 · HCNS ĐỐI SOÁT → TPNS KHÓA' : 'BƯỚC 2 · CHỜ GỬI'}
-              </div>
-              <div style={{ fontSize: 13.5, fontWeight: 700, color: periodDraft ? '#64748B' : '#0F172A', whiteSpace: 'nowrap' }}>Đối soát &amp; Khóa công</div>
+              <div className="al-step-k">Bước 2 · {periodLocked ? 'TPNS đã khóa' : periodConfirming ? 'HCNS đối soát → TPNS khóa' : 'Chờ gửi'}</div>
+              <div className="al-step-t">Đối soát &amp; Khóa công</div>
             </div>
           </div>
-
-          <div style={{ flex: 1, height: 1.5, background: periodLocked ? '#A7F3D0' : '#E2E8F0', minWidth: 20 }} />
-
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <span style={{
-              width: 30, height: 30, borderRadius: '50%', display: 'grid', placeItems: 'center', fontWeight: 700, fontSize: 13, flexShrink: 0,
-              background: periodLocked ? '#EEF2FF' : '#F1F5F9', color: periodLocked ? '#4F46E5' : '#94A3B8',
-            }}>{periodLocked ? '3' : '🔒'}</span>
+          <span className={'al-step-line' + (periodLocked ? ' is-done' : '')} />
+          <div className={stepCls(false, periodLocked)}>
+            <span className="al-step-dot">{periodLocked ? '3' : '🔒'}</span>
             <div>
-              <div style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: '0.04em', color: periodLocked ? '#005F49' : '#94A3B8' }}>
-                {periodLocked ? 'BƯỚC 3 · TPNS TÍNH LƯƠNG' : 'BƯỚC 3 · CHỜ KHÓA CÔNG'}
-              </div>
-              <div style={{ fontSize: 13.5, fontWeight: 700, color: periodLocked ? '#0F172A' : '#64748B', whiteSpace: 'nowrap' }}>Đối soát và chốt lương {month}</div>
+              <div className="al-step-k">Bước 3 · {periodLocked ? 'Tính lương' : 'Chờ khóa công'}</div>
+              <div className="al-step-t">Tính và chốt lương {month}</div>
             </div>
           </div>
         </div>
 
-        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4, flexShrink: 0 }}>
-          {(periodDraft || (periodConfirming && rows.some(r=>r.status==='pending' && !r.sent))) && (
-            <button type="button" className="btn btn-primary" style={{ whiteSpace: 'nowrap' }} onClick={handleSendToEmployees} disabled={!period?.deliveryEnabled}>
-              {!period?.deliveryEnabled ? 'Chưa bật gửi email' : periodDraft ? 'Gửi bảng công' : 'Gửi các phiếu chưa gửi'}
-            </button>
-          )}
-          {periodConfirming && canLock && (
-            <button type="button" className="btn btn-primary" style={{ whiteSpace: 'nowrap' }} onClick={handleLock} disabled={!period?.deliveryEnabled || stats.disputed > 0 || rows.some(r=>r.status==='pending' && !r.sent)}>
-              🔒 Khóa bảng công tháng
-            </button>
-          )}
-          {periodConfirming && !canLock && (
-            <span className="st-badge warning" style={{ whiteSpace: 'nowrap' }}>Chờ TPNS khóa bảng công</span>
-          )}
-          {periodLocked && onNavigate && (
-            <button type="button" className="btn btn-primary" style={{ whiteSpace: 'nowrap' }} onClick={() => onNavigate && onNavigate('payroll')}>
-              Tính lương tháng {month} →
-            </button>
-          )}
-          {periodConfirming && stats.disputed > 0 && (
-            <div style={{ fontSize: 11.5, fontWeight: 600, color: '#DC2626' }}>
-              ⚠ Còn {stats.disputed} khiếu nại cần xử lý trước khi khóa
-            </div>
-          )}
+        <div className="pp-banner-actions" style={{ flexDirection: 'column', alignItems: 'flex-end', gap: 6 }}>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+            {(periodDraft || (periodConfirming && notSent > 0)) && (
+              <button type="button" className={periodConfirming ? 'pp-outline-btn' : 'pp-main'} onClick={handleSendToEmployees} disabled={!period?.deliveryEnabled}>
+                {!period?.deliveryEnabled ? 'Chưa bật gửi email' : periodDraft ? 'Gửi bảng công' : `Gửi ${notSent} phiếu chưa gửi`}
+              </button>
+            )}
+            {periodConfirming && canLock && (
+              <button type="button" className="pp-main" onClick={handleLock} disabled={!period?.deliveryEnabled || stats.disputed > 0 || notSent > 0}>
+                🔒 Khóa bảng công tháng
+              </button>
+            )}
+            {periodConfirming && !canLock && (
+              <span className="pp-st-badge" style={{ background: '#FEF3C7', color: '#92400E' }}>Chờ TPNS khóa bảng công</span>
+            )}
+            {periodLocked && onNavigate && (
+              <button type="button" className="pp-main" onClick={() => onNavigate('payroll')}>
+                Tính lương tháng {month} →
+              </button>
+            )}
+          </div>
           {periodLocked && period?.lockedAt && (
-            <div className="muted" style={{ fontSize: 11.5 }}>Khóa bởi {period.lockedBy} · {period.lockedAt}</div>
+            <div className="al-meta">Khóa bởi {period.lockedBy} · {period.lockedAt}</div>
           )}
         </div>
       </div>
 
-      {/* 4 thẻ KPI pastel đồng bộ 100% với Bảng chấm công tổng */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 14 }}>
-        <div style={{ background: '#F0FDF4', border: '1px solid #BBF7D0', borderRadius: 16, padding: '16px 20px' }}>
-          <div style={{ fontSize: 13, fontWeight: 600, color: '#166534' }}>Đã xác nhận đúng</div>
-          <div style={{ fontSize: 30, fontWeight: 800, color: '#15803D', margin: '6px 0 4px', lineHeight: 1.1 }}>
-            {stats.confirmed} <span style={{ fontSize: 15, fontWeight: 600, color: '#64748B' }}>/ {stats.total}</span>
+      {periodConfirming && (stats.disputed > 0 || notSent > 0) && (
+        <div className="pp-alert-red">
+          ⚠ Chưa khóa được bảng công:
+          {stats.disputed > 0 && <> còn <b>{stats.disputed}</b> khiếu nại cần xử lý</>}
+          {stats.disputed > 0 && notSent > 0 && ';'}
+          {notSent > 0 && <> còn <b>{notSent}</b> phiếu chưa gửi cho nhân sự</>}.
+        </div>
+      )}
+      {periodLocked && period?.unlockRequested && (
+        <div className="al-note-amber">📩 HCNS đang yêu cầu mở khóa:{'\n'}{period.unlockRequestLog}</div>
+      )}
+
+      {/* 2. 4 thẻ KPI */}
+      <div className="pp-kpi-grid">
+        <button type="button" className={'pp-kpi-card pp-kpi-top-emerald' + (statusFilter === 'confirmed' ? ' is-active' : '')}
+          onClick={() => setFilter(statusFilter === 'confirmed' ? 'all' : 'confirmed')}>
+          <div className="pp-kpi-row">
+            <span className="pp-kpi-label">Đã xác nhận đúng</span>
+            <span className="pp-kpi-ic is-emerald">✓</span>
           </div>
-          <div style={{ height: 5, background: '#DCFCE7', borderRadius: 99, overflow: 'hidden', margin: '6px 0' }}>
-            <div style={{ width: `${stats.pct}%`, height: '100%', background: '#16A34A', borderRadius: 99 }} />
+          <div className="pp-kpi-val-row">
+            <strong>{stats.confirmed}<span style={{ fontSize: 14, color: '#64748B', fontWeight: 600 }}> / {stats.total}</span></strong>
+            <span className="pp-kpi-chip is-emerald">{stats.pct}%</span>
           </div>
-          <div style={{ fontSize: 12, color: '#15803D' }}>{stats.pct}% nhân sự đã xác nhận</div>
-        </div>
+          <div className="al-progress"><i style={{ width: `${stats.pct}%` }} /></div>
+        </button>
 
-        <div style={{ background: '#FEF2F2', border: '1px solid #FECACA', borderRadius: 16, padding: '16px 20px', cursor: 'pointer' }}
-          onClick={() => setStatusFilter(statusFilter === 'disputed' ? 'all' : 'disputed')}>
-          <div style={{ fontSize: 13, fontWeight: 600, color: '#991B1B' }}>Đang báo sai sót</div>
-          <div style={{ fontSize: 30, fontWeight: 800, color: '#DC2626', margin: '6px 0 4px', lineHeight: 1.1 }}>{stats.disputed}</div>
-          <div style={{ fontSize: 12, color: '#B91C1C' }}>Bấm để lọc danh sách khiếu nại →</div>
-        </div>
+        <button type="button" className={'pp-kpi-card' + (stats.disputed > 0 ? ' is-red' : ' pp-kpi-top-orange') + (statusFilter === 'disputed' ? ' is-active' : '')}
+          onClick={() => setFilter(statusFilter === 'disputed' ? 'all' : 'disputed')}>
+          <div className="pp-kpi-row">
+            <span className="pp-kpi-label">Đang báo sai sót</span>
+            <span className="pp-kpi-ic is-orange">!</span>
+          </div>
+          <div className="pp-kpi-val-row">
+            <strong className={stats.disputed ? 'pp-red' : ''}>{stats.disputed}</strong>
+            <span className="pp-kpi-chip is-orange">Lọc khiếu nại →</span>
+          </div>
+        </button>
 
-        <div style={{ background: '#FFFBEB', border: '1px solid #FDE68A', borderRadius: 16, padding: '16px 20px', cursor: 'pointer' }}
-          onClick={() => setStatusFilter(statusFilter === 'pending' ? 'all' : 'pending')}>
-          <div style={{ fontSize: 13, fontWeight: 600, color: '#92400E' }}>Chờ phản hồi</div>
-          <div style={{ fontSize: 30, fontWeight: 800, color: '#D97706', margin: '6px 0 4px', lineHeight: 1.1 }}>{stats.pending}</div>
-          <div style={{ fontSize: 12, color: '#B45309' }}>Chưa bấm xác nhận bảng công</div>
-        </div>
+        <button type="button" className={'pp-kpi-card pp-kpi-top-amber' + (statusFilter === 'pending' ? ' is-active' : '')}
+          onClick={() => setFilter(statusFilter === 'pending' ? 'all' : 'pending')}>
+          <div className="pp-kpi-row">
+            <span className="pp-kpi-label">Chờ phản hồi</span>
+            <span className="pp-kpi-ic is-amber">⏳</span>
+          </div>
+          <div className="pp-kpi-val-row">
+            <strong>{stats.pending}</strong>
+            {notSent > 0 && <span className="pp-kpi-chip is-amber">{notSent} chưa gửi</span>}
+          </div>
+          <div className="al-kpi-sub">{pendingSent} đã gửi, chưa bấm xác nhận</div>
+        </button>
 
-        <div style={{ background: '#EFF6FF', border: '1px solid #BFDBFE', borderRadius: 16, padding: '16px 20px' }}>
-          <div style={{ fontSize: 13, fontWeight: 600, color: '#1E40AF' }}>Đồng bộ điểm danh CMS</div>
-          <div style={{ fontSize: 13, fontWeight: 600, color: '#1D4ED8', margin: '10px 0 8px' }}>{cmsSyncedAt}</div>
-          <button type="button" className="btn btn-sm" style={{ background: '#FFFFFF', borderColor: '#BFDBFE', color: '#1D4ED8' }} onClick={handleCmsSync}>
-            ↻ Đồng bộ ngay từ CMS
+        <div className="pp-kpi-card pp-kpi-top-teal">
+          <div className="pp-kpi-row">
+            <span className="pp-kpi-label">Đồng bộ điểm danh CMS</span>
+            <span className="pp-kpi-ic is-teal">↻</span>
+          </div>
+          <div className="al-kpi-sub">{cmsSyncedAt}</div>
+          <button type="button" className="pp-outline-btn" style={{ alignSelf: 'flex-start' }} onClick={handleCmsSync}>
+            Đồng bộ ngay từ CMS
           </button>
         </div>
       </div>
 
-      {/* Thanh lọc 1 hàng gọn gàng: Search + Dropdown Khối + Trạng thái + Kỳ công */}
-      <div className="card" style={{ padding: '14px 18px', borderRadius: 16 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-          <input type="search" value={q} onChange={(e) => setQ(e.target.value)}
-            placeholder="Tìm theo tên nhân sự, mã NV/GV, phòng ban..."
-            style={{ flex: 1, minWidth: 240, maxWidth: 400, padding: '8px 14px', borderRadius: 10, border: '1px solid #E2E8F0', fontSize: 13.5 }} />
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            <select value={depFilter} onChange={(e) => { setDepFilter(e.target.value); setPage(1); }}
-              style={{ width: 'auto', padding: '7px 14px', borderRadius: 10, border: '1px solid #E2E8F0', fontSize: 13, background: '#FFFFFF' }}>
+      {/* 3. Bộ lọc */}
+      <div className="pp-filter-bar">
+        <div className="pp-pills">
+          {pills.map(([k, label, n]) => (
+            <button key={k} type="button" className={'pp-f-pill' + (statusFilter === k ? ' active' : '')} onClick={() => setFilter(k)}>
+              {label} ({n})
+            </button>
+          ))}
+        </div>
+        <div className="pp-search-right">
+          <label className="pp-search-box">
+            <span>⌕</span>
+            <input type="search" value={q} onChange={(e) => { setQ(e.target.value);}} placeholder="Tìm tên, mã NV/GV, phòng ban…" />
+          </label>
+          <div className="pp-pills">
+            <select value={depFilter} onChange={(e) => { setDepFilter(e.target.value);}}>
               <option value="all">Phòng ban: Tất cả</option>
               {depOptions.map((d) => <option key={d} value={d}>{d}</option>)}
             </select>
-            <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}
-              style={{ width: 'auto', padding: '7px 14px', borderRadius: 10, border: '1px solid #E2E8F0', fontSize: 13, background: '#FFFFFF' }}>
-              <option value="all">Trạng thái: Tất cả</option>
-              <option value="disputed">Báo sai sót ({stats.disputed})</option>
-              <option value="pending">Chờ phản hồi ({stats.pending})</option>
-              <option value="confirmed">Đã xác nhận đúng</option>
-              <option value="auto_confirmed">Tự động xác nhận</option>
-            </select>
-            <select value={month} onChange={(e) => { setWorkMonth(e.target.value.split('/').reverse().join('-')); setPage(1); }}
-              style={{ width: 'auto', padding: '7px 14px', borderRadius: 10, border: '1px solid #E2E8F0', fontWeight: 600, fontSize: 13, background: '#FFFFFF' }}>
+            <select value={month} onChange={(e) => { setWorkMonth(e.target.value.split('/').reverse().join('-'));}}>
               {Array.from({ length: 72 }, (_, i) => {
                 const d = new Date(new Date().getFullYear(), new Date().getMonth() - i, 1);
                 const val = `${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
@@ -322,91 +356,81 @@ export default function AttendanceLockView({ onNavigate, workMonth, setWorkMonth
         </div>
       </div>
 
-      {/* Bảng xác nhận công + Nút Gửi nhắc / Mở khóa gọn góc phải header bảng */}
-      <div className="card" style={{ borderRadius: 16, overflow: 'hidden' }}>
-        <div className="card-head" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '14px 18px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <h3 style={{ margin: 0 }}>Bảng xác nhận công tháng {month}</h3>
-            <span className="sub">{filtered.length} nhân sự</span>
+      {/* 4. Bảng */}
+      <div className="pp-card">
+        <div className="pp-card-head">
+          <div style={{ display: 'flex', alignItems: 'baseline', gap: 10 }}>
+            <h3>Bảng xác nhận công tháng {month}</h3>
+            <span>{filtered.length} nhân sự</span>
           </div>
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-            {periodConfirming && stats.pending > 0 && (
-              <button type="button" className="btn btn-sm" disabled={!period?.deliveryEnabled} onClick={handleRemindPending}>
-                Gửi nhắc chưa xác nhận ({stats.pending})
+          <div style={{ display: 'flex', gap: 8 }}>
+            {periodConfirming && pendingSent > 0 && (
+              <button type="button" className="pp-outline-btn" disabled={!period?.deliveryEnabled} onClick={handleRemindPending}>
+                Gửi nhắc chưa xác nhận ({pendingSent})
               </button>
             )}
             {periodLocked && canLock && (
-              <button type="button" className="btn btn-sm" onClick={() => setUnlockModal(true)}>
-                🔓 Mở khóa bảng công
-              </button>
+              <button type="button" className="pp-outline-btn" onClick={() => setUnlockModal(true)}>🔓 Mở khóa bảng công</button>
             )}
             {periodLocked && !canLock && (
-              <button type="button" className="btn btn-sm" onClick={async () => {
-                const reason = (await uiPrompt(`Nhập lý do đề nghị TPNS mở khóa bảng công tháng ${month}`))?.trim();
-                if (reason) flash(`Đã gửi yêu cầu mở khóa bảng công tháng ${month} tới TPNS (Lý do: ${reason}).`);
-              }}>
-                📩 Yêu cầu TPNS mở khóa
+              <button type="button" className="pp-outline-btn" onClick={requestUnlock}>
+                {period?.unlockRequested ? '📩 Gửi lại yêu cầu mở khóa' : '📩 Yêu cầu TPNS mở khóa'}
               </button>
             )}
           </div>
         </div>
-        <div className="tbl-wrap">
-          <table className="tbl hb-grid-tbl">
+        <div className="pp-grid" style={{ border: 'none', borderRadius: 0, boxShadow: 'none' }}>
+          <table className="al-tbl">
+            <colgroup>
+              <col style={{ width: 96 }} /><col style={{ width: '22%' }} /><col />
+              <col style={{ width: 150 }} /><col style={{ width: 130 }} /><col style={{ width: 130 }} />
+            </colgroup>
             <thead>
               <tr>
                 <th>Mã NV/GV</th>
-                <th>Họ tên & Khối</th>
+                <th>Họ tên &amp; Khối</th>
                 <th>Tóm tắt công tháng</th>
-                <th>Trạng thái xác nhận</th>
-                <th>Cập nhật lần cuối</th>
-                <th style={{ textAlign: 'right' }}>Thao tác</th>
+                <th>Trạng thái</th>
+                <th>Cập nhật</th>
+                <th className="al-act">Thao tác</th>
               </tr>
             </thead>
             <tbody>
-              {filtered.slice((Math.min(page, Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))) - 1) * PAGE_SIZE, Math.min(page, Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))) * PAGE_SIZE).map((r) => {
+              {pageRows.length === 0 && (
+                <tr><td colSpan={6}><p className="pp-empty">Không có nhân sự phù hợp bộ lọc.</p></td></tr>
+              )}
+              {pageRows.map((r) => {
                 const effStatus = (!r.sent && r.status === 'pending') ? 'not_sent' : r.status;
                 const st = STATUS_META[effStatus] || STATUS_META.pending;
+                const sub = `${r.group === 'teacher' ? 'Khối Giảng viên' : 'Khối Hành chính'} · ${r.dep}`;
                 return (
                   <tr key={r.id}>
-                    <td className="mono" style={{ fontWeight: 600 }}>{r.code}</td>
+                    <td style={{ fontWeight: 600, fontFamily: 'ui-monospace,monospace', fontSize: 12.5 }}>{r.code}</td>
                     <td>
-                      <div style={{ fontWeight: 600 }}>{r.name}</div>
-                      <div className="muted" style={{ fontSize: 12 }}>
-                        {r.group === 'teacher' ? 'Khối Giảng viên' : 'Khối Hành chính'} · {r.dep}
-                      </div>
+                      <span className="al-clip al-name" title={r.name}>{r.name}</span>
+                      <small className="al-clip" title={sub}>{sub}</small>
                     </td>
                     <td>
-                      <div style={{ fontWeight: 500 }}>{r.summary}</div>
-                      {r.error && <div style={{color:'#b45309'}}>{r.error}</div>}
-                      {r.replyBy && r.status==='pending' && <small>Hạn {r.replyBy}</small>}
-                      {r.status === 'disputed' && r.note && (
-                        <div style={{ fontSize: 12, color: '#DC2626', marginTop: 2 }}>{r.note}</div>
-                      )}
+                      <span className="al-clip" title={r.summary}>{r.summary}</span>
+                      {r.error && <small style={{ color: '#B45309' }}>{r.error}</small>}
+                      {r.replyBy && r.status === 'pending' && r.sent && <small>Hạn phản hồi {r.replyBy}</small>}
+                      {r.status === 'disputed' && r.note && <small className="al-clip pp-red" title={r.note}>{r.note}</small>}
                     </td>
-                    <td>
-                      <span style={{ display: 'inline-block', padding: '4px 10px', borderRadius: 999, fontSize: 12, fontWeight: 600, background: st.bg, color: st.fg }}>
-                        {st.label}
-                      </span>
-                    </td>
-                    <td className="muted" style={{ fontSize: 12.5 }}>{periodDraft ? '—' : r.updatedAt}</td>
-                    <td style={{ textAlign: 'right' }}>
+                    <td><span className="pp-st-badge" style={{ background: st.bg, color: st.fg }}>{st.label}</span></td>
+                    <td style={{ color: '#64748B', fontSize: 12.5 }}>{periodDraft ? '—' : r.updatedAt}</td>
+                    <td className="al-act">
                       {r.status === 'disputed' ? (
-                        <button type="button" className="btn btn-primary btn-sm"
-                          onClick={() => { setResolveTarget(r); setResolveNote(''); }}>
-                          Xử lý
-                        </button>
+                        <button type="button" className="al-btn-sm is-main" onClick={() => { setResolveTarget(r); setResolveNote(''); }}>Xử lý</button>
                       ) : periodConfirming && r.status === 'pending' ? (
-                        <button type="button" className="btn btn-sm" disabled={!r.sent} onClick={async () => { const reason = await uiPrompt('Lý do xác nhận hộ'); if (reason?.trim()) resolveDispute(r.id, reason.trim()); }}>
+                        <button type="button" className="al-btn-sm" disabled={!r.sent}
+                          title={!r.sent ? 'Phải gửi bảng công trước khi xác nhận hộ' : undefined}
+                          onClick={async () => { const reason = await uiPrompt('Lý do xác nhận hộ'); if (reason?.trim()) resolveDispute(r.id, reason.trim()); }}>
                           Xác nhận hộ
                         </button>
                       ) : (r.status === 'confirmed' || r.status === 'auto_confirmed') ? (
-                        <button type="button" className="btn btn-sm"
-                          style={{ background: r.note ? '#EEF2FF' : '#F8FAFC', color: r.note ? '#4F46E5' : '#475569', borderColor: r.note ? '#C7D2FE' : '#E2E8F0' }}
-                          onClick={() => setLogTarget(r)}>
-                          Xem lịch sử
-                        </button>
+                        <button type="button" className="al-btn-sm" onClick={() => setLogTarget(r)}>Xem lịch sử</button>
                       ) : (
-                        <span className="muted" style={{ fontSize: 12 }}>—</span>
+                        <span style={{ color: '#94A3B8' }}>—</span>
                       )}
                     </td>
                   </tr>
@@ -415,151 +439,103 @@ export default function AttendanceLockView({ onNavigate, workMonth, setWorkMonth
             </tbody>
           </table>
         </div>
-        <PaginationBar page={page} pageSize={PAGE_SIZE} total={filtered.length} onChange={setPage} unit="nhân sự" />
+        <Pager {...pg} unit="nhân sự" />
       </div>
 
       {resolveTarget && (
-        <div className="overlay" onClick={() => setResolveTarget(null)}>
-          <div className="modal" style={{ maxWidth: 540, borderRadius: 18, overflow: 'hidden' }} onClick={(e) => e.stopPropagation()}>
-            <div style={{ padding: '18px 22px', borderBottom: '1px solid #E2E8F0', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
-              <div>
-                <h3 style={{ margin: 0, fontSize: 17, fontWeight: 700, color: '#0F172A' }}>Xử lý khiếu nại công</h3>
-                <div className="muted" style={{ fontSize: 13, marginTop: 3 }}>
-                  {resolveTarget.name} · {resolveTarget.code} · {resolveTarget.dep}
-                </div>
-              </div>
-              <button type="button" className="icon-btn" onClick={() => setResolveTarget(null)}
-                style={{ width: 32, height: 32, borderRadius: 8, border: 'none', background: '#F1F5F9', cursor: 'pointer', flexShrink: 0 }}>✕</button>
+        <Modal onClose={() => setResolveTarget(null)} maxWidth={540}>
+          <div className="al-modal-head">
+            <div>
+              <h3>Xử lý khiếu nại công</h3>
+              <div className="al-meta">{resolveTarget.name} · {resolveTarget.code} · {resolveTarget.dep}</div>
             </div>
-            <div style={{ padding: '18px 22px', display: 'flex', flexDirection: 'column', gap: 14 }}>
-              <div style={{ background: '#FEF2F2', border: '1px solid #FECACA', borderRadius: 12, padding: '12px 14px' }}>
-                <div style={{ fontSize: 11.5, fontWeight: 700, color: '#991B1B', textTransform: 'uppercase', marginBottom: 4 }}>
-                  Nội dung nhân sự báo sai sót ({resolveTarget.updatedAt})
-                </div>
-                <div style={{ fontSize: 13.5, color: '#7F1D1D', lineHeight: 1.5 }}>
-                  {resolveTarget.note || 'Không có ghi chú chi tiết.'}
-                </div>
-              </div>
-              <div>
-                <label style={{ display: 'block', fontSize: 13, fontWeight: 600, color: '#334155', marginBottom: 6 }}>
-                  Ghi chú xử lý của HR <span style={{ color: '#DC2626' }}>*</span>
-                </label>
-                <textarea rows={3} value={resolveNote} onChange={(e) => setResolveNote(e.target.value)}
-                  placeholder="VD: Đã đối chiếu CMS và bổ sung 1 buổi dạy bù lớp HSK 4 ngày 10/12 (hoặc lý do từ chối)..."
-                  style={{ width: '100%', borderRadius: 10, padding: '10px 12px', border: '1px solid #CBD5E1', fontSize: 13.5, boxSizing: 'border-box' }} />
-              </div>
+            <button type="button" className="al-x" onClick={() => setResolveTarget(null)} aria-label="Đóng">✕</button>
+          </div>
+          <div className="al-modal-body">
+            <div className="al-box is-red">
+              <div className="al-box-k">Nội dung nhân sự báo sai sót ({resolveTarget.updatedAt})</div>
+              {resolveTarget.note || 'Không có ghi chú chi tiết.'}
             </div>
-            <div style={{ padding: '14px 22px', borderTop: '1px solid #E2E8F0', background: '#F8FAFC', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-              <button type="button" className="btn" onClick={() => setResolveTarget(null)}>Hủy</button>
-              <div style={{ display: 'flex', gap: 8 }}>
-                <button type="button" className="btn"
-                  style={{ background: '#FEF2F2', color: '#DC2626', borderColor: '#FECACA', fontWeight: 600 }}
-                  onClick={() => {
-                    if (!resolveNote.trim()) { flash('Vui lòng nhập lý do từ chối khiếu nại.'); return; }
-                    resolveDispute(resolveTarget.id, `[Từ chối khiếu nại] ${resolveNote.trim()}`);
-                  }}>
-                  Từ chối khiếu nại
-                </button>
-                <button type="button" className="btn btn-primary"
-                  onClick={() => {
-                    if (!resolveNote.trim()) { flash('Vui lòng nhập ghi chú xử lý trước khi chốt.'); return; }
-                    resolveDispute(resolveTarget.id, `[Đối soát lại] ${resolveNote.trim()}`);
-                  }}>
-                  Yêu cầu đối soát lại
-                </button>
-              </div>
+            <div>
+              <label className="al-label">Ghi chú xử lý của HR <em>*</em></label>
+              <textarea className="al-textarea" rows={3} value={resolveNote} onChange={(e) => setResolveNote(e.target.value)}
+                placeholder="VD: Đã đối chiếu CMS và bổ sung 1 buổi dạy bù lớp HSK 4 ngày 10/12 (hoặc lý do từ chối)…" />
             </div>
           </div>
-        </div>
+          <div className="al-modal-foot">
+            <button type="button" className="pp-outline-btn" onClick={() => setResolveTarget(null)}>Hủy</button>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button type="button" className="al-btn-danger" onClick={() => {
+                if (!resolveNote.trim()) { flash('Vui lòng nhập lý do từ chối khiếu nại.'); return; }
+                resolveDispute(resolveTarget.id, `[Từ chối khiếu nại] ${resolveNote.trim()}`);
+              }}>Từ chối khiếu nại</button>
+              <button type="button" className="pp-main" onClick={() => {
+                if (!resolveNote.trim()) { flash('Vui lòng nhập ghi chú xử lý trước khi chốt.'); return; }
+                resolveDispute(resolveTarget.id, `[Đối soát lại] ${resolveNote.trim()}`);
+              }}>Yêu cầu đối soát lại</button>
+            </div>
+          </div>
+        </Modal>
       )}
 
       {logTarget && (
-        <div className="overlay" onClick={() => setLogTarget(null)}>
-          <div className="modal" style={{ maxWidth: 540, borderRadius: 18, overflow: 'hidden' }} onClick={(e) => e.stopPropagation()}>
-            <div style={{ padding: '18px 22px', borderBottom: '1px solid #E2E8F0', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
-              <div>
-                <h3 style={{ margin: 0, fontSize: 17, fontWeight: 700, color: '#0F172A' }}>Lịch sử đối soát &amp; chốt công</h3>
-                <div className="muted" style={{ fontSize: 13, marginTop: 3 }}>
-                  {logTarget.name} · {logTarget.code} · Tháng {month}
-                </div>
-              </div>
-              <button type="button" className="icon-btn" onClick={() => setLogTarget(null)}
-                style={{ width: 32, height: 32, borderRadius: 8, border: 'none', background: '#F1F5F9', cursor: 'pointer', flexShrink: 0 }}>✕</button>
+        <Modal onClose={() => setLogTarget(null)} maxWidth={540}>
+          <div className="al-modal-head">
+            <div>
+              <h3>Lịch sử đối soát &amp; chốt công</h3>
+              <div className="al-meta">{logTarget.name} · {logTarget.code} · Tháng {month}</div>
             </div>
-            <div style={{ padding: '18px 22px', display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: '#F8FAFC', borderRadius: 12, padding: '10px 14px', border: '1px solid #E2E8F0' }}>
-                <div>
-                  <div className="muted" style={{ fontSize: 11.5 }}>Tóm tắt công tháng</div>
-                  <div style={{ fontWeight: 600, fontSize: 13.5, marginTop: 2 }}>{logTarget.summary}</div>
-                </div>
-                <span style={{ padding: '4px 10px', borderRadius: 999, fontSize: 12, fontWeight: 600, background: '#ECFDF5', color: '#059669' }}>
-                  {(STATUS_META[logTarget.status] || STATUS_META.confirmed).label}
-                </span>
-              </div>
-
-              <div style={{ fontSize: 12, fontWeight: 700, color: '#64748B', textTransform: 'uppercase', marginTop: 4 }}>
-                Nhật ký xử lý
-              </div>
-              {logTarget.note ? (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                  {logTarget.note.split('\n').filter(Boolean).map((line, i) => {
-                    const isHr = line.startsWith('[HR');
-                    const isReject = line.includes('[Từ chối khiếu nại]');
-                    return (
-                      <div key={i} style={{
-                        padding: '10px 12px', borderRadius: 10, fontSize: 13, lineHeight: 1.5,
-                        background: isReject ? '#FFF7ED' : isHr ? '#EEF2FF' : '#FEF2F2',
-                        border: `1px solid ${isReject ? '#FED7AA' : isHr ? '#C7D2FE' : '#FECACA'}`,
-                        color: isReject ? '#9A3412' : isHr ? '#312E81' : '#7F1D1D',
-                      }}>
-                        {line}
-                      </div>
-                    );
-                  })}
-                </div>
-              ) : (
-                <div style={{ padding: '12px 14px', borderRadius: 10, background: '#F8FAFC', border: '1px solid #E2E8F0', fontSize: 13, color: '#475569' }}>
-                  Nhân sự đã tự xác nhận bảng công đúng lúc <strong>{logTarget.updatedAt}</strong> (không có khiếu nại phát sinh).
-                </div>
-              )}
-            </div>
-            <div style={{ padding: '14px 22px', borderTop: '1px solid #E2E8F0', background: '#F8FAFC', display: 'flex', justifyContent: 'flex-end' }}>
-              <button type="button" className="btn btn-primary" onClick={() => setLogTarget(null)}>Đóng</button>
-            </div>
+            <button type="button" className="al-x" onClick={() => setLogTarget(null)} aria-label="Đóng">✕</button>
           </div>
-        </div>
+          <div className="al-modal-body">
+            <div className="al-box is-emerald" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+              <div>
+                <div className="al-box-k">Tóm tắt công tháng</div>
+                <b>{logTarget.summary}</b>
+              </div>
+              <span className="pp-st-badge" style={{ background: '#DCFCE7', color: '#005F49' }}>
+                {(STATUS_META[logTarget.status] || STATUS_META.confirmed).label}
+              </span>
+            </div>
+            <div className="al-box-k" style={{ color: '#64748B' }}>Nhật ký xử lý</div>
+            {logTarget.note ? logTarget.note.split('\n').filter(Boolean).map((line, i) => {
+              const cls = line.includes('[Từ chối khiếu nại]') ? 'is-orange' : line.startsWith('[HR') ? 'is-emerald' : 'is-red';
+              return <div key={i} className={'al-box ' + cls}>{line}</div>;
+            }) : (
+              <div className="al-box">Nhân sự đã tự xác nhận bảng công đúng lúc <b>{logTarget.updatedAt}</b> (không có khiếu nại phát sinh).</div>
+            )}
+          </div>
+          <div className="al-modal-foot" style={{ justifyContent: 'flex-end' }}>
+            <button type="button" className="pp-main" onClick={() => setLogTarget(null)}>Đóng</button>
+          </div>
+        </Modal>
       )}
 
       {unlockModal && (
-        <div className="overlay" onClick={() => setUnlockModal(false)}>
-          <div className="modal" style={{ maxWidth: 480, borderRadius: 18, overflow: 'hidden' }} onClick={(e) => e.stopPropagation()}>
-            <div style={{ padding: '18px 22px', borderBottom: '1px solid #E2E8F0', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
-              <div>
-                <h3 style={{ margin: 0, fontSize: 17, fontWeight: 700, color: '#0F172A' }}>Mở khóa bảng công tháng {month}</h3>
-                <div className="muted" style={{ fontSize: 13, marginTop: 3 }}>
-                  Kỳ công sẽ quay lại Bước 2 để chỉnh sửa và khóa lại
-                </div>
-              </div>
-              <button type="button" className="icon-btn" onClick={() => setUnlockModal(false)}
-                style={{ width: 32, height: 32, borderRadius: 8, border: 'none', background: '#F1F5F9', cursor: 'pointer', flexShrink: 0 }}>✕</button>
+        <Modal onClose={() => setUnlockModal(false)} maxWidth={480}>
+          <div className="al-modal-head">
+            <div>
+              <h3>Mở khóa bảng công tháng {month}</h3>
+              <div className="al-meta">Kỳ công sẽ quay lại Bước 2 để chỉnh sửa và khóa lại</div>
             </div>
-            <div style={{ padding: '18px 22px', display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <label style={{ display: 'block', fontSize: 13, fontWeight: 600, color: '#334155' }}>
-                Lý do mở khóa <span style={{ color: '#DC2626' }}>*</span>
-              </label>
-              <textarea rows={3} value={unlockReason} onChange={(e) => setUnlockReason(e.target.value)}
-                placeholder="VD: Bổ sung 1 buổi dạy bù cho Giảng viên hoặc cập nhật đơn nghỉ phép..."
-                style={{ width: '100%', borderRadius: 10, padding: '10px 12px', border: '1px solid #CBD5E1', fontSize: 13.5, boxSizing: 'border-box' }} />
-              <div className="muted" style={{ fontSize: 12 }}>
-                Hệ thống sẽ lưu lại người mở khóa, thời gian và lý do để kiểm toán.
-              </div>
-            </div>
-            <div style={{ padding: '14px 22px', borderTop: '1px solid #E2E8F0', background: '#F8FAFC', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <button type="button" className="btn" onClick={() => setUnlockModal(false)}>Hủy</button>
-              <button type="button" className="btn btn-primary" onClick={handleUnlock}>Xác nhận mở khóa</button>
-            </div>
+            <button type="button" className="al-x" onClick={() => setUnlockModal(false)} aria-label="Đóng">✕</button>
           </div>
-        </div>
+          <div className="al-modal-body">
+            {period?.unlockRequested && (
+              <div className="al-note-amber">📩 Yêu cầu từ HCNS:{'\n'}{period.unlockRequestLog}</div>
+            )}
+            <div>
+              <label className="al-label">Lý do mở khóa <em>*</em></label>
+              <textarea className="al-textarea" rows={3} value={unlockReason} onChange={(e) => setUnlockReason(e.target.value)}
+                placeholder="VD: Bổ sung 1 buổi dạy bù cho Giảng viên hoặc cập nhật đơn nghỉ phép…" />
+            </div>
+            <div className="al-meta">Hệ thống lưu lại người mở khóa, thời gian và lý do để kiểm toán.</div>
+          </div>
+          <div className="al-modal-foot">
+            <button type="button" className="pp-outline-btn" onClick={() => setUnlockModal(false)}>Hủy</button>
+            <button type="button" className="pp-main" onClick={handleUnlock} disabled={!unlockReason.trim()}>Xác nhận mở khóa</button>
+          </div>
+        </Modal>
       )}
     </div>
   );

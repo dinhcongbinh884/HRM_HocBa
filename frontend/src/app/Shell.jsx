@@ -12,7 +12,7 @@ import brandLogo from '../assets/hocba-logo-official.png';
    thường mới thấy "Hồ sơ của tôi". */
 const NAV = [
   { sec: 'Tổng quan', items: [
-    { id: 'dashboard', label: 'Dashboard', icon: 'grid', need: 'manage' },
+    { id: 'dashboard', label: 'Tổng quan', icon: 'grid', need: 'manage' },
   ]},
   { sec: 'Quản lý Công & Lương', need: 'workflows', items: [
     { id: 'attendance', label: 'Chấm công', icon: 'clock', need: 'attendanceManage' },
@@ -50,7 +50,7 @@ const NAV = [
   { sec: 'Cá nhân', need: 'personalAny', items: [
     { id: 'myAttendance', label: 'Chấm công của tôi', icon: 'clock', need: 'personalManage' },
     { id: 'attendance', label: 'Chấm công', icon: 'clock', need: 'attendanceSelf' },
-    { id: 'payroll', label: 'Phiếu lương cá nhân', icon: 'wallet', need: 'payrollSelf' },
+    { id: 'payroll', label: 'Phiếu lương của tôi', icon: 'wallet', need: 'payrollSelf' },
     // Nghỉ phép cá nhân của nhân viên/Trưởng phòng. Tài khoản vai trò thuần
     // (Admin/HR/Giáo vụ) thấy Nghỉ phép ở mục Quản lý nhân sự (need:manage);
     // component TimeOff tự bổ sung tab Chờ duyệt/Đơn đã duyệt theo data.isOfficer.
@@ -99,7 +99,7 @@ export function visibleNav(me) {
     .map((g) => {
       const items = g.items
         .filter((it) => allow(it.need, me))
-        .map((it) => it.id === 'payroll' && (w?.payroll || 'self') === 'self' ? { ...it, label: 'Phiếu lương cá nhân' } : it);
+        .map((it) => it.id === 'payroll' && (w?.payroll || 'self') === 'self' ? { ...it, label: 'Phiếu lương của tôi' } : it);
       let sec = g.sec;
       if (g.sec === 'Quản lý Công & Lương') {
         if (w?.attendance === 'teachers') sec = 'Chấm công giảng viên';
@@ -119,13 +119,13 @@ export function allowedViews(me) {
 export const defaultView = (me) => (me && me.canManage ? 'dashboard' : 'profile');
 
 export const PAGE_META = {
-  dashboard: { t: 'Dashboard nhân sự', c: 'Tổng quan' },
+  dashboard: { t: 'Tổng quan nhân sự', c: 'Tổng quan' },
   employees: { t: 'Nhân viên', c: 'Quản lý nhân sự / Hồ sơ' },
   onboarding: { t: 'Nhận việc', c: 'Quản lý nhân sự / Onboarding' },
-  attendance: { t: 'Chấm công', c: 'Quản lý nhân sự / Attendance' },
+  attendance: { t: 'Chấm công', c: 'Quản lý Công & Lương / Bảng công' },
   timeoff: { t: 'Nghỉ phép', c: 'Cá nhân / Nghỉ phép' },
   offboarding: { t: 'Nghỉ việc', c: 'Nhân sự / Offboarding' },
-  payroll: { t: 'Bảng lương', c: 'Quản lý nhân sự / Payroll' },
+  payroll: { t: 'Bảng lương', c: 'Quản lý Công & Lương / Kỳ lương' },
   finance: { t: 'Tài chính — Dòng tiền', c: 'Tài chính / Quản lý dòng tiền' },
   reviews: { t: 'Đánh giá nhân viên', c: 'Quản lý nhân sự / Đánh giá định kỳ' },
   recruitment: { t: 'Tuyển dụng', c: 'Quản lý nhân sự / Recruitment' },
@@ -141,7 +141,7 @@ export const PAGE_META = {
   service: { t: 'Yêu cầu dịch vụ nhân sự', c: 'Nhân sự / Yêu cầu & Góp ý' },
   reviewsConfig: { t: 'Cấu hình đánh giá', c: 'Hệ thống / Đánh giá định kỳ' },
   timeoffConfig: { t: 'Cấu hình nghỉ phép', c: 'Hệ thống / Time Off' },
-  attendanceConfig: { t: 'Cấu hình chấm công', c: 'Hệ thống / Attendance' },
+  attendanceConfig: { t: 'Cấu hình chấm công', c: 'Quản lý Công & Lương / Cấu hình' },
 };
 
 /* Đăng xuất phiên Odoo rồi quay lại SPA (SPA sẽ hiện màn đăng nhập).

@@ -93,6 +93,36 @@ class TestAttendanceApi(TransactionCase):
         # count — a shared dev DB may hold other check-ins for the same day).
         self.assertIn(self.emp.id, [r['empId'] for r in data['rows']])
 
+    def _a_workday(self):
+        import datetime
+        d = datetime.date(2026, 12, 14)
+        while not self.policy.is_workday(d):
+            d += datetime.timedelta(days=1)
+        return d
+
+    def test_day_table_lists_absent_employees_on_workday(self):
+        day = self._a_workday()
+        data = _att_day_table(self.env(user=self.hr_user), str(day))
+        self.assertTrue(data['isWorkday'])
+        absent = {r['empId']: r for r in data['absentRows']}
+        self.assertIn(self.emp.id, absent)
+        self.assertEqual(absent[self.emp.id]['statusKey'], 'absent')
+        self.assertIsNone(absent[self.emp.id]['checkIn'])
+        self.assertEqual(data['counts']['missing'],
+                         sum(1 for r in data['absentRows'] if not r['onLeave']))
+        self.assertNotIn(self.emp.id, [r['empId'] for r in data['rows']])
+
+    def test_day_table_checked_in_not_absent(self):
+        self._checkin(self.emp)
+        today = fields.Date.context_today(self.hr_user)
+        data = _att_day_table(self.env(user=self.hr_user), str(today))
+        self.assertNotIn(self.emp.id, [r['empId'] for r in data['absentRows']])
+
+    def test_day_table_employee_gets_no_absent_rows(self):
+        day = self._a_workday()
+        data = _att_day_table(self.env(user=self.emp_user), str(day))
+        self.assertEqual(data['absentRows'], [])
+
     def test_day_table_employee_sees_only_own(self):
         other = self.env['hr.employee'].create({
             'name': 'Other', 'x_employment_status': 'official',

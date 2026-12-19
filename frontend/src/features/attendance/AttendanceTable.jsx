@@ -3,6 +3,7 @@ import { useState, useEffect } from 'react';
 import Avatar from '../../components/Avatar';
 import Badge from '../../components/Badge';
 import Icon from '../../components/Icon';
+import Pager, { usePaged } from '../../components/Pager';
 import { LoadingState, ErrorState, EmptyState } from '../../components/states';
 import { fetchAttendanceDay } from '../../api/attendance';
 import { fmtTime, attStatus, today as todayStr, fmtCredit } from './util';
@@ -35,14 +36,15 @@ export default function AttendanceTable({ search }) {
   };
   useEffect(load, [date]);
 
-  if (err) return <ErrorState message={err} onRetry={load} />;
-  if (!data) return <LoadingState label="Đang tải bảng chấm công…" />;
-
-  const rows = data.rows.filter((r) => {
+  const rows = (data?.rows || []).filter((r) => {
     if (!search) return true;
     const q = search.toLowerCase();
     return (r.name || '').toLowerCase().includes(q) || (r.code || '').toLowerCase().includes(q);
   });
+  const pg = usePaged(rows, JSON.stringify([date, search]));
+
+  if (err) return <ErrorState message={err} onRetry={load} />;
+  if (!data) return <LoadingState label="Đang tải bảng chấm công…" />;
 
   return (
     <div>
@@ -67,7 +69,7 @@ export default function AttendanceTable({ search }) {
               <th>Trạng thái</th><th></th>
             </tr></thead>
             <tbody>
-              {rows.map((r) => {
+              {pg.pageItems.map((r) => {
                 const [lbl, kind] = attStatus(r.statusKey);
                 return (
                   <tr key={r.id} onClick={() => setSel(r)}>
@@ -93,6 +95,7 @@ export default function AttendanceTable({ search }) {
             </tbody>
           </table>
         </div>
+        <Pager {...pg} unit="bản ghi" />
         {rows.length === 0 && <EmptyState>Không có bản ghi chấm công cho ngày này.</EmptyState>}
       </div>
 

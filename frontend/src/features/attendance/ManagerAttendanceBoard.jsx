@@ -3,11 +3,13 @@
    default sort by highest total credits, department filter, UTF-8 Excel export & Step 1 Lock CTA. */
 import { useState, useEffect, useMemo } from 'react';
 import Avatar from '../../components/Avatar';
+import Pager, { usePaged } from '../../components/Pager';
 import DateRangePicker from '../../components/DateRangePicker';
 import { LoadingState, ErrorState, EmptyState } from '../../components/states';
 import { fetchManagerSummary } from '../../api/attendance';
 import { currentMonth, firstDayOfMonth, lastDayOfMonth } from './util';
 import EmpAttendanceHistoryDrawer from './EmpAttendanceHistoryDrawer';
+import '../payroll/Period.css';
 
 function CreditPill({ val, bg, fg }) {
   if (!val) return <span style={{ color: '#CBD5E1' }}>—</span>;
@@ -51,8 +53,6 @@ export default function ManagerAttendanceBoard({ search, month, setMonth, onRevi
   const [sortBy, setSortBy] = useState('month_desc');
   const [viewMode, setViewMode] = useState('summary');
   const [localQ, setLocalQ] = useState('');
-  const [page, setPage] = useState(1);
-  const PAGE_SIZE = 20;
   const [data, setData] = useState(null);
   const [err, setErr] = useState(null);
   const [selEmp, setSelEmp] = useState(null);
@@ -63,7 +63,6 @@ export default function ManagerAttendanceBoard({ search, month, setMonth, onRevi
       .then(setData).catch((e) => setErr(e.message));
   };
   useEffect(load, [month, from, to, useRange, role]);
-  useEffect(() => { setPage(1); }, [month, from, to, useRange, role, depFilter, sortBy, localQ, search]);
 
   const departments = useMemo(() => {
     const set = new Set((data?.rows || []).map((r) => r.depName).filter(Boolean));
@@ -99,9 +98,8 @@ export default function ManagerAttendanceBoard({ search, month, setMonth, onRevi
     return { total: rows.length, sumReg: +sumReg.toFixed(1), sumOtCtv: +sumOtCtv.toFixed(1), missingCnt };
   }, [rows]);
 
-  const totalPages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
-  const safePage = Math.min(page, totalPages);
-  const pageRows = rows.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+  const pg = usePaged(rows, JSON.stringify([month, from, to, useRange, role, depFilter, sortBy, localQ, search, issuesOnly]));
+  const pageRows = pg.pageItems;
 
   const exportCsv = () => {
     const header = ['Mã NV/GV', 'Họ tên', 'Phòng ban', 'Công thường', 'Công OT', 'Công CTV', 'Công thiếu', 'Tổng công tháng'];
@@ -136,130 +134,87 @@ export default function ManagerAttendanceBoard({ search, month, setMonth, onRevi
   }, [month]);
 
   return (
-    <div>
-      {/* 4 Pastel KPI Cards */}
-      <div className="hb-lock-kpis">
-        <div className="hb-lock-kpi" style={{ background: '#FFFFFF' }}>
-          <div className="hb-lock-kpi-h">Nhân sự trong kỳ</div>
-          <div className="hb-lock-kpi-v">{kpi.total}</div>
-          <div className="hb-lock-kpi-s">Đang lọc theo vai trò &amp; kỳ công</div>
+    <div className="pp">
+      <div className="pp-banner">
+        <div className="pp-banner-left">
+          <span className="pp-banner-icon is-ok">▦</span>
+          <div>
+            <div className="pp-banner-title">Bảng công toàn công ty · <span className="pp-em">{useRange ? 'Khoảng ngày tùy chọn' : `Tháng ${month.split('-').reverse().join('/')}`}</span></div>
+            <div className="pp-banner-sub">Tổng hợp công thường, OT, CTV và công thiếu của từng nhân sự. Bấm vào dòng để xem lịch sử ngày.</div>
+          </div>
         </div>
-        <div className="hb-lock-kpi" style={{ background: '#F0FDF4', borderColor: '#BBF7D0' }}>
-          <div className="hb-lock-kpi-h" style={{ color: '#166534' }}>Tổng công thường</div>
-          <div className="hb-lock-kpi-v" style={{ color: '#15803D' }}>{kpi.sumReg}</div>
-          <div className="hb-lock-kpi-s" style={{ color: '#15803D' }}>Ngày công đi làm thực tế</div>
-        </div>
-        <div className="hb-lock-kpi" style={{ background: '#EFF6FF', borderColor: '#BFDBFE' }}>
-          <div className="hb-lock-kpi-h" style={{ color: '#1E40AF' }}>Tổng công OT &amp; CTV</div>
-          <div className="hb-lock-kpi-v" style={{ color: '#1D4ED8' }}>{kpi.sumOtCtv}</div>
-          <div className="hb-lock-kpi-s" style={{ color: '#1D4ED8' }}>Làm thêm giờ &amp; ca cộng tác viên</div>
-        </div>
-        <div className="hb-lock-kpi" style={{ background: '#FFFBEB', borderColor: '#FDE68A' }}>
-          <div className="hb-lock-kpi-h" style={{ color: '#92400E' }}>Nhân sự thiếu công</div>
-          <div className="hb-lock-kpi-v" style={{ color: '#D97706' }}>{kpi.missingCnt}</div>
-          <div className="hb-lock-kpi-s" style={{ color: '#B45309' }}>Cần kiểm tra / gửi giải trình</div>
+        <div className="pp-banner-actions">
+          <select aria-label="Kỳ xem" value={useRange ? '__range__' : month}
+            onChange={(e) => {
+              if (e.target.value === '__range__') setUseRange(true);
+              else { setUseRange(false); setMonth(e.target.value); }
+            }}>
+            {MONTH_OPTIONS.map(([val, lbl]) => <option key={val} value={val}>{lbl}</option>)}
+            <option value="__range__">Tùy chọn khoảng ngày…</option>
+          </select>
+          {useRange && <DateRangePicker from={from} to={to} onChange={(f, t) => { setFrom(f); setTo(t); }} />}
+          {onReview && !useRange && <button type="button" className="pp-main" onClick={onReview}>Xác nhận &amp; khóa công →</button>}
         </div>
       </div>
 
-      {/* Unified Soft Filter & Search Card */}
-      <div className="card" style={{ padding: '14px 18px', marginBottom: 16 }}>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <div className="between" style={{ gap: 12, flexWrap: 'wrap' }}>
-            <div style={{ display: 'inline-flex', background: '#F1F5F9', padding: 4, borderRadius: 12, gap: 2 }}>
-              {ROLES.map(([k, lbl]) => (
-                <button key={k} type="button" onClick={() => setRole(k)}
-                  style={{
-                    border: 'none', borderRadius: 9, padding: '6px 14px', fontSize: 13, fontWeight: 600, cursor: 'pointer',
-                    background: role === k ? '#FFFFFF' : 'transparent',
-                    color: role === k ? '#4F46E5' : '#64748B',
-                    boxShadow: role === k ? '0 1px 3px rgba(15,23,42,0.08)' : 'none',
-                  }}>{lbl}</button>
-              ))}
-            </div>
+      <div className="pp-kpi-grid">
+        <div className="pp-kpi-card pp-kpi-top-teal">
+          <div className="pp-kpi-row"><span className="pp-kpi-label">Nhân sự trong kỳ</span><span className="pp-kpi-ic is-teal">👥</span></div>
+          <div className="pp-kpi-val-row"><strong>{kpi.total}</strong><span className="pp-kpi-chip is-teal">Theo bộ lọc</span></div>
+        </div>
+        <div className="pp-kpi-card pp-kpi-top-emerald">
+          <div className="pp-kpi-row"><span className="pp-kpi-label">Tổng công thường</span><span className="pp-kpi-ic is-emerald">✓</span></div>
+          <div className="pp-kpi-val-row"><strong>{kpi.sumReg}</strong><span className="pp-kpi-chip is-emerald">Ngày công</span></div>
+        </div>
+        <div className="pp-kpi-card pp-kpi-top-amber">
+          <div className="pp-kpi-row"><span className="pp-kpi-label">Tổng công OT &amp; CTV</span><span className="pp-kpi-ic is-amber">⏱</span></div>
+          <div className="pp-kpi-val-row"><strong>{kpi.sumOtCtv}</strong><span className="pp-kpi-chip is-amber">Làm thêm</span></div>
+        </div>
+        <div className="pp-kpi-card pp-kpi-top-orange">
+          <div className="pp-kpi-row"><span className="pp-kpi-label">Nhân sự thiếu công</span><span className="pp-kpi-ic is-orange">!</span></div>
+          <div className="pp-kpi-val-row"><strong className={kpi.missingCnt ? 'pp-red' : ''}>{kpi.missingCnt}</strong><span className="pp-kpi-chip is-orange">Cần kiểm tra</span></div>
+        </div>
+      </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              <select aria-label="Kỳ xem" value={useRange ? '__range__' : month}
-                onChange={(e) => {
-                  if (e.target.value === '__range__') setUseRange(true);
-                  else { setUseRange(false); setMonth(e.target.value); }
-                }}
-                style={{
-                  padding: '7px 14px', borderRadius: 12, border: '1px solid #E2E8F0',
-                  background: '#F8FAFC', fontSize: 13, fontWeight: 700, color: '#0F172A', cursor: 'pointer',
-                }}>
-                {MONTH_OPTIONS.map(([val, lbl]) => <option key={val} value={val}>{lbl}</option>)}
-                <option value="__range__">Tùy chọn khoảng ngày…</option>
-              </select>
-              {useRange && (
-                <DateRangePicker from={from} to={to} onChange={(f, t) => { setFrom(f); setTo(t); }} />
-              )}
-            </div>
-          </div>
-
-          <div className="between" style={{ gap: 10, flexWrap: 'wrap', paddingTop: 10, borderTop: '1px solid #F1F5F9' }}>
-            <div style={{ position: 'relative', flex: '1 1 260px', maxWidth: 380 }}>
-              <input
-                type="text"
-                value={localQ}
-                onChange={(e) => setLocalQ(e.target.value)}
-                placeholder="Tìm theo tên nhân sự, mã NV/GV, phòng ban…"
-                style={{ width: '100%', padding: '8px 32px 8px 14px', borderRadius: 10, border: '1px solid #E2E8F0', background: '#F8FAFC', fontSize: 13 }}
-              />
-              {localQ && (
-                <button type="button" onClick={() => setLocalQ('')}
-                  style={{ position: 'absolute', right: 8, top: '50%', transform: 'translateY(-50%)', border: 'none', background: 'transparent', color: '#94A3B8', cursor: 'pointer', fontSize: 15 }}>×</button>
-              )}
-            </div>
-
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              <select value={depFilter} onChange={(e) => setDepFilter(e.target.value)}
-                style={{ padding: '7px 12px', borderRadius: 10, border: '1px solid #E2E8F0', background: '#FFFFFF', fontSize: 13, color: '#334155' }}>
-                <option value="all">Phòng ban: Tất cả</option>
-                {departments.map((d) => <option key={d} value={d}>{d}</option>)}
-              </select>
-
-              <select value={sortBy} onChange={(e) => setSortBy(e.target.value)}
-                style={{ padding: '7px 12px', borderRadius: 10, border: '1px solid #E2E8F0', background: '#FFFFFF', fontSize: 13, color: '#334155' }}>
-                <option value="month_desc">Tổng công cao nhất</option>
-                <option value="name_asc">Tên A → Z</option>
-                <option value="missing_desc">Thiếu công nhiều nhất</option>
-                <option value="ot_desc">Giờ OT nhiều nhất</option>
-              </select>
-            </div>
+      <div className="pp-filter-bar">
+        <div className="pp-pills">
+          {ROLES.map(([k, lbl]) => (
+            <button key={k} type="button" className={'pp-f-pill' + (role === k ? ' active' : '')} onClick={() => setRole(k)}>{lbl}</button>
+          ))}
+        </div>
+        <div className="pp-search-right">
+          <label className="pp-search-box">
+            <span>⌕</span>
+            <input type="search" value={localQ} onChange={(e) => setLocalQ(e.target.value)} placeholder="Tìm tên, mã NV/GV, phòng ban…" />
+          </label>
+          <div className="pp-pills">
+            <select value={depFilter} onChange={(e) => setDepFilter(e.target.value)}>
+              <option value="all">Phòng ban: Tất cả</option>
+              {departments.map((d) => <option key={d} value={d}>{d}</option>)}
+            </select>
+            <select value={sortBy} onChange={(e) => setSortBy(e.target.value)}>
+              <option value="month_desc">Tổng công cao nhất</option>
+              <option value="name_asc">Tên A → Z</option>
+              <option value="missing_desc">Thiếu công nhiều nhất</option>
+              <option value="ot_desc">Giờ OT nhiều nhất</option>
+            </select>
           </div>
         </div>
       </div>
 
-      {!onReview ? null : useRange ? <div className="month-next">Chọn một tháng để gửi xác nhận và khóa công.</div> :
-        <div className="month-next">
-          <span>Đối soát toàn kỳ {month.split('-').reverse().join('/')} trước khi tính lương</span>
-          <button type="button" className="btn btn-primary" onClick={onReview}>Xác nhận và khóa công →</button>
-        </div>}
       {err && <ErrorState message={err} onRetry={load} />}
       {!data && !err && <LoadingState label="Đang tải bảng chấm công…" />}
 
       {data && (
-        <div className="card">
-          <div className="card-head">
-            <div>
+        <div className="pp-card">
+          <div className="pp-card-head">
+            <div style={{ display: 'flex', alignItems: 'baseline', gap: 10 }}>
               <h3>Chi tiết công theo nhân sự</h3>
-              <span className="sub">{rows.length} nhân sự · Bấm vào từng dòng để xem lịch sử ngày</span>
+              <span>{rows.length} nhân sự</span>
             </div>
-            <div style={{ display: 'inline-flex', background: '#F1F5F9', padding: 4, borderRadius: 12, gap: 2 }}>
-              <button type="button" onClick={() => setViewMode('summary')}
-                style={{
-                  border: 'none', borderRadius: 9, padding: '5px 12px', fontSize: 12.5, fontWeight: 600, cursor: 'pointer',
-                  background: viewMode === 'summary' ? '#FFFFFF' : 'transparent',
-                  color: viewMode === 'summary' ? '#4F46E5' : '#64748B',
-                  boxShadow: viewMode === 'summary' ? '0 1px 3px rgba(15,23,42,0.08)' : 'none',
-                }}>Bảng tổng hợp</button>
-              <button type="button" onClick={() => setViewMode('matrix')}
-                style={{
-                  border: 'none', borderRadius: 9, padding: '5px 12px', fontSize: 12.5, fontWeight: 600, cursor: 'pointer',
-                  background: viewMode === 'matrix' ? '#FFFFFF' : 'transparent',
-                  color: viewMode === 'matrix' ? '#4F46E5' : '#64748B',
-                  boxShadow: viewMode === 'matrix' ? '0 1px 3px rgba(15,23,42,0.08)' : 'none',
-                }}>Bảng công {monthDays.length} ngày</button>
+            <div className="pp-seg">
+              <button type="button" className={viewMode === 'summary' ? 'active' : ''} onClick={() => setViewMode('summary')}>Bảng tổng hợp</button>
+              <button type="button" className={viewMode === 'matrix' ? 'active' : ''} onClick={() => setViewMode('matrix')}>Bảng công {monthDays.length} ngày</button>
             </div>
           </div>
           {viewMode === 'matrix' ? (
@@ -292,7 +247,7 @@ export default function ManagerAttendanceBoard({ search, month, setMonth, onRevi
                 <tbody>
                   {pageRows.map((r, idx) => (
                     <tr key={`m-${r.empId}`} style={{ cursor: 'pointer' }} onClick={() => setSelEmp({ emp: r, month })}>
-                      <td style={{ textAlign: 'center', color: '#64748B' }}>{(safePage - 1) * PAGE_SIZE + idx + 1}</td>
+                      <td style={{ textAlign: 'center', color: '#64748B' }}>{pg.offset + idx + 1}</td>
                       <td>
                         <div style={{ fontWeight: 600, color: '#0F172A', whiteSpace: 'nowrap' }}>{r.empName}{r.incomplete>0 && <div style={{fontSize:12,color:'#b45309'}}>Thiếu giờ vào/ra · {r.incomplete} ngày</div>}</div>
                         <div className="muted mono" style={{ fontSize: 11 }}>{r.code}</div>
@@ -355,7 +310,7 @@ export default function ManagerAttendanceBoard({ search, month, setMonth, onRevi
                       </div>
                     </td>
                     <td>
-                      <span style={{ display: 'inline-block', padding: '3px 9px', borderRadius: 8, background: '#F1F5F9', color: '#475569', fontSize: 12, fontWeight: 500 }}>
+                      <span className="pp-tag">
                         {r.depName || 'Chưa phân bổ'}
                       </span>
                     </td>
@@ -371,18 +326,7 @@ export default function ManagerAttendanceBoard({ search, month, setMonth, onRevi
           </div>
           )}
           {rows.length === 0 && <EmptyState>Không có dữ liệu chấm công phù hợp.</EmptyState>}
-          {rows.length > PAGE_SIZE && (
-            <div className="between" style={{ padding: '12px 18px', borderTop: '1px solid #F1F5F9', fontSize: 13 }}>
-              <span className="muted">
-                Hiển thị {(safePage - 1) * PAGE_SIZE + 1}–{Math.min(safePage * PAGE_SIZE, rows.length)} trên {rows.length} nhân sự
-              </span>
-              <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                <button type="button" className="btn btn-sm" disabled={safePage <= 1} onClick={() => setPage(safePage - 1)}>Trước</button>
-                <span style={{ fontWeight: 700, padding: '0 8px', color: '#4F46E5' }}>Trang {safePage} / {totalPages}</span>
-                <button type="button" className="btn btn-sm" disabled={safePage >= totalPages} onClick={() => setPage(safePage + 1)}>Sau</button>
-              </div>
-            </div>
-          )}
+          <Pager {...pg} unit="nhân sự" />
         </div>
       )}
 

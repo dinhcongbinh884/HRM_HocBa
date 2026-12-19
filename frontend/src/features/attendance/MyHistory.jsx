@@ -7,6 +7,7 @@ import { fetchMyHistory } from '../../api/attendance';
 import { fmtDate } from '../../utils/format';
 import { fmtTime, attStatus, currentMonth, fmtCredit, firstDayOfMonth, lastDayOfMonth } from './util';
 import AttendanceDrawer from './AttendanceDrawer';
+import Pager, { usePaged } from '../../components/Pager';
 
 function Sum({ val, lbl, col }) {
   return (
@@ -25,6 +26,7 @@ export default function MyHistory() {
   const [data, setData] = useState(null);
   const [err, setErr] = useState(null);
   const [sel, setSel] = useState(null);
+  const pg = usePaged(data?.rows, JSON.stringify([month, from, to, useRange]));
 
   const load = () => {
     setErr(null); setData(null);
@@ -76,7 +78,7 @@ export default function MyHistory() {
                 <th className="tbl-num">Ngày công</th><th>Trạng thái</th><th></th>
               </tr></thead>
               <tbody>
-                {data.rows.map((r) => {
+                {pg.pageItems.map((r) => {
                   const [lbl, kind] = attStatus(r.statusKey);
                   return (
                     <tr key={r.id} onClick={() => setSel(r)}>
@@ -99,6 +101,7 @@ export default function MyHistory() {
               </tbody>
             </table>
           </div>
+          <Pager {...pg} unit="bản ghi" />
           {data.rows.length === 0 && <EmptyState>Chưa có bản ghi chấm công trong tháng này.</EmptyState>}
         </>
       )}

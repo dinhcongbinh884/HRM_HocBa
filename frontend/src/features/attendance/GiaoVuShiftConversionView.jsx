@@ -3,6 +3,7 @@
 import { useState, useMemo } from 'react';
 import Icon from '../../components/Icon';
 import { uiAlert, uiConfirm } from '../../utils/dialog';
+import Pager, { usePaged } from '../../components/Pager';
 
 const DEMO_CONVERSIONS = [
   { id: 'c1', name: 'Lê Phương Thảo', role: 'Giảng viên', shift: 'Ôn thi HSK 5 cấp tốc (15/12)', hours: 2.0, rate: 1.3, state: 'pending' },
@@ -20,6 +21,7 @@ export default function GiaoVuShiftConversionView() {
     if (roleFilter === 'all') return rows;
     return rows.filter((r) => r.role === roleFilter);
   }, [rows, roleFilter]);
+  const pg = usePaged(filtered, roleFilter);
 
   const stats = useMemo(() => {
     const totalConverted = rows.reduce((s, r) => s + r.hours * r.rate, 0);
@@ -103,7 +105,7 @@ export default function GiaoVuShiftConversionView() {
               </tr>
             </thead>
             <tbody>
-              {filtered.map((r) => (
+              {pg.pageItems.map((r) => (
                 <tr key={r.id}>
                   <td style={{ fontWeight: 600 }}>{r.name}</td>
                   <td><span className={`st-badge ${r.role === 'Giảng viên' ? 'success' : 'neutral'}`}>{r.role}</span></td>
@@ -130,6 +132,7 @@ export default function GiaoVuShiftConversionView() {
             </tbody>
           </table>
         </div>
+        <Pager {...pg} unit="ca" />
       </section>
 
       {/* Bottom Handoff Banner */}

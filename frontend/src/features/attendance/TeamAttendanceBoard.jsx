@@ -2,9 +2,11 @@
    Nối trực tiếp API thật fetchManagerSummary + /hocba-hrm/api/attendance/employee/:id/history. */
 import { useState, useEffect, useMemo } from 'react';
 import Icon from '../../components/Icon';
+import Pager, { usePaged } from '../../components/Pager';
 import { LoadingState, ErrorState, EmptyState } from '../../components/states';
 import { fetchManagerSummary, fetchEmpHistory } from '../../api/attendance';
 import { fmtDate } from '../../utils/format';
+import '../payroll/Period.css';
 import { currentMonth, fmtTime, attStatus, fmtCredit } from './util';
 
 const MINI_STYLE = {
@@ -237,6 +239,7 @@ export default function TeamAttendanceBoard({ month: propMonth, setMonth: setPro
     totalOt: Number(enriched.reduce((s, r) => s + r.otHours, 0).toFixed(1)),
     issueCount,
   }), [enriched, issueCount]);
+  const pg = usePaged(filtered, JSON.stringify([month, onlyIssues, q]));
 
   if (selectedEmp) {
     return (
@@ -267,57 +270,63 @@ export default function TeamAttendanceBoard({ month: propMonth, setMonth: setPro
   if (!data) return <LoadingState label="Đang tải bảng công phòng ban…" />;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-      <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-        <button type="button" className="st-btn st-btn-primary" onClick={exportCsv}>
-          <Icon name="download" size={15} />
-          <span>Xuất Excel bảng công phòng ban</span>
+    <div className="pp">
+      <div className="pp-banner">
+        <div className="pp-banner-left">
+          <span className="pp-banner-icon is-ok">▦</span>
+          <div>
+            <div className="pp-banner-title">Bảng công tổng hợp · <span className="pp-em">Tháng {month.split('-').reverse().join('/')}</span></div>
+            <div className="pp-banner-sub">Công chuẩn, công thực tế, OT đã duyệt và bất thường của từng nhân sự. Bấm vào dòng để xem chi tiết ngày công.</div>
+          </div>
+        </div>
+        <div className="pp-banner-actions">
+          <input type="month" value={month} onChange={(e) => setMonth(e.target.value)}
+            style={{ font: 'inherit', fontWeight: 600, fontSize: 12.5, padding: '6px 10px', border: '1px solid #E2E8F0', borderRadius: 9, background: '#fff' }} />
+          <button type="button" className="pp-main" onClick={exportCsv}>⬇ Xuất Excel</button>
+        </div>
+      </div>
+
+      <div className="pp-kpi-grid">
+        <div className="pp-kpi-card pp-kpi-top-teal">
+          <div className="pp-kpi-row"><span className="pp-kpi-label">Nhân sự trong phạm vi</span><span className="pp-kpi-ic is-teal">👥</span></div>
+          <div className="pp-kpi-val-row"><strong>{stats.totalEmp}</strong><span className="pp-kpi-chip is-teal">Nhân sự</span></div>
+        </div>
+        <div className="pp-kpi-card pp-kpi-top-emerald">
+          <div className="pp-kpi-row"><span className="pp-kpi-label">Tổng công thực tế</span><span className="pp-kpi-ic is-emerald">✓</span></div>
+          <div className="pp-kpi-val-row"><strong>{stats.totalActual}</strong><span className="pp-kpi-chip is-emerald">Công</span></div>
+        </div>
+        <div className="pp-kpi-card pp-kpi-top-amber">
+          <div className="pp-kpi-row"><span className="pp-kpi-label">Giờ OT đã duyệt</span><span className="pp-kpi-ic is-amber">⏱</span></div>
+          <div className="pp-kpi-val-row"><strong>{stats.totalOt}</strong><span className="pp-kpi-chip is-amber">Giờ</span></div>
+        </div>
+        <button type="button" className={'pp-kpi-card' + (stats.issueCount ? ' is-red' : ' pp-kpi-top-orange') + (onlyIssues ? ' is-active' : '')} onClick={() => setOnlyIssues((v) => !v)}>
+          <div className="pp-kpi-row"><span className="pp-kpi-label">Thiếu công / đi muộn</span><span className="pp-kpi-ic is-orange">!</span></div>
+          <div className="pp-kpi-val-row"><strong className={stats.issueCount ? 'pp-red' : ''}>{stats.issueCount}</strong><span className="pp-kpi-chip is-orange">Lọc bất thường →</span></div>
         </button>
       </div>
 
-      <section className="st-kpi-grid">
-        <div className="st-kpi primary">
-          <span className="st-kpi-label">Nhân sự phòng ban</span>
-          <span className="st-kpi-val">{stats.totalEmp} nhân sự</span>
-          <span className="st-kpi-sub">Thuộc phạm vi quản lý</span>
+      <div className="pp-filter-bar">
+        <div className="pp-pills">
+          <button type="button" className={'pp-f-pill' + (!onlyIssues ? ' active' : '')} onClick={() => setOnlyIssues(false)}>Tất cả ({enriched.length})</button>
+          <button type="button" className={'pp-f-pill' + (onlyIssues ? ' active' : '')} onClick={() => setOnlyIssues(true)}>Bất thường / Thiếu công ({issueCount})</button>
         </div>
-        <div className="st-kpi success">
-          <span className="st-kpi-label">Tổng công thực tế</span>
-          <span className="st-kpi-val">{stats.totalActual} công</span>
-          <span className="st-kpi-sub">Kỳ tháng {month.split('-').reverse().join('/')}</span>
+        <div className="pp-search-right">
+          <label className="pp-search-box">
+            <span>⌕</span>
+            <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Tìm theo tên hoặc mã NV…" />
+          </label>
         </div>
-        <div className="st-kpi primary" style={{ background: '#F0F9FF', borderColor: '#E0F2FE' }}>
-          <span className="st-kpi-label" style={{ color: '#0369A1' }}>Tổng giờ OT đã duyệt</span>
-          <span className="st-kpi-val" style={{ color: '#0369A1' }}>{stats.totalOt} giờ</span>
-          <span className="st-kpi-sub" style={{ color: '#0284C7' }}>Đã ghi nhận vào bảng công</span>
-        </div>
-        <div className="st-kpi accent" style={{ cursor: 'pointer' }} onClick={() => setOnlyIssues((v) => !v)}>
-          <span className="st-kpi-label">Nhân sự thiếu công / đi muộn</span>
-          <span className="st-kpi-val">{stats.issueCount} nhân sự</span>
-          <span className="st-kpi-sub">Bấm lọc nhanh để rà soát →</span>
-        </div>
-      </section>
+      </div>
 
-      <section className="st-card">
-        <div className="st-card-head">
-          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10 }}>
-            <input type="month" value={month} onChange={(e) => setMonth(e.target.value)}
-              style={{ height: 36, padding: '0 10px', borderRadius: 8, border: '1px solid var(--st-border)', background: '#FFFFFF', fontSize: 13 }} />
-            <div style={{ display: 'inline-flex', gap: 6 }}>
-              <button type="button" onClick={() => setOnlyIssues(false)} className={'st-subnav-btn' + (!onlyIssues ? ' active' : '')} style={{ padding: '6px 12px', border: '1px solid var(--st-border)' }}>
-                Tất cả ({enriched.length})
-              </button>
-              <button type="button" onClick={() => setOnlyIssues(true)} className={'st-subnav-btn' + (onlyIssues ? ' active' : '')} style={{ padding: '6px 12px', border: '1px solid var(--st-border)' }}>
-                Bất thường / Thiếu công ({issueCount})
-              </button>
-            </div>
+      <div className="pp-card">
+        <div className="pp-card-head">
+          <div style={{ display: 'flex', alignItems: 'baseline', gap: 10 }}>
+            <h3>Chi tiết công theo nhân sự</h3>
+            <span>{filtered.length} nhân sự</span>
           </div>
-          <input type="text" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Tìm theo tên hoặc mã NV..."
-            style={{ height: 36, minWidth: 230, padding: '0 12px', borderRadius: 8, border: '1px solid var(--st-border)', background: '#FFFFFF', fontSize: 13 }} />
         </div>
-
         <div style={{ overflowX: 'auto' }}>
-          <table>
+          <table className="tbl hb-grid-tbl">
             <thead>
               <tr>
                 <th>Nhân viên</th>
@@ -331,7 +340,7 @@ export default function TeamAttendanceBoard({ month: propMonth, setMonth: setPro
               </tr>
             </thead>
             <tbody>
-              {filtered.map((r) => (
+              {pg.pageItems.map((r) => (
                 <tr key={r.empId || r.id} onClick={() => setSelectedEmp(r)} style={{ cursor: 'pointer' }}>
                   <td>
                     <div style={{ fontWeight: 600, color: 'var(--st-ink)' }}>{r.displayName}</div>
@@ -370,6 +379,7 @@ export default function TeamAttendanceBoard({ month: propMonth, setMonth: setPro
             </tbody>
           </table>
         </div>
+        <Pager {...pg} unit="nhân sự" />
 
         {filtered.length === 0 && <div style={{ padding: 24 }}><EmptyState>Không có nhân sự phù hợp.</EmptyState></div>}
 
@@ -382,7 +392,7 @@ export default function TeamAttendanceBoard({ month: propMonth, setMonth: setPro
           </div>
           <span>Bấm vào dòng nhân viên để mở trang chi tiết ngày công</span>
         </div>
-      </section>
+      </div>
     </div>
   );
 }

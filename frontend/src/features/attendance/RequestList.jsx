@@ -2,7 +2,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import Avatar from '../../components/Avatar';
 import { LoadingState, ErrorState } from '../../components/states';
-import PaginationBar from '../../components/PaginationBar';
+import Pager, { usePaged } from '../../components/Pager';
 import { fmtDate } from '../../utils/format';
 import { fmtTime } from './util';
 import { approveRequest, rejectRequest, previewRequest } from '../../api/attendance';
@@ -21,8 +21,6 @@ export default function RequestList({ rows, loading, error, onReload, canReview 
   const [stateFilter, setStateFilter] = useState('all');
   const [typeFilter, setTypeFilter] = useState('all');
   const [sortBy, setSortBy] = useState('date_desc');
-  const [page, setPage] = useState(1);
-  const PAGE_SIZE = 15;
   const [activeReq, setActiveReq] = useState(null);
 
   const getReqType = (r) => {
@@ -60,6 +58,7 @@ export default function RequestList({ rows, loading, error, onReload, canReview 
       return (b.requestDate || '').localeCompare(a.requestDate || '');
     });
   }, [rows, q, stateFilter, typeFilter, sortBy]);
+  const pg = usePaged(filtered, JSON.stringify([q, stateFilter, typeFilter, sortBy]));
 
   if (loading) return <LoadingState label="Đang tải danh sách đơn giải trình…" />;
   if (error) return <ErrorState message={error} onRetry={onReload} />;
@@ -153,7 +152,7 @@ export default function RequestList({ rows, loading, error, onReload, canReview 
                 </tr>
               </thead>
               <tbody>
-                {filtered.slice((Math.min(page, Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))) - 1) * PAGE_SIZE, Math.min(page, Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))) * PAGE_SIZE).map((r) => {
+                {pg.pageItems.map((r) => {
                   const st = STATE_META[r.state] || STATE_META.pending;
                   const tp = TYPE_LABEL[getReqType(r)];
                   return (
@@ -207,7 +206,7 @@ export default function RequestList({ rows, loading, error, onReload, canReview 
             </table>
           </div>
         )}
-        <PaginationBar page={page} pageSize={PAGE_SIZE} total={filtered.length} onChange={setPage} unit="đơn" />
+        <Pager {...pg} unit="đơn" />
       </div>
 
       {activeReq && (

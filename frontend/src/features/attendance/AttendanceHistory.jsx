@@ -1,7 +1,7 @@
 /* Lịch sử chấm công cá nhân — giao diện chuẩn Stitch (lichsuchamcong.html) */
 import { useState, useEffect, useMemo } from 'react';
 import Icon from '../../components/Icon';
-import PaginationBar from '../../components/PaginationBar';
+import Pager, { usePaged } from '../../components/Pager';
 import { LoadingState, ErrorState, EmptyState } from '../../components/states';
 import { fetchMyHistoryFull } from '../../api/attendance';
 import { fmtDate } from '../../utils/format';
@@ -15,8 +15,6 @@ export default function AttendanceHistory({ me }) {
   const defaultFilter = isCtv ? 'ctv' : 'all';
   const [filter, setFilter] = useState(defaultFilter);
   const [statusFilter, setStatusFilter] = useState('all');
-  const [page, setPage] = useState(1);
-  const PAGE_SIZE = 15;
   const [month, setMonth] = useState(currentMonth());
   const [from, setFrom] = useState(firstDayOfMonth());
   const [to, setTo] = useState(lastDayOfMonth());
@@ -37,7 +35,6 @@ export default function AttendanceHistory({ me }) {
     : [['all', 'Tất cả'], ['regular', 'Thường'], ['ot', 'OT']];
 
   const rows = data?.rows || [];
-  useEffect(() => { setPage(1); }, [statusFilter, filter, month, from, to, useRange]);
 
   const filteredRows = useMemo(() => {
     if (statusFilter === 'all') return rows;
@@ -50,9 +47,8 @@ export default function AttendanceHistory({ me }) {
     });
   }, [rows, statusFilter]);
 
-  const totalPages = Math.max(1, Math.ceil(filteredRows.length / PAGE_SIZE));
-  const safePage = Math.min(page, totalPages);
-  const pagedRows = filteredRows.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+  const pg = usePaged(filteredRows, JSON.stringify([statusFilter, filter, month, from, to, useRange]));
+  const pagedRows = pg.pageItems;
 
   const stats = useMemo(() => {
     const ontimeCount = rows.filter((r) => (r.statusKey === 'ok' || r.statusKey === 'present') && !(r.lateMinutes > 0) && !(r.earlyLeaveMinutes > 0)).length;
@@ -188,7 +184,7 @@ export default function AttendanceHistory({ me }) {
               </table>
             </div>
             {filteredRows.length === 0 && <div style={{ padding: 28 }}><EmptyState>Chưa có bản ghi phù hợp trong kỳ này.</EmptyState></div>}
-            <PaginationBar page={safePage} pageSize={PAGE_SIZE} total={filteredRows.length} onChange={setPage} unit="bản ghi" />
+            <Pager {...pg} unit="bản ghi" />
           </section>
         </>
       )}

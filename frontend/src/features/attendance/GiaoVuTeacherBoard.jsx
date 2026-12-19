@@ -3,6 +3,7 @@
 import { useState, useMemo } from 'react';
 import Icon from '../../components/Icon';
 import { uiAlert, uiConfirm } from '../../utils/dialog';
+import Pager, { usePaged } from '../../components/Pager';
 
 const DEMO_TEACHERS = [
   { id: 't1', name: 'Nguyễn Thị Thu Hà', code: 'GV-012', type: 'Giảng viên Full-time', levels: 'HSK 3–4, HSK 5', hsk02: 4, hsk34: 18, hsk5: 8, hours: 45.0, cmsStatus: 'matched', cmsLabel: 'Khớp CMS (30/30)' },
@@ -29,6 +30,7 @@ export default function GiaoVuTeacherBoard({ workMonth }) {
       return true;
     });
   }, [rows, q, levelFilter, cmsFilter]);
+  const pg = usePaged(filtered, JSON.stringify([q, levelFilter, cmsFilter]));
 
   const stats = useMemo(() => {
     const totalGv = rows.length;
@@ -147,7 +149,7 @@ export default function GiaoVuTeacherBoard({ workMonth }) {
               </tr>
             </thead>
             <tbody>
-              {filtered.map((r) => {
+              {pg.pageItems.map((r) => {
                 const isOk = r.cmsStatus === 'matched';
                 const badgeCls = isOk ? 'success' : r.cmsStatus === 'mismatch' ? 'warning' : 'error';
                 return (
@@ -179,6 +181,7 @@ export default function GiaoVuTeacherBoard({ workMonth }) {
             </tbody>
           </table>
         </div>
+        <Pager {...pg} unit="giáo viên" />
       </section>
     </div>
   );

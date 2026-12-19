@@ -50,3 +50,34 @@ class TestConfirmPeriod(TransactionCase):
             self.assertEqual(self.period.action_send(), (0,1))
             self.assertFalse(self.c.sent_at)
             self.assertFalse(self.c.reply_by)
+
+    # R07 — HCNS chỉ gửi yêu cầu mở khóa (bắt buộc lý do, lưu log); TPNS mở khóa bắt buộc lý do
+    def _locked(self):
+        self.c.write({'sent_at':self.now-timedelta(days=3),'reply_by':self.now-timedelta(days=1)})
+        self.period.action_lock()
+        self.assertEqual(self.period.state,'locked')
+
+    def test_request_unlock_requires_reason(self):
+        self._locked()
+        with self.assertRaises(UserError):
+            self.period.action_request_unlock('  ')
+
+    def test_request_unlock_logged_and_cleared_on_unlock(self):
+        self._locked()
+        self.period.action_request_unlock('Sai công ngày 12')
+        self.assertTrue(self.period.unlock_requested)
+        self.assertIn('Sai công ngày 12', self.period.unlock_request_log)
+        self.assertEqual(self.period.state,'locked')
+        self.period.action_unlock('Đồng ý mở để sửa')
+        self.assertEqual(self.period.state,'draft')
+        self.assertFalse(self.period.unlock_requested)
+        self.assertIn('Đồng ý mở để sửa', self.period.unlock_reason)
+
+    def test_request_unlock_only_when_locked(self):
+        with self.assertRaises(UserError):
+            self.period.action_request_unlock('x')
+
+    def test_unlock_requires_reason(self):
+        self._locked()
+        with self.assertRaises(UserError):
+            self.period.action_unlock('')

@@ -2,6 +2,8 @@
    Hỗ trợ chỉnh sửa trực tiếp tất cả thông số, lưu cấu hình & tính thử COM tức thì. */
 import { useState, useMemo, useEffect } from 'react';
 import { uiConfirm } from '../../utils/dialog';
+import Modal from '../../components/Modal';
+import './Period.css';
 
 const LS_KEY = 'hb_kpi_commission_cfg_v1';
 const fmtVnd = (n) => `${Math.round(Number(n) || 0).toLocaleString('vi-VN')}đ`;
@@ -163,6 +165,9 @@ export default function KpiCommissionConfig() {
   const [days, setDays] = useState(25);
   const [standard, setStandard] = useState(25);
   const [simMere, setSimMere] = useState(16);
+  const [editSnap, setEditSnap] = useState(null);
+  const openEdit = () => { setEditSnap({ cfg: structuredClone(cfg), dirty }); };
+  const cancelEdit = () => { if (editSnap) { setCfg(editSnap.cfg); setDirty(editSnap.dirty); } setEditSnap(null); };
 
   useEffect(() => {
     fetch('/hocba/payroll/api/kpi-config', { credentials: 'same-origin' })
@@ -246,51 +251,8 @@ export default function KpiCommissionConfig() {
     return { lvA: hitA?.lv || 'Chưa đạt A1', lvL: hitL?.lv || (mere > 19 ? 'Vượt giới hạn 19%' : 'Ngoài bảng hệ số'), mult, effPct: +effPct.toFixed(6), com: rev>=0 && mere>=0 ? Math.round(rev * effPct / 100) : null };
   }, [simRev, simMere, mktCfg]);
 
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 14, paddingBottom: 24, fontFamily: "'Inter', system-ui, sans-serif" }}>
-      {toast && <div className="hb-mini-toast">{toast}</div>}
-
-      {/* Header (Stitch style) */}
-      <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
-        <div>
-          <h2 style={{ margin: 0, fontSize: 21, fontWeight: 800, color: '#0F172A', letterSpacing: '-0.02em' }}>
-            Cấu hình KPI & Hoa hồng (7 vị trí)
-          </h2>
-          <p style={{ margin: '4px 0 0', fontSize: 13, color: '#64748B' }}>
-            Thiết lập bậc doanh số, lương cứng theo level và tỷ lệ hoa hồng (COM%) tự động áp dụng vào kỳ tính lương Học Bá HRM.
-            {meta?.updatedBy && (
-              <span style={{ marginLeft: 8, color: '#475569' }}>
-                · Lưu bởi <b>{meta.updatedBy}</b> ({meta.updatedAt})
-              </span>
-            )}
-          </p>
-        </div>
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-          <button type="button" className="pp-outline-btn" onClick={handleReset}>Đặt lại mặc định</button>
-          <button type="button" className="pp-main" disabled={saving} onClick={handleSave}>
-            {saving ? 'Đang lưu...' : dirty ? 'Lưu cấu hình KPI ●' : 'Lưu cấu hình KPI'}
-          </button>
-        </div>
-      </div>
-
-      {/* Thanh chọn 7 vị trí (Stitch Emerald Pills) */}
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-        {ROLE_TABS.map(([id, lbl]) => {
-          const active = role === id;
-          return (
-            <button key={id} type="button" onClick={() => setRole(id)} style={{
-              border: active ? '1px solid #005F49' : '1px solid #E2E8F0',
-              outline: 'none', padding: '8px 14px', borderRadius: 10, fontSize: 12.5, fontWeight: 600, cursor: 'pointer',
-              background: active ? '#005F49' : '#FFFFFF',
-              color: active ? '#FFFFFF' : '#475569',
-              boxShadow: active ? '0 2px 6px rgba(0,95,73,0.18)' : '0 1px 2px rgba(15,23,42,0.03)',
-              transition: 'all .15s',
-            }}>{lbl}</button>
-          );
-        })}
-      </div>
-
-      {/* 1. NV SALE — 2-Column Stitch Layout (Table Left + Live Calculator Right) */}
+  const renderBody = () => (
+    <>
       {role === 'sale' && (
         <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.85fr) minmax(290px, 1fr)', gap: 14, alignItems: 'start' }}>
           <div className="pp-card">
@@ -415,9 +377,9 @@ export default function KpiCommissionConfig() {
                 <thead>
                   <tr>
                     <th>Nhóm</th><th>Tên</th><th>Thâm niên</th>
-                    <th className="tbl-num">Tối thiểu (VNĐ)</th>
-                    <th className="tbl-num">Trung bình (VNĐ)</th>
-                    <th className="tbl-num">Kỳ vọng (VNĐ)</th>
+                    <th className="tbl-num">Tối thiểu (Triệu đ)</th>
+                    <th className="tbl-num">Trung bình (Triệu đ)</th>
+                    <th className="tbl-num">Kỳ vọng (Triệu đ)</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -426,9 +388,9 @@ export default function KpiCommissionConfig() {
                       <td><span style={{ padding: '3px 10px', borderRadius: 99, fontWeight: 700, fontSize: 12, background: '#EEF2FF', color: '#4F46E5' }}>{r.group}</span></td>
                       <td style={{ fontWeight: 600 }}>{r.name}</td>
                       <td className="muted">{r.time}</td>
-                      <td className="tbl-num"><input type="number" step="10000000" value={r.min} onChange={(e) => updateList('leadSaleTenure', i, 'min', e.target.value)} style={numInput(130)} /></td>
-                      <td className="tbl-num"><input type="number" step="10000000" value={r.avg} onChange={(e) => updateList('leadSaleTenure', i, 'avg', e.target.value)} style={numInput(130)} /></td>
-                      <td className="tbl-num"><input type="number" step="10000000" value={r.exp} onChange={(e) => updateList('leadSaleTenure', i, 'exp', e.target.value)} style={numInput(130)} /></td>
+                      <td className="tbl-num"><input type="number" step="10" value={+(Number(r.min) / 1000000).toFixed(2)} onChange={(e) => updateList('leadSaleTenure', i, 'min', Number(e.target.value) * 1000000)} style={numInput(90)} /> <span className="m">tr</span></td>
+                      <td className="tbl-num"><input type="number" step="10" value={+(Number(r.avg) / 1000000).toFixed(2)} onChange={(e) => updateList('leadSaleTenure', i, 'avg', Number(e.target.value) * 1000000)} style={numInput(90)} /> <span className="m">tr</span></td>
+                      <td className="tbl-num"><input type="number" step="10" value={+(Number(r.exp) / 1000000).toFixed(2)} onChange={(e) => updateList('leadSaleTenure', i, 'exp', Number(e.target.value) * 1000000)} style={numInput(90)} /> <span className="m">tr</span></td>
                     </tr>
                   ))}
                 </tbody>
@@ -470,14 +432,14 @@ export default function KpiCommissionConfig() {
       {role === 'ops' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           <div className="card" style={{ borderRadius: 16, overflow: 'hidden' }}>
-            <div className="card-head" style={{ padding: '14px 18px' }}><h3 style={{ margin: 0 }}>Cơ chế COM — Nhân viên Vận hành</h3></div>
+            <div className="card-head" style={{ padding: '14px 18px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}><h3 style={{ margin: 0 }}>Cơ chế COM — Nhân viên Vận hành</h3></div>
             <div className="tbl-wrap">
               <table className="tbl hb-grid-tbl" style={{ tableLayout: 'auto' }}>
                 <thead>
                   <tr>
                     <th>Level</th>
                     <th className="tbl-num">Quy mô HV</th>
-                    <th className="tbl-num">KPI Doanh thu (VNĐ)</th>
+                    <th className="tbl-num">KPI Doanh thu (Triệu đ)</th>
                     <th className="tbl-num">% COM</th>
                     <th className="tbl-num">COM mẫu</th>
                   </tr>
@@ -487,7 +449,7 @@ export default function KpiCommissionConfig() {
                     <tr key={r.lv}>
                       <td><span style={{ padding: '3px 10px', borderRadius: 99, fontWeight: 700, fontSize: 12, background: '#EEF2FF', color: '#4F46E5' }}>{r.lv}</span></td>
                       <td className="tbl-num"><input type="number" value={r.hv} onChange={(e) => updateList('opsStaff', i, 'hv', e.target.value)} style={numInput(80)} /></td>
-                      <td className="tbl-num"><input type="number" step="5000000" value={r.kpi} onChange={(e) => updateList('opsStaff', i, 'kpi', e.target.value)} style={numInput(135)} /></td>
+                      <td className="tbl-num"><input type="number" step="5" value={+(Number(r.kpi) / 1000000).toFixed(2)} onChange={(e) => updateList('opsStaff', i, 'kpi', Number(e.target.value) * 1000000)} style={numInput(90)} /> <span className="m">tr</span></td>
                       <td className="tbl-num"><input type="number" step="0.1" value={r.pct} onChange={(e) => updateList('opsStaff', i, 'pct', e.target.value)} style={numInput(75)} /> %</td>
                       <td className="tbl-num mono" style={{ fontWeight: 700, color: '#059669' }}>{fmtVnd(r.kpi * r.pct / 100)}</td>
                     </tr>
@@ -498,7 +460,7 @@ export default function KpiCommissionConfig() {
           </div>
 
           <div className="card" style={{ borderRadius: 16, overflow: 'hidden' }}>
-            <div className="card-head" style={{ padding: '14px 18px' }}><h3 style={{ margin: 0 }}>Cơ chế COM — Quản lý Vận hành</h3></div>
+            <div className="card-head" style={{ padding: '14px 18px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}><h3 style={{ margin: 0 }}>Cơ chế COM — Quản lý Vận hành</h3></div>
             <div className="tbl-wrap">
               <table className="tbl hb-grid-tbl" style={{ tableLayout: 'auto' }}>
                 <thead>
@@ -519,7 +481,7 @@ export default function KpiCommissionConfig() {
                       <tr key={r.lv}>
                         <td><span style={{ padding: '3px 10px', borderRadius: 99, fontWeight: 700, fontSize: 12, background: '#F0FDF4', color: '#15803D' }}>{r.lv}</span></td>
                         <td className="tbl-num"><input type="number" value={r.staff} onChange={(e) => updateList('opsManager', i, 'staff', e.target.value)} style={numInput(65)} /></td>
-                        <td className="tbl-num"><input type="number" step="5000000" value={r.avgRev} onChange={(e) => updateList('opsManager', i, 'avgRev', e.target.value)} style={numInput(120)} /></td>
+                        <td className="tbl-num"><input type="number" step="5" value={+(Number(r.avgRev) / 1000000).toFixed(2)} onChange={(e) => updateList('opsManager', i, 'avgRev', Number(e.target.value) * 1000000)} style={numInput(90)} /> <span className="m">tr</span></td>
                         <td className="tbl-num"><input type="number" step="5" value={r.rate} onChange={(e) => updateList('opsManager', i, 'rate', e.target.value)} style={numInput(70)} /> %</td>
                         <td className="tbl-num mono" style={{ fontWeight: 600 }}>{fmtVnd(teamKpi)}</td>
                         <td className="tbl-num"><input type="number" step="0.05" value={r.pct} onChange={(e) => updateList('opsManager', i, 'pct', e.target.value)} style={numInput(70)} /> %</td>
@@ -554,7 +516,7 @@ export default function KpiCommissionConfig() {
                 <tr>
                   <th>Mức hoàn thành (% HTCV)</th>
                   <th>Mô tả ngưỡng</th>
-                  <th className="tbl-num">Thưởng COM cố định (VNĐ)</th>
+                  <th className="tbl-num">Thưởng COM cố định (Triệu đ)</th>
                 </tr>
               </thead>
               <tbody>
@@ -562,7 +524,7 @@ export default function KpiCommissionConfig() {
                   <tr key={i}>
                     <td><input type="number" step="5" value={r.pct} onChange={(e) => updateList('hcns', i, 'pct', e.target.value)} style={numInput(80)} /> %</td>
                     <td className="muted">{r.label}</td>
-                    <td className="tbl-num"><input type="number" step="100000" value={r.com} onChange={(e) => updateList('hcns', i, 'com', e.target.value)} style={numInput(140)} /></td>
+                    <td className="tbl-num"><input type="number" step="0.1" value={+(Number(r.com) / 1000000).toFixed(2)} onChange={(e) => updateList('hcns', i, 'com', Number(e.target.value) * 1000000)} style={numInput(90)} /> <span className="m">tr</span></td>
                   </tr>
                 ))}
               </tbody>
@@ -601,7 +563,7 @@ export default function KpiCommissionConfig() {
                   <thead>
                     <tr>
                       <th>Level</th>
-                      <th className="tbl-num">Doanh thu từ (VNĐ)</th>
+                      <th className="tbl-num">Doanh thu từ (Triệu đ)</th>
                       <th className="tbl-num">% COM</th>
                       {mktCfg.levels[0].base > 0 && <th className="tbl-num">Lương cứng</th>}
                       <th className="tbl-num">COM chuẩn</th>
@@ -611,10 +573,10 @@ export default function KpiCommissionConfig() {
                     {mktCfg.levels.map((r, i) => (
                       <tr key={r.lv}>
                         <td><span style={{ padding: '2px 9px', borderRadius: 99, fontWeight: 700, fontSize: 12, background: '#EEF2FF', color: '#4F46E5' }}>{r.lv}</span></td>
-                        <td className="tbl-num"><input type="number" step="10000000" value={r.rev} onChange={(e) => updateMkt(mktKey, 'levels', i, 'rev', e.target.value)} style={numInput(130)} /></td>
+                        <td className="tbl-num"><input type="number" step="10" value={+(Number(r.rev) / 1000000).toFixed(2)} onChange={(e) => updateMkt(mktKey, 'levels', i, 'rev', Number(e.target.value) * 1000000)} style={numInput(90)} /> <span className="m">tr</span></td>
                         <td className="tbl-num"><input type="number" step="0.05" value={r.pct} onChange={(e) => updateMkt(mktKey, 'levels', i, 'pct', e.target.value)} style={numInput(70)} /> %</td>
                         {mktCfg.levels[0].base > 0 && (
-                          <td className="tbl-num"><input type="number" step="500000" value={r.base} onChange={(e) => updateMkt(mktKey, 'levels', i, 'base', e.target.value)} style={numInput(115)} /></td>
+                          <td className="tbl-num"><input type="number" step="0.5" value={+(Number(r.base) / 1000000).toFixed(2)} onChange={(e) => updateMkt(mktKey, 'levels', i, 'base', Number(e.target.value) * 1000000)} style={numInput(90)} /> <span className="m">tr</span></td>
                         )}
                         <td className="tbl-num mono" style={{ fontWeight: 600, color: '#059669' }}>{fmtVnd(r.rev * r.pct / 100)}</td>
                       </tr>
@@ -654,6 +616,72 @@ export default function KpiCommissionConfig() {
             </div>
           </div>
         </div>
+      )}
+    </>
+  );
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14, paddingBottom: 24, fontFamily: "'Inter', system-ui, sans-serif" }}>
+      {toast && <div className="hb-mini-toast">{toast}</div>}
+
+      {/* Header (Stitch style) */}
+      <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+        <div>
+          <h2 style={{ margin: 0, fontSize: 21, fontWeight: 800, color: '#0F172A', letterSpacing: '-0.02em' }}>
+            Cấu hình KPI & Hoa hồng (7 vị trí)
+          </h2>
+          <p style={{ margin: '4px 0 0', fontSize: 13, color: '#64748B' }}>
+            Thiết lập bậc doanh số, lương cứng theo level và tỷ lệ hoa hồng (COM%) tự động áp dụng vào kỳ tính lương Học Bá HRM.
+            {meta?.updatedBy && (
+              <span style={{ marginLeft: 8, color: '#475569' }}>
+                · Lưu bởi <b>{meta.updatedBy}</b> ({meta.updatedAt})
+              </span>
+            )}
+          </p>
+        </div>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          <button type="button" className="pp-main" disabled={saving} onClick={handleSave}>
+            {saving ? 'Đang lưu...' : dirty ? 'Lưu cấu hình KPI ●' : 'Lưu cấu hình KPI'}
+          </button>
+        </div>
+      </div>
+
+      {/* Thanh chọn 7 vị trí (Stitch Emerald Pills) */}
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        {ROLE_TABS.map(([id, lbl]) => {
+          const active = role === id;
+          return (
+            <button key={id} type="button" onClick={() => setRole(id)} style={{
+              border: active ? '1px solid #005F49' : '1px solid #E2E8F0',
+              outline: 'none', padding: '8px 14px', borderRadius: 10, fontSize: 12.5, fontWeight: 600, cursor: 'pointer',
+              background: active ? '#005F49' : '#FFFFFF',
+              color: active ? '#FFFFFF' : '#475569',
+              boxShadow: active ? '0 2px 6px rgba(0,95,73,0.18)' : '0 1px 2px rgba(15,23,42,0.03)',
+              transition: 'all .15s',
+            }}>{lbl}</button>
+          );
+        })}
+        <button type="button" className="pp-outline-btn" style={{ marginLeft: 'auto' }} onClick={openEdit}>✎ Sửa cấu hình</button>
+      </div>
+
+      {/* 1. NV SALE — 2-Column Stitch Layout (Table Left + Live Calculator Right) */}
+      <div className="kpi-ro" title="Bấm vào bảng để sửa" onClick={(e) => { if (e.target.closest('table')) openEdit(); }}>
+        {renderBody()}
+      </div>
+
+      {editSnap && (
+        <Modal lg maxWidth={1180} onClose={cancelEdit}>
+          <div className="al-modal-head">
+            <h3 style={{ margin: 0 }}>Sửa cấu hình — {ROLE_TABS.find(([id]) => id === role)?.[1]}</h3>
+          </div>
+          <div className="al-modal-body kpi-edit" style={{ maxHeight: '70vh', overflow: 'auto' }}>
+            {renderBody()}
+          </div>
+          <div className="al-modal-foot">
+            <button type="button" className="pp-outline-btn" onClick={cancelEdit}>Huỷ</button>
+            <button type="button" className="pp-main" disabled={saving} onClick={async () => { setEditSnap(null); await handleSave(); }}>{saving ? 'Đang lưu...' : 'Lưu thay đổi'}</button>
+          </div>
+        </Modal>
       )}
     </div>
   );

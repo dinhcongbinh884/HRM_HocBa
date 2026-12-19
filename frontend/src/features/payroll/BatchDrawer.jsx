@@ -9,6 +9,7 @@ import { hbVND, fmtDate } from '../../utils/format';
 import { batchState, slipState } from './util';
 import PayslipDrawer from './PayslipDrawer';
 import TblWrap from '../../components/TblWrap';
+import { uiConfirm } from '../../utils/dialog';
 
 export default function BatchDrawer({ batch, onClose, onChanged }) {
   const [det, setDet] = useState(null);
@@ -65,7 +66,10 @@ export default function BatchDrawer({ batch, onClose, onChanged }) {
 
   const handleGenerate = () => doAction(() => generatePayslips(batch.id), 'Sinh phiếu & Tính toán');
   const handleComputeAll = () => doAction(() => generatePayslips(batch.id), 'Tính toán lại toàn bộ');
-  const handleClose = () => doAction(() => closeBatch(batch.id), 'Đóng bảng');
+  const handleClose = async () => {
+    if (!await uiConfirm('Đóng bảng lương này? Sau khi đóng sẽ không sửa được phiếu.')) return;
+    doAction(() => closeBatch(batch.id), 'Đóng bảng lương');
+  };
 
   const [stLabel, stKind] = batchState(batch.state);
   const slipCount = det?.payslips?.length || batch.payslip_count || 0;

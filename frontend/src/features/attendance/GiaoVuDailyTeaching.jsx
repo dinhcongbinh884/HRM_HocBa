@@ -3,6 +3,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import Icon from '../../components/Icon';
 import { uiAlert } from '../../utils/dialog';
+import Pager, { usePaged } from '../../components/Pager';
 
 const fmtISO = (d) => d.toISOString().slice(0, 10);
 const fmtShort = (iso) => {
@@ -79,6 +80,7 @@ export default function GiaoVuDailyTeaching() {
       return true;
     });
   }, [rows, statusFilter, levelFilter]);
+  const pg = usePaged(filtered, JSON.stringify([statusFilter, levelFilter, range]));
 
   const stats = useMemo(() => {
     const total = rows.length;
@@ -248,7 +250,7 @@ export default function GiaoVuDailyTeaching() {
               </tbody>
             </table>
           </div>
-        ) : (
+        ) : (<>
         <div style={{ overflowX: 'auto' }}>
           <table>
             <thead>
@@ -262,7 +264,7 @@ export default function GiaoVuDailyTeaching() {
               </tr>
             </thead>
             <tbody>
-              {filtered.map((r) => {
+              {pg.pageItems.map((r) => {
                 const isMiss = r.cmsStatus === 'missing';
                 return (
                   <tr key={r.id} style={{ background: isMiss ? 'rgba(255,218,214,0.14)' : undefined }}>
@@ -295,6 +297,7 @@ export default function GiaoVuDailyTeaching() {
             </tbody>
           </table>
         </div>
+        <Pager {...pg} unit="buổi dạy" /></>
         )}
       </section>
     </div>
