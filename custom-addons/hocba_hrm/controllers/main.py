@@ -504,11 +504,32 @@ def _att_day_table(env, date_str):
         'missing': 0,
         'totalCredit': round(sum(r['workCredit'] for r in rows), 2),
     }
-    if (is_hr or is_mgr) and policy.is_workday(day):
-        total = env['hr.employee'].sudo().search_count(
-            [('x_employment_status', '=', 'official')]+attendance_domain(env))
-        counts['missing'] = max(0, total - len(rows))
+    is_workday = bool(policy.is_workday(day))
+    absent_rows = []
+    if can_manage and is_workday:
+        present = set(recs.mapped('employee_id').ids)
+        emps = env['hr.employee'].sudo().search(
+            [('x_employment_status', '=', 'official'), ('id', 'not in', list(present))]
+            + attendance_domain(env), order='name')
+        on_leave = set()
+        if emps and 'hr.leave' in env:
+            on_leave = set(env['hr.leave'].sudo().search([
+                ('employee_id', 'in', emps.ids), ('state', '=', 'validate'),
+                ('request_date_from', '<=', day), ('request_date_to', '>=', day),
+            ]).mapped('employee_id').ids)
+        for e in emps:
+            leave = e.id in on_leave
+            absent_rows.append({
+                'id': None, 'empId': e.id, 'code': e.x_employee_code or '—',
+                'name': e.name, 'depName': e.department_id.name or 'Chưa gán',
+                'date': _d(day), 'checkIn': None, 'checkOut': None,
+                'statusKey': 'leave' if leave else 'absent', 'onLeave': leave,
+                'lateMinutes': 0, 'notes': 'Nghỉ phép đã duyệt' if leave else 'Chưa ghi nhận lượt vào',
+            })
+        counts['missing'] = sum(1 for r in absent_rows if not r['onLeave'])
     return {
+        'isWorkday': is_workday,
+        'absentRows': absent_rows,
         'isHr': is_hr, 'isHrManager': is_mgr, 'canManage': can_manage,
         'canEditTime':is_hr, 'canDeleteTime':is_mgr,
         'date': _d(day),
@@ -5856,6 +5877,8 @@ class HocBaHRM(http.Controller):
                 'lockedBy': period.locked_by.name if period.locked_by else '',
                 'lockedAt': period.locked_at.strftime('%d/%m/%Y %H:%M') if period.locked_at else '',
                 'unlockReason': period.unlock_reason or '',
+                'unlockRequested': bool(period.unlock_requested),
+                'unlockRequestLog': period.unlock_request_log or '',
             },
             'rows': rows,
         })
@@ -5934,6 +5957,19 @@ class HocBaHRM(http.Controller):
         except UserError as ex:
             return request.make_json_response({'error': 'invalid', 'message': str(ex)}, status=400)
         return request.make_json_response({'ok': True, 'state': period.state})
+
+    @http.route('/hocba-hrm/api/attendance/period/request-unlock', type='http', auth='user', methods=['POST'], csrf=False)
+    def api_attendance_period_request_unlock(self, **kw):
+        env = request.env
+        if not permissions(env).get('send_confirm'):
+            return request.make_json_response({'error': 'forbidden', 'message': 'Không có quyền.'}, status=403)
+        payload = json.loads(request.httprequest.get_data(as_text=True) or '{}')
+        period = self._get_or_create_period(env, int(payload['month']), int(payload['year']))
+        try:
+            period.action_request_unlock(payload.get('reason', ''))
+        except UserError as ex:
+            return request.make_json_response({'error': 'invalid', 'message': str(ex)}, status=400)
+        return request.make_json_response({'ok': True})
 
     @http.route('/hocba-hrm/api/attendance/period/resolve', type='http', auth='user', methods=['POST'], csrf=False)
     def api_attendance_period_resolve(self, **kw):

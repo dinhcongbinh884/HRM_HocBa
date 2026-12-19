@@ -6,6 +6,7 @@ import { fmtDate } from '../../utils/format';
 import { fmtTime, firstDayOfMonth, lastDayOfMonth } from './util';
 
 import { shiftRate } from './shiftRate';
+import Pager, { usePaged } from '../../components/Pager';
 
 const number = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 });
 export default function OtTable({ month, setMonth }) {
@@ -26,6 +27,7 @@ export default function OtTable({ month, setMonth }) {
   const [typeFilter,setTypeFilter] = useState('');
   const rows = (data?.rows || []).filter(r=>!typeFilter || r.shiftType===typeFilter);
   const sum = key => rows.reduce((n,r)=>n+(r.counted ? Number(r[key]) : 0),0);
+  const pg = usePaged(rows, JSON.stringify([month, from, to, useRange, typeFilter]));
   return (
     <div className="card"  style={{ padding: 18 }}>
       <div className="between" style={{ marginBottom: 14, flexWrap: 'wrap', gap: 12 }}>
@@ -78,7 +80,7 @@ export default function OtTable({ month, setMonth }) {
                 <th className="tbl-num">Quy đổi</th><th>Trạng thái</th>
               </tr></thead>
               <tbody>
-                {rows.map((r) => {
+                {pg.pageItems.map((r) => {
                   const { type, day, percent, mismatch } = shiftRate(r);
                   return (
                   <tr key={r.id}>
@@ -102,6 +104,7 @@ export default function OtTable({ month, setMonth }) {
               </tbody>
             </table>
           </div>
+          <Pager {...pg} unit="ca" />
           {rows.length === 0 && <EmptyState>Không có ca đã duyệt trong thời gian đã chọn.</EmptyState>}
         </>
       )}

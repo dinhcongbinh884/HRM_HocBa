@@ -17,8 +17,23 @@ import KpiCommissionConfig from './KpiCommissionConfig';
 import RoleAllowanceConfig from './RoleAllowanceConfig';
 import FlexibleSalaryConfig from './FlexibleSalaryConfig';
 import { uiAlert, uiConfirm } from '../../utils/dialog';
+import './Period.css';
 
 const TYPE_LABEL = { fixed: 'Số tiền cố định', formula: 'Công thức tính toán', lookup: 'Tra bảng biểu / Định mức' };
+const TYPE_SHORT = { fixed: 'Cố định', formula: 'Công thức', lookup: 'Tra bảng', code: 'Mã Python' };
+const isDayRule = (r) => /ngay|so_cong|cong_/i.test(r.code || '') || /^(số )?ngày|ngày công|công chuẩn/i.test(r.name || '');
+/* Giá trị hiển thị của 1 thành phần lương: text + kind (money|day|code|missing) */
+const ruleValue = (r) => {
+  if (r.amount_type === 'fixed') {
+    if (r.amount_fixed == null || r.amount_fixed === '') return { text: 'Chưa cấu hình', kind: 'missing' };
+    const n = Number(r.amount_fixed);
+    return isDayRule(r) ? { text: `${n.toLocaleString('vi-VN')} ngày`, kind: 'day' } : { text: `${n.toLocaleString('vi-VN')} đ`, kind: 'money' };
+  }
+  if (r.amount_type === 'code') return r.amount_python_compute || r.amount_formula ? { text: r.amount_python_compute || r.amount_formula, kind: 'code' } : { text: 'Chưa có mã tính', kind: 'missing' };
+  if (r.amount_type === 'formula') return r.amount_formula ? { text: r.amount_formula, kind: 'code' } : { text: 'Chưa có công thức', kind: 'missing' };
+  if (r.amount_type === 'lookup') return (r.lookup_source && r.lookup_field) ? { text: `${r.lookup_source}.${r.lookup_field}`, kind: 'code' } : { text: 'Chưa chọn nguồn tra', kind: 'missing' };
+  return { text: 'Chưa cấu hình', kind: 'missing' };
+};
 export default function ConfigView({ initialTab = 'flexible' }) {
   const [tab, setTab] = useState(initialTab);
   useEffect(() => { setTab(initialTab); }, [initialTab]);
@@ -208,229 +223,98 @@ export default function ConfigView({ initialTab = 'flexible' }) {
         const isDedRule = (r) => /bhxh|bhyt|bhtn|thue|khau_tru|phat|tam_ung|tru_/i.test(r.code || '') || /bảo hiểm|thuế|khấu trừ|phạt|tạm ứng|trừ/i.test(r.name || '');
         const incomeRules = rules.filter((r) => !isDedRule(r) && !['thuc_lanh', 'tong_thu_nhap'].includes(r.code));
         const dedRules = rules.filter((r) => isDedRule(r));
-        const fmtRuleVal = (r) => r.amount_type === 'fixed'
-          ? (r.amount_fixed != null && r.amount_fixed !== '' ? `${Number(r.amount_fixed).toLocaleString('vi-VN')} đ` : '—')
-          : r.amount_type === 'formula' ? (r.amount_formula || '—')
-          : `${r.lookup_source || '?'}.${r.lookup_field || '?'}`;
+        const rulePages = Math.max(1, Math.ceil(rules.length / RULE_PAGE_SIZE));
+        const curRulePage = Math.min(rulePage, rulePages);
+        const pageStart = (curRulePage - 1) * RULE_PAGE_SIZE;
+
+        const valCell = (r) => {
+          const v = ruleValue(r);
+          return (
+            <td className="r">
+              <span className={'pc-val is-' + v.kind} title={v.text}>{v.text}</span>
+            </td>
+          );
+        };
+        const actCell = (r) => (
+          <td className="pc-act">
+            <button type="button" className="pc-ic" title="Sửa" onClick={() => setRuleForm(r)}><Icon name="edit" size={15} /></button>
+            <button type="button" className="pc-ic is-danger" title="Xoá" onClick={() => delRule(r)} disabled={ruleBusy === r.id}><Icon name="trash" size={15} /></button>
+          </td>
+        );
 
         return (
-          <div style={{ display: 'grid', gap: 14, paddingBottom: 24, fontFamily: "'Inter', system-ui, sans-serif" }}>
-            {/* Header */}
-            <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
-              <div>
-                <h2 style={{ margin: 0, fontSize: 21, fontWeight: 800, color: '#0F172A', letterSpacing: '-0.02em' }}>
-                  Chính sách lương & Công thức tính lương
-                </h2>
-                <p style={{ margin: '4px 0 0', fontSize: 13, color: '#64748B' }}>
-                  Cấu hình Thành phần lương (DSL), Danh mục phụ cấp, Bảo hiểm & Thuế TNCN, Hạn xác nhận (N{cfmStartDay}–N{cfmEndDay}).
-                </p>
-              </div>
-              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                <button type="button" className="pp-outline-btn" onClick={() => setTab('sale_levels')}>
-                  Cấu hình KPI & Hoa hồng
-                </button>
-                <button type="button" className="pp-outline-btn" onClick={() => setShowCfmModal(true)}>
-                  Hạn chốt (N{cfmStartDay}–N{cfmEndDay})
-                </button>
-                <button type="button" className="pp-main" onClick={() => setRuleForm('new')}>
-                  + Thêm thành phần
-                </button>
-              </div>
-            </div>
-
-            {/* 2 Summary Cards: DSL Formula + Confirm/EmailJS */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.55fr) minmax(260px, 1fr)', gap: 12 }}>
-              <div style={{ background: '#F2FBF7', border: '1px solid #D1FAE5', borderRadius: 14, padding: '14px 18px' }}>
-                <div style={{ fontSize: 12, fontWeight: 700, color: '#005F49', marginBottom: 6 }}>
-                  Công thức Động (Salary Rules Engine DSL)
-                </div>
-                <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 12.5, color: '#0F172A', lineHeight: 1.55, wordBreak: 'break-word' }}>
-                  {netFormula}
-                </div>
-              </div>
-              <div style={{ background: '#fff', border: '1px solid #E2E8F0', borderRadius: 14, padding: '14px 18px' }}>
-                <div style={{ fontSize: 12, fontWeight: 600, color: '#64748B', marginBottom: 4 }}>
-                  Hạn xác nhận phiếu lương & EmailJS
-                </div>
-                <div style={{ fontSize: 13.5, fontWeight: 700, color: '#0F172A' }}>
-                  Gửi mail: Ngày {String(cfmStartDay).padStart(2, '0')} · Auto-confirm: Ngày {String(cfmEndDay).padStart(2, '0')}
-                </div>
-                <div style={{ fontSize: 11.5, color: '#64748B', marginTop: 4, fontFamily: "'IBM Plex Mono', monospace" }}>
-                  Biến: {'{{employee_name}}, {{month}}, {{gross}}, {{net}}, {{view_url}}'}
-                </div>
-              </div>
-            </div>
-
-            {/* 2-Column Overview Tables: 1. Thu nhập & Phụ cấp | 2. Bảo hiểm & Khấu trừ */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: 14, alignItems: 'start' }}>
-              <div className="pp-card">
-                <div className="pp-card-head">
-                  <h3>1. Danh mục Thu nhập & Phụ cấp</h3>
-                  <span>{incomeRules.length} khoản mục</span>
-                </div>
-                <table className="pp-dtable">
-                  <thead>
-                    <tr><th>Khoản mục</th><th>Loại tính</th><th className="r">Định mức / Công thức</th></tr>
-                  </thead>
-                  <tbody>
-                    {incomeRules.length ? incomeRules.map((r) => (
-                      <tr key={r.id} style={{ cursor: 'pointer' }} onClick={() => setRuleForm(r)}>
-                        <td className="b">{r.name}</td>
-                        <td>
-                          <span className="pp-st-badge" style={{
-                            background: r.amount_type === 'fixed' ? '#DCFCE7' : '#FEF3C7',
-                            color: r.amount_type === 'fixed' ? '#005F49' : '#92400E',
-                          }}>
-                            {r.amount_type === 'fixed' ? 'Cố định' : r.amount_type === 'lookup' ? 'Tra bảng' : 'Công thức'}
-                          </span>
-                        </td>
-                        <td className="r b" style={{ maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis' }} title={fmtRuleVal(r)}>
-                          {fmtRuleVal(r)}
-                        </td>
-                      </tr>
-                    )) : (
-                      <tr><td colSpan={3} className="m">Chưa có khoản thu nhập / phụ cấp.</td></tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
-
-              <div className="pp-card">
-                <div className="pp-card-head">
-                  <h3>2. Bảo hiểm, Thuế & Khấu trừ</h3>
-                  <span>Quy định hiện hành</span>
-                </div>
-                <table className="pp-dtable">
-                  <thead>
-                    <tr><th>Hạng mục</th><th>Mã</th><th className="r">Mức trích / Công thức</th></tr>
-                  </thead>
-                  <tbody>
-                    {dedRules.length ? dedRules.map((r) => (
-                      <tr key={r.id} style={{ cursor: 'pointer' }} onClick={() => setRuleForm(r)}>
-                        <td className="b">{r.name}</td>
-                        <td className="m" style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 11.5 }}>{r.code}</td>
-                        <td className="r is-red" style={{ maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis' }} title={fmtRuleVal(r)}>
-                          {fmtRuleVal(r)}
-                        </td>
-                      </tr>
-                    )) : (
-                      <tr><td colSpan={3} className="m">Chưa có khoản khấu trừ.</td></tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
-            {/* 3. Full Reorderable Rules Table */}
-            <div style={{
-              flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column',
-              border: '1px solid #E2E8F0', borderRadius: 14,
-              background: '#fff', overflow: 'hidden',
-            }}>
-              <div style={{ padding: '12px 18px', borderBottom: '1px solid #F1F5F9', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+          <div className="pp" style={{ paddingBottom: 24 }}>
+            <div className="pp-banner">
+              <div className="pp-banner-left">
+                <span className="pp-banner-icon is-ok">ƒ</span>
                 <div>
-                  <h3 style={{ margin: 0, fontSize: 14.5, fontWeight: 700, color: '#0F172A' }}>3. Thứ tự tính toán toàn bộ thành phần ({rules.length})</h3>
-                  <div style={{ fontSize: 12, color: '#64748B', marginTop: 2 }}>Kéo thả hoặc bấm mũi tên để thay đổi thứ tự tính toán của hệ thống</div>
+                  <div className="pp-banner-title">Chính sách lương &amp; Công thức tính lương</div>
+                  <div className="pp-banner-sub">
+                    {rules.length} thành phần · {incomeRules.length} thu nhập &amp; phụ cấp · {dedRules.length} bảo hiểm, thuế &amp; khấu trừ
+                  </div>
+                </div>
+              </div>
+              <div className="pp-banner-actions">
+                <button type="button" className="pp-main" onClick={() => setRuleForm('new')}>+ Thêm thành phần</button>
+              </div>
+            </div>
+
+            <div className="pc-summary">
+              <div className="pc-sum-card is-emerald">
+                <div className="pc-sum-k">Công thức thực lĩnh (Salary Rules Engine)</div>
+                <code className="pc-code">{netFormula}</code>
+              </div>
+              <button type="button" className="pc-sum-card" onClick={() => setTab('confirm')}>
+                <div className="pc-sum-k">Hạn xác nhận phiếu lương</div>
+                <div className="pc-sum-v">
+                  Gửi phiếu ngày {String(cfmStartDay).padStart(2, '0')}–{String(cfmEndDay).padStart(2, '0')} · phản hồi trong {cfmDays} ngày
+                </div>
+                <span className="pp-text-link">Sửa hạn xác nhận →</span>
+              </button>
+            </div>
+
+            <div className="pp-card">
+              <div className="pp-card-head">
+                <div>
+                  <h3>Thành phần lương theo thứ tự tính ({rules.length})</h3>
+                  <div className="pc-sub">Kéo thả dòng hoặc bấm mũi tên để đổi thứ tự hệ thống tính</div>
                 </div>
               </div>
               {rules.length === 0 ? (
-                <div style={{ padding: 28, textAlign: 'center' }}><EmptyState>Chưa có thành phần lương.</EmptyState></div>
+                <div style={{ padding: 28 }}><EmptyState>Chưa có thành phần lương.</EmptyState></div>
               ) : (
-                <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', overflowX: 'hidden' }}>
-                <TblWrap id="cfg-rules">
-                    <table className="tbl">
-                      <thead>
-                        <tr>
-                          <th style={{ width: 70 }}>Thứ tự</th>
-                          <th>Tên thành phần</th>
-                          <th>Loại tính</th>
-                          <th>Giá trị / Công thức</th>
-                          <th style={{ width: 100 }}>Thao tác</th>
+                <table className="pc-tbl is-order">
+                  <colgroup><col style={{ width: 110 }} /><col style={{ width: '26%' }} /><col style={{ width: 120 }} /><col style={{ width: 120 }} /><col /><col style={{ width: 96 }} /></colgroup>
+                  <thead><tr><th>Thứ tự</th><th>Thành phần</th><th>Nhóm</th><th>Loại tính</th><th className="r">Giá trị / Công thức</th><th className="pc-act">Thao tác</th></tr></thead>
+                  <tbody>
+                    {rules.slice(pageStart, pageStart + RULE_PAGE_SIZE).map((r, relIdx) => {
+                      const i = pageStart + relIdx;
+                      return (
+                        <tr key={r.id} draggable
+                          onDragStart={() => onDragStart(i)} onDragOver={(e) => onDragOver(e, i)}
+                          onDragEnd={onDragEnd} onDrop={() => onDrop(i)}
+                          className={dragOver === i ? 'is-drop' : ''}>
+                          <td>
+                            <div className="pc-order">
+                              <span className="pc-grip">⋮⋮</span>
+                              <button type="button" className="pc-ic" title="Lên" onClick={() => move(i, -1)} disabled={i === 0}><Icon name="arrowUp" size={13} /></button>
+                              <button type="button" className="pc-ic" title="Xuống" onClick={() => move(i, 1)} disabled={i === rules.length - 1}><Icon name="arrowDown" size={13} /></button>
+                              <span className="pc-num">{i + 1}</span>
+                            </div>
+                          </td>
+                          <td><b className="pc-clip" title={r.name}>{r.name}</b><small className="pc-mono">{r.code}</small></td>
+                          <td>{r.code === 'thuc_lanh' || r.code === 'tong_thu_nhap' ? <span className="pc-grp is-sum">Tổng hợp</span> : isDedRule(r) ? <span className="pc-grp is-ded">Khấu trừ</span> : <span className="pc-grp is-inc">Thu nhập</span>}</td>
+                          <td><span className={'pc-type is-' + r.amount_type}>{TYPE_SHORT[r.amount_type] || r.amount_type}</span></td>
+                          {valCell(r)}
+                          {actCell(r)}
                         </tr>
-                      </thead>
-                      <tbody>
-                        {rules.slice((Math.min(rulePage, Math.max(1, Math.ceil(rules.length / RULE_PAGE_SIZE))) - 1) * RULE_PAGE_SIZE, Math.min(rulePage, Math.max(1, Math.ceil(rules.length / RULE_PAGE_SIZE))) * RULE_PAGE_SIZE).map((r, relIdx) => {
-                          const i = (Math.min(rulePage, Math.max(1, Math.ceil(rules.length / RULE_PAGE_SIZE))) - 1) * RULE_PAGE_SIZE + relIdx;
-                          return (
-                          <tr
-                            key={r.id}
-                            draggable
-                            onDragStart={() => onDragStart(i)}
-                            onDragOver={(e) => onDragOver(e, i)}
-                            onDragEnd={onDragEnd}
-                            onDrop={() => onDrop(i)}
-                            style={{
-                              cursor: 'grab',
-                              background: dragOver === i ? '#ECFDF5' : '#fff',
-                              borderTop: dragOver === i ? '2px solid #005F49' : undefined,
-                            }}
-                            onMouseEnter={(e) => { if (dragOver == null) e.currentTarget.style.background = '#F9FBF9'; }}
-                            onMouseLeave={(e) => { e.currentTarget.style.background = dragOver === i ? '#ECFDF5' : '#fff'; }}
-                          >
-                            <td>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-                            <button
-                              className="icon-btn"
-                              title="Lên"
-                              onClick={() => move(i, -1)}
-                              disabled={i === 0}
-                              style={{ padding: 2 }}
-                            >
-                              <Icon name="arrowUp" size={14} />
-                            </button>
-                            <button
-                              className="icon-btn"
-                              title="Xuống"
-                              onClick={() => move(i, 1)}
-                              disabled={i === rules.length - 1}
-                              style={{ padding: 2 }}
-                            >
-                              <Icon name="arrowDown" size={14} />
-                            </button>
-                            <span style={{ fontSize: 12, color: '#6b7280', marginLeft: 4 }}>{i + 1}</span>
-                          </div>
-                        </td>
-                        <td style={{ fontWeight: 600 }}>{r.name}</td>
-                        <td>
-                          <span style={{
-                            display: 'inline-block', padding: '2px 8px', borderRadius: 4,
-                            fontSize: 12, fontWeight: 600,
-                            background: r.amount_type === 'formula' ? 'var(--blue-50)'
-                              : r.amount_type === 'lookup' ? '#fef3c7'
-                              : 'var(--green-50)',
-                            color: r.amount_type === 'formula' ? 'var(--blue-600)'
-                              : r.amount_type === 'lookup' ? '#92400e'
-                              : 'var(--green-700)',
-                          }}>
-                            {TYPE_LABEL[r.amount_type] || r.amount_type}
-                          </span>
-                        </td>
-                        <td style={{ fontSize: 12.5, fontFamily: 'monospace', color: '#6b7280' }}>
-                          {r.amount_type === 'fixed' ? (r.amount_fixed != null && r.amount_fixed !== '' ? Number(r.amount_fixed).toLocaleString('vi') + ' ₫' : '—')
-                            : r.amount_type === 'formula' ? (r.amount_formula || '—')
-                            : r.amount_type === 'lookup' ? `${r.lookup_source || '?'}.${r.lookup_field || '?'}`
-                            : '—'}
-                        </td>
-                        <td>
-                          <div style={{ display: 'flex', gap: 4 }}>
-                            <button className="icon-btn" title="Sửa" onClick={() => setRuleForm(r)}>
-                              <Icon name="edit" size={15} />
-                            </button>
-                            <button className="icon-btn" title="Xoá" onClick={() => delRule(r)} disabled={ruleBusy === r.id}>
-                              <Icon name="trash" size={15} />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
                       );
                     })}
                   </tbody>
                 </table>
-              </TblWrap>
+              )}
+              <PaginationBar page={curRulePage} pageSize={RULE_PAGE_SIZE} total={rules.length} onChange={setRulePage} unit="thành phần" />
             </div>
-          )}
-          <PaginationBar page={rulePage} pageSize={RULE_PAGE_SIZE} total={(rules || []).length} onChange={setRulePage} unit="thành phần" />
-        </div>
           </div>
         );
       })()}
@@ -614,339 +498,141 @@ export default function ConfigView({ initialTab = 'flexible' }) {
       {/* ════════════════════════════════════════════════════════
           TAB: XÁC NHẬN LƯƠNG
           ════════════════════════════════════════════════════════ */}
-      {tab === 'confirm' && (
-        <div style={{
-          display: 'flex', flexDirection: 'column', gap: 16,
-        }}>
-          {/* ── Card chính ── */}
-          <div style={{
-            border: '1px solid #e5e7eb', borderRadius: 12,
-            background: '#fff', overflow: 'hidden',
-          }}>
-            {/* Header */}
-            <div style={{
-              padding: '16px 22px', borderBottom: '1px solid #e5e7eb',
-              display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-            }}>
-              <div>
-                <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700 }}>Quy trình chốt & Phản hồi phiếu lương</h3>
-                <div style={{ fontSize: 12.5, color: '#6b7280', marginTop: 3 }}>
-                  Cấu hình khoảng thời gian nhân viên phản hồi và chốt bảng lương
+      {tab === 'confirm' && (() => {
+        const bad = cfmEndDay < cfmStartDay;
+        const save = async () => {
+          setCfmMsg('');
+          if (bad) { setCfmMsg('Lỗi: Ngày cuối gửi phiếu không được nhỏ hơn ngày bắt đầu.'); return; }
+          if (!await uiConfirm(`Lưu hạn xác nhận: gửi phiếu ngày ${cfmStartDay}–${cfmEndDay}, phản hồi trong ${cfmDays} ngày?`)) return;
+          setCfmSaving(true);
+          try {
+            await saveConfirmConfig({ confirm_start_day: cfmStartDay, confirm_end_day: cfmEndDay, confirm_period_days: cfmDays, auto_send_mail: cfmAutoMail });
+            setCfmMsg('Đã lưu cấu hình hạn xác nhận.');
+          } catch (e) { setCfmMsg('Lỗi: ' + e.message); }
+          finally { setCfmSaving(false); }
+        };
+        const dayOpts = (n) => Array.from({ length: n }, (_, i) => i + 1).map((d) => <option key={d} value={d}>Ngày {String(d).padStart(2, '0')}</option>);
+        return (
+          <div className="pp" style={{ paddingBottom: 24 }}>
+            <div className="pp-banner">
+              <div className="pp-banner-left">
+                <span className="pp-banner-icon is-ok">⏰</span>
+                <div>
+                  <div className="pp-banner-title">Hạn xác nhận phiếu lương</div>
+                  <div className="pp-banner-sub">Khoảng ngày HR được gửi phiếu và thời hạn nhân sự phản hồi</div>
                 </div>
               </div>
-              <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                <button
-                  className="btn btn-primary btn-sm"
-                  disabled={cfmSaving}
-                  onClick={async () => {
-                    setCfmSaving(true); setCfmMsg('');
-                    if (cfmEndDay < cfmStartDay) {
-                      setCfmMsg('Lỗi: Ngày kết thúc không được nhỏ hơn Ngày bắt đầu!');
-                      setCfmSaving(false);
-                      return;
-                    }
-                    try {
-                      await saveConfirmConfig({
-                        confirm_start_day: cfmStartDay,
-                        confirm_end_day: cfmEndDay,
-                        confirm_period_days: cfmDays,
-                        auto_send_mail: cfmAutoMail,
-                      });
-                      setCfmMsg('Đã lưu!');
-                    } catch (e) {
-                      setCfmMsg('Lỗi: ' + e.message);
-                    } finally { setCfmSaving(false); }
-                  }}
-                >
-                  {cfmSaving ? 'Đang lưu...' : 'Lưu cấu hình'}
-                </button>
-                {cfmMsg && (
-                  <span style={{
-                    fontSize: 12.5, fontWeight: 600,
-                    color: cfmMsg.startsWith('Lỗi') ? '#dc2626' : '#16a34a',
-                  }}>{cfmMsg}</span>
-                )}
+              <div className="pp-banner-actions">
+                {cfmMsg && <span className={'pc-msg' + (cfmMsg.startsWith('Lỗi') ? ' is-err' : '')}>{cfmMsg}</span>}
+                <button type="button" className="pp-main" disabled={cfmSaving || bad} onClick={save}>{cfmSaving ? 'Đang lưu…' : 'Lưu cấu hình'}</button>
               </div>
             </div>
 
-            <div style={{ padding: '20px 22px' }}>
-              {/* Info banner */}
-              <div style={{
-                padding: '14px 18px', marginBottom: 20, borderRadius: 10,
-                background: 'linear-gradient(135deg, #eff6ff 0%, #f0f9ff 100%)',
-                border: '1px solid #bfdbfe',
-                display: 'flex', gap: 12, alignItems: 'flex-start',
-              }}>
-                <span style={{ fontSize: 22, lineHeight: 1 }}>💡</span>
-                <div style={{ fontSize: 13, color: '#1e40af', lineHeight: 1.6 }}>
-                  <strong>Quy trình chốt lương & Khoảng thời gian gửi phiếu:</strong>
-                  <ul style={{ margin: '6px 0 0 18px', padding: 0 }}>
-                    <li>HR chủ động bấm <strong>"Gửi mail"</strong> cho nhân viên trong khoảng từ <strong>Ngày bắt đầu</strong> đến <strong>Ngày kết thúc</strong>.</li>
-                    <li>Mỗi người có {cfmDays} ngày phản hồi tính từ khi gửi phiếu thành công.</li>
-                    <li>Hết hạn, hệ thống chỉ tự xác nhận phiếu đã gửi thành công, chưa phản hồi và không có khiếu nại. Thay đổi này áp dụng cho những lần gửi tiếp theo.</li>
-                  </ul>
+            <div className="pc-two">
+              <div className="pp-card">
+                <div className="pp-card-head"><h3>Thiết lập</h3></div>
+                <div className="pc-form">
+                  <div className="pc-field">
+                    <div><b>Ngày bắt đầu gửi phiếu</b><small>Từ ngày này HR mới bấm được "Gửi mail" phiếu lương</small></div>
+                    <select className="pc-input" value={cfmStartDay} onChange={(e) => { setCfmStartDay(Number(e.target.value)); setCfmMsg(''); }}>{dayOpts(28)}</select>
+                  </div>
+                  <div className="pc-field">
+                    <div><b>Ngày cuối gửi phiếu</b><small>Sau ngày này không gửi phiếu mới trong tháng</small></div>
+                    <select className={'pc-input' + (bad ? ' is-err' : '')} value={cfmEndDay} onChange={(e) => { setCfmEndDay(Number(e.target.value)); setCfmMsg(''); }}>{dayOpts(31)}</select>
+                  </div>
+                  <div className="pc-field">
+                    <div><b>Số ngày phản hồi</b><small>Tính từ lúc gửi phiếu thành công cho từng người (1–90)</small></div>
+                    <input className="pc-input" type="number" min="1" max="90" value={cfmDays}
+                      onChange={(e) => { setCfmDays(Math.max(1, Math.min(90, Math.floor(+e.target.value || 1)))); setCfmMsg(''); }} />
+                  </div>
+                  {bad && <div className="pp-alert-red">Ngày cuối ({cfmEndDay}) phải lớn hơn hoặc bằng ngày bắt đầu ({cfmStartDay}).</div>}
                 </div>
               </div>
 
-              {/* Confirm window start & end day inputs */}
-              <div style={{
-                display: 'flex', flexDirection: 'column', gap: 16, marginBottom: 20,
-                padding: '18px 20px', borderRadius: 10,
-                background: '#fafafa', border: '1px solid #e5e7eb',
-              }}>
-                {/* Start day */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
-                  <div style={{ flex: 1 }}>
-                    <div style={{ fontSize: 14, fontWeight: 700, color: '#111827' }}>📅 Ngày bắt đầu cho phép gửi mail</div>
-                    <div style={{ fontSize: 12.5, color: '#6b7280', marginTop: 3 }}>
-                      Ngày trong tháng (dương lịch) bắt đầu cho phép HR bấm gửi mail phiếu lương cho nhân viên
-                    </div>
+              <div className="pp-card">
+                <div className="pp-card-head"><h3>Tóm tắt quy trình</h3></div>
+                <div className="pc-form">
+                  <div className="al-box is-emerald">
+                    <div className="al-box-k">Khoảng gửi phiếu</div>
+                    <div className="pc-big">Ngày {String(cfmStartDay).padStart(2, '0')} → {String(cfmEndDay).padStart(2, '0')} hàng tháng</div>
                   </div>
-                  <select
-                    className="sel"
-                    value={cfmStartDay}
-                    onChange={(e) => { setCfmStartDay(Number(e.target.value)); setCfmMsg(''); }}
-                    style={{
-                      width: 150, padding: '8px 12px', fontSize: 14,
-                      fontWeight: 700, borderRadius: 8,
-                      border: '2px solid #cbd5e1',
-                      background: '#fff', color: '#0f172a',
-                    }}
-                  >
-                    {Array.from({ length: 28 }, (_, i) => i + 1).map((d) => (
-                      <option key={d} value={d}>Ngày {String(d).padStart(2, '0')}</option>
-                    ))}
-                  </select>
-                </div>
-
-                <div style={{ height: 1, background: '#e5e7eb' }} />
-
-                {/* End day */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
-                  <div style={{ flex: 1 }}>
-                    <div style={{ fontSize: 14, fontWeight: 700, color: '#111827' }}>⏰ Ngày cuối gửi phiếu</div>
-                    <div style={{ fontSize: 12.5, color: '#6b7280', marginTop: 3 }}>
-                      Ngày cuối cùng HR được gửi phiếu trong tháng. Hạn phản hồi được tính riêng cho từng người.
-                    </div>
-                  </div>
-                  <select
-                    className="sel"
-                    value={cfmEndDay}
-                    onChange={(e) => { setCfmEndDay(Number(e.target.value)); setCfmMsg(''); }}
-                    style={{
-                      width: 150, padding: '8px 12px', fontSize: 14,
-                      fontWeight: 700, borderRadius: 8,
-                      border: cfmEndDay < cfmStartDay ? '2px solid #dc2626' : '2px solid #cbd5e1',
-                      background: '#fff', color: cfmEndDay < cfmStartDay ? '#dc2626' : '#0f172a',
-                    }}
-                  >
-                    {Array.from({ length: 31 }, (_, i) => i + 1).map((d) => (
-                      <option key={d} value={d}>Ngày {String(d).padStart(2, '0')}</option>
-                    ))}
-                  </select>
-                </div>
-
-                {cfmEndDay < cfmStartDay && (
-                  <div style={{ color: '#dc2626', fontSize: 12.5, fontWeight: 600, marginTop: 4 }}>
-                    Ngày kết thúc (ngày {cfmEndDay}) phải lớn hơn hoặc bằng Ngày bắt đầu (ngày {cfmStartDay})!
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-
-          <label style={{display:'flex',gap:12,alignItems:'center',paddingBlock:12}}>
-            Số ngày phản hồi tính từ khi gửi thành công
-            <input className="sel" type="number" min="1" max="90" value={cfmDays}
-              onChange={e=>setCfmDays(Math.max(1,Math.min(90,Math.floor(+e.target.value))))}/>
-          </label>
-          {/* ── Preview card ── */}
-          <div style={{
-            border: '1px solid #e5e7eb', borderRadius: 12,
-            background: '#fff', overflow: 'hidden',
-          }}>
-            <div style={{
-              padding: '14px 22px', borderBottom: '1px solid #e5e7eb',
-            }}>
-              <h3 style={{ margin: 0, fontSize: 14, fontWeight: 700, color: '#374151' }}>Tóm tắt khoảng thời gian hiện tại</h3>
-            </div>
-            <div style={{ padding: '16px 22px', display: 'flex', gap: 16 }}>
-              <div style={{
-                flex: 1, padding: '14px 18px', borderRadius: 10,
-                background: 'linear-gradient(135deg, #ecfdf5 0%, #f0fdf4 100%)',
-                border: '1px solid #bbf7d0',
-              }}>
-                <div style={{ fontSize: 11, fontWeight: 600, color: '#16a34a', textTransform: 'uppercase', letterSpacing: 0.5 }}>Khoảng thời gian gửi phiếu</div>
-                <div style={{ fontSize: 20, fontWeight: 800, color: '#065f46', marginTop: 4 }}>
-                  Từ ngày {String(cfmStartDay).padStart(2, '0')} đến {String(cfmEndDay).padStart(2, '0')} hàng tháng
-                </div>
-                <div style={{ fontSize: 11.5, color: '#15803d', marginTop: 2 }}>Sau {cfmDays} ngày kể từ khi gửi thành công, chỉ tự xác nhận phiếu chưa phản hồi và không có khiếu nại.</div>
-              </div>
-              <div style={{
-                flex: 1, padding: '14px 18px', borderRadius: 10,
-                background: 'linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%)',
-                border: '1px solid #93c5fd',
-              }}>
-                <div style={{ fontSize: 11, fontWeight: 700, color: '#2563eb', textTransform: 'uppercase', letterSpacing: 0.5 }}>Hình thức gửi mail</div>
-                <div style={{ fontSize: 20, fontWeight: 800, color: '#1d4ed8', marginTop: 4 }}>
-                  HR CHỦ ĐỘNG
-                </div>
-                <div style={{ fontSize: 11.5, color: '#3b82f6', marginTop: 2 }}>
-                  Chỉ được gửi mail trong khoảng từ ngày {String(cfmStartDay).padStart(2, '0')} đến ngày {String(cfmEndDay).padStart(2, '0')}
+                  <ol className="pc-steps">
+                    <li>HR chủ động bấm <b>Gửi mail</b> phiếu lương trong khoảng ngày trên.</li>
+                    <li>Mỗi người có <b>{cfmDays} ngày</b> để xác nhận hoặc báo sai sót.</li>
+                    <li>Hết hạn, hệ thống chỉ tự xác nhận phiếu đã gửi thành công, chưa phản hồi và <b>không có khiếu nại</b>.</li>
+                    <li>Thay đổi áp dụng cho các lần gửi tiếp theo.</li>
+                  </ol>
                 </div>
               </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* ════════════════════════════════════════════════════════
           TAB: MẪU EMAIL
           ════════════════════════════════════════════════════════ */}
-      {tab === 'mail' && (
-        <div style={{
-          display: 'flex', flexDirection: 'column',
-          border: '1px solid #e5e7eb', borderRadius: 10,
-          background: '#fff', overflow: 'hidden',
-        }}>
-          {/* Header */}
-          <div style={{
-            padding: '14px 20px', borderBottom: '1px solid #e5e7eb', flexShrink: 0,
-            display: 'flex', alignItems: 'center', gap: 12,
-          }}>
-            <div style={{ flex: 1 }}>
-              <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700 }}>Cấu hình EmailJS (dịch vụ gửi mail)</h3>
-              <div style={{ fontSize: 12.5, color: '#6b7280', marginTop: 2 }}>
-                Thay thế SMTP — gửi qua tài khoản Gmail/Outlook của bạn
-              </div>
-            </div>
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-              <button
-                className="btn btn-primary btn-sm"
-                disabled={ejsSaving}
-                onClick={async () => {
-                  setEjsSaving(true); setEjsMsg('');
-                  try {
-                    await saveEmailjsConfig({
-                      service_id: ejsServiceId,
-                      template_id: ejsTemplateId,
-                      public_key: ejsPublicKey,
-                    });
-                    setEjsMsg('Đã lưu!');
-                  } catch (e) {
-                    setEjsMsg('Lỗi: ' + e.message);
-                  } finally { setEjsSaving(false); }
-                }}
-              >
-                {ejsSaving ? 'Đang lưu...' : 'Lưu EmailJS'}
-              </button>
-              {ejsMsg && (
-                <span style={{ fontSize: 12.5, fontWeight: 600, color: ejsMsg.startsWith('Lỗi') ? '#dc2626' : '#16a34a' }}>
-                  {ejsMsg}
-                </span>
-              )}
-            </div>
+      {tab === 'mail' && (() => {
+        const save = async () => {
+          setEjsMsg('');
+          if (!ejsServiceId.trim() || !ejsTemplateId.trim() || !ejsPublicKey.trim()) { setEjsMsg('Lỗi: Vui lòng nhập đủ 3 trường.'); return; }
+          setEjsSaving(true);
+          try {
+            await saveEmailjsConfig({ service_id: ejsServiceId, template_id: ejsTemplateId, public_key: ejsPublicKey });
+            setEjsMsg('Đã lưu cấu hình EmailJS.');
+          } catch (e) { setEjsMsg('Lỗi: ' + e.message); }
+          finally { setEjsSaving(false); }
+        };
+        const field = (label, val, set, ph) => (
+          <div className="pc-field">
+            <div><b>{label}</b></div>
+            <input className="pc-input is-wide" value={val} placeholder={ph} onChange={(e) => { set(e.target.value); setEjsMsg(''); }} />
           </div>
-
-          <div style={{ padding: '16px 20px' }}>
-            {/* EmailJS guide */}
-            <div style={{
-              padding: '10px 14px', marginBottom: 14, borderRadius: 8,
-              background: '#fefce8', border: '1px solid #fde68a', fontSize: 12.5, color: '#92400e',
-            }}>
-              <strong>Cách lấy thông tin:</strong> Đăng nhập{' '}
-              <strong>emailjs.com</strong> → Email Services (lấy Service ID) →
-              Email Templates (tạo template, lấy Template ID) →
-              Account → API Keys (lấy Public Key).
-              <br />
-              <strong>Biến trong template EmailJS:</strong>{' '}
-              <code>{'{{to_email}}'}</code>, <code>{'{{employee_name}}'}</code>,{' '}
-              <code>{'{{month}}'}</code>, <code>{'{{year}}'}</code>,{' '}
-              <code>{'{{gross}}'}</code>, <code>{'{{net}}'}</code>,{' '}
-              <code>{'{{view_url}}'}</code>
+        );
+        return (
+          <div className="pp" style={{ paddingBottom: 24 }}>
+            <div className="pp-banner">
+              <div className="pp-banner-left">
+                <span className="pp-banner-icon is-ok">✉</span>
+                <div>
+                  <div className="pp-banner-title">Mẫu email phiếu lương (EmailJS)</div>
+                  <div className="pp-banner-sub">Gửi phiếu lương qua tài khoản Gmail/Outlook thay cho SMTP</div>
+                </div>
+              </div>
+              <div className="pp-banner-actions">
+                {ejsMsg && <span className={'pc-msg' + (ejsMsg.startsWith('Lỗi') ? ' is-err' : '')}>{ejsMsg}</span>}
+                <button type="button" className="pp-main" disabled={ejsSaving} onClick={save}>{ejsSaving ? 'Đang lưu…' : 'Lưu EmailJS'}</button>
+              </div>
             </div>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                <label style={{ fontSize: 12.5, fontWeight: 600, color: '#374151', width: 100, flexShrink: 0 }}>
-                  Service ID
-                </label>
-                <input className="inp" value={ejsServiceId}
-                  onChange={(e) => { setEjsServiceId(e.target.value); setEjsMsg(''); }}
-                  placeholder="service_xxxxxxx" style={{ flex: 1 }} />
+            <div className="pc-two">
+              <div className="pp-card">
+                <div className="pp-card-head"><h3>Thông tin kết nối</h3></div>
+                <div className="pc-form">
+                  {field('Service ID', ejsServiceId, setEjsServiceId, 'service_xxxxxxx')}
+                  {field('Template ID', ejsTemplateId, setEjsTemplateId, 'template_xxxxxxx')}
+                  {field('Public Key', ejsPublicKey, setEjsPublicKey, 'xxxxxxxxxxxxxxxxxxxx')}
+                </div>
               </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                <label style={{ fontSize: 12.5, fontWeight: 600, color: '#374151', width: 100, flexShrink: 0 }}>
-                  Template ID
-                </label>
-                <input className="inp" value={ejsTemplateId}
-                  onChange={(e) => { setEjsTemplateId(e.target.value); setEjsMsg(''); }}
-                  placeholder="template_xxxxxxx" style={{ flex: 1 }} />
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                <label style={{ fontSize: 12.5, fontWeight: 600, color: '#374151', width: 100, flexShrink: 0 }}>
-                  Public Key
-                </label>
-                <input className="inp" value={ejsPublicKey}
-                  onChange={(e) => { setEjsPublicKey(e.target.value); setEjsMsg(''); }}
-                  placeholder="xxxxxxxxxxxxxxxxxxxx" style={{ flex: 1 }} />
+              <div className="pp-card">
+                <div className="pp-card-head"><h3>Hướng dẫn</h3></div>
+                <div className="pc-form">
+                  <ol className="pc-steps">
+                    <li>Đăng nhập <b>emailjs.com</b> → Email Services → lấy <b>Service ID</b>.</li>
+                    <li>Email Templates → tạo mẫu → lấy <b>Template ID</b>.</li>
+                    <li>Account → API Keys → lấy <b>Public Key</b>.</li>
+                  </ol>
+                  <div className="al-box">
+                    <div className="al-box-k">Biến dùng trong mẫu</div>
+                    <div className="pc-vars">
+                      {['to_email', 'employee_name', 'month', 'year', 'gross', 'net', 'view_url'].map((v) => <code key={v}>{`{{${v}}}`}</code>)}
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
-        </div>
-      )}
-
-      {showCfmModal && (
-        <Modal onClose={() => setShowCfmModal(false)}>
-          <div style={{ padding: '18px 22px', borderBottom: '1px solid #E2E8F0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <div>
-              <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: '#0F172A' }}>Cấu hình hạn chốt &amp; phản hồi phiếu lương</h3>
-              <div className="muted" style={{ fontSize: 12.5, marginTop: 2 }}>Thiết lập khoảng ngày nhân viên xác nhận phiếu lương hàng tháng</div>
-            </div>
-            <button type="button" className="icon-btn" onClick={() => setShowCfmModal(false)}
-              style={{ width: 32, height: 32, borderRadius: 8, border: 'none', background: '#F1F5F9', cursor: 'pointer' }}>✕</button>
-          </div>
-          <div style={{ padding: '18px 22px', display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-              <div>
-                <label style={{ display: 'block', fontSize: 12.5, fontWeight: 600, color: '#334155', marginBottom: 5 }}>Ngày bắt đầu gửi mail</label>
-                <select value={cfmStartDay} onChange={(e) => { setCfmStartDay(Number(e.target.value)); setCfmMsg(''); }}
-                  style={{ width: '100%', padding: '8px 12px', borderRadius: 10, border: '1px solid #CBD5E1', fontSize: 13.5, background: '#FFFFFF' }}>
-                  {Array.from({ length: 28 }, (_, i) => i + 1).map((d) => (
-                    <option key={d} value={d}>Ngày {String(d).padStart(2, '0')}</option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label style={{ display: 'block', fontSize: 12.5, fontWeight: 600, color: '#334155', marginBottom: 5 }}>Ngày cuối gửi phiếu</label>
-                <select value={cfmEndDay} onChange={(e) => { setCfmEndDay(Number(e.target.value)); setCfmMsg(''); }}
-                  style={{ width: '100%', padding: '8px 12px', borderRadius: 10, border: '1px solid #CBD5E1', fontSize: 13.5, background: '#FFFFFF' }}>
-                  {Array.from({ length: 28 }, (_, i) => i + 1).map((d) => (
-                    <option key={d} value={d}>Ngày {String(d).padStart(2, '0')}</option>
-                  ))}
-                </select>
-              </div>
-            </div>
-            <div style={{ background: '#F0FDF4', border: '1px solid #BBF7D0', borderRadius: 12, padding: '10px 14px', fontSize: 12.5, color: '#166534' }}>
-              Gửi phiếu từ ngày {cfmStartDay} đến ngày {cfmEndDay}. Mỗi người có {cfmDays} ngày sau khi gửi thành công để xác nhận hoặc báo sai.
-            </div>
-            {cfmMsg && <div style={{ fontSize: 12.5, color: '#059669', fontWeight: 600 }}>{cfmMsg}</div>}
-          </div>
-          <div style={{ padding: '14px 22px', borderTop: '1px solid #E2E8F0', background: '#F8FAFC', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <button type="button" className="btn" onClick={() => setShowCfmModal(false)}>Đóng</button>
-            <button type="button" className="btn btn-primary" disabled={cfmSaving} onClick={async () => {
-              setCfmSaving(true); setCfmMsg('');
-              try {
-                await saveConfirmConfig({ confirm_start_day: cfmStartDay, confirm_end_day: cfmEndDay, confirm_period_days: cfmDays, auto_send_mail: cfmAutoMail });
-                setCfmMsg('Đã lưu cấu hình hạn chốt lương!');
-              } catch (e) { setCfmMsg(e.message || 'Lỗi lưu cấu hình'); }
-              finally { setCfmSaving(false); }
-            }}>
-              {cfmSaving ? 'Đang lưu...' : 'Lưu cấu hình'}
-            </button>
-          </div>
-        </Modal>
-      )}
+        );
+      })()}
 
       {/* ── Modals ── */}
       {ruleForm && (

@@ -161,3 +161,115 @@ button.pp-kpi-card:hover,button.pp-kpi-card.is-active{box-shadow:0 4px 14px rgba
 .pp-tl-dot.muted{background:#CBD5E1}
 .pp-tl-item b{display:block;font-size:12.5px;font-weight:700;color:#0F172A}
 .pp-tl-item small{display:block;font-size:11.5px;color:#64748B;margin-top:2px}
+
+/* 7. Xác nhận & Khóa bảng công (AttendanceLockView) — dùng chung hệ pp-* */
+.al-steps{display:flex;align-items:center;gap:10px;flex:1 1 520px;min-width:0}
+.al-step{display:flex;align-items:center;gap:9px;min-width:0}
+.al-step-dot{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:12px;flex-shrink:0;background:#F1F5F9;color:#94A3B8}
+.al-step.is-done .al-step-dot{background:#DCFCE7;color:#005F49}
+.al-step.is-cur .al-step-dot{background:#005F49;color:#fff}
+.al-step-k{font-size:10.5px;font-weight:700;letter-spacing:.04em;color:#94A3B8;text-transform:uppercase}
+.al-step.is-done .al-step-k,.al-step.is-cur .al-step-k{color:#005F49}
+.al-step-t{font-size:13px;font-weight:700;color:#64748B;white-space:nowrap}
+.al-step.is-done .al-step-t,.al-step.is-cur .al-step-t{color:#0F172A}
+.al-step-line{flex:1;height:2px;min-width:18px;background:#E2E8F0;border-radius:2px}
+.al-step-line.is-done{background:#A7F3D0}
+.al-meta{font-size:11.5px;color:#64748B}
+.al-note-amber{font-size:12px;color:#92400E;background:#FFFBEB;border:1px solid #FDE68A;border-radius:10px;padding:8px 12px;white-space:pre-line}
+.al-progress{height:5px;background:#DCFCE7;border-radius:99px;overflow:hidden}
+.al-progress>i{display:block;height:100%;background:#005F49;border-radius:99px}
+.al-kpi-sub{font-size:12px;color:#64748B}
+.al-tbl td{vertical-align:top}
+.al-clip{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.al-name{font-weight:600;color:#0F172A}
+.al-act{text-align:right!important;white-space:nowrap}
+.al-btn-sm{font:inherit;font-weight:600;font-size:12px;padding:5px 11px;border-radius:8px;cursor:pointer;border:1px solid #E2E8F0;background:#fff;color:#334155;transition:all .15s}
+.al-btn-sm:not(:disabled):hover{border-color:#005F49;color:#005F49;background:#F0FDF4}
+.al-btn-sm:disabled{color:#94A3B8;background:#F8FAFC;cursor:not-allowed}
+.al-btn-sm.is-main{background:#005F49;border-color:#005F49;color:#fff}
+.al-btn-sm.is-main:hover{background:#004D3B!important;color:#fff!important}
+.al-btn-danger{font:inherit;font-weight:600;font-size:12.5px;padding:7px 13px;border-radius:9px;cursor:pointer;border:1px solid #FECACA;background:#FEF2F2;color:#DC2626}
+.al-modal-head{padding:16px 20px;border-bottom:1px solid #F1F5F9;display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.al-modal-head h3{margin:0;font-size:16px;font-weight:700;color:#0F172A}
+.al-modal-head .al-meta{margin-top:3px;font-size:12.5px}
+.al-x{width:30px;height:30px;border-radius:8px;border:none;background:#F1F5F9;color:#475569;cursor:pointer;flex-shrink:0}
+.al-modal-body{padding:16px 20px;display:flex;flex-direction:column;gap:12px;font-family:'Inter',system-ui,sans-serif}
+.al-modal-foot{padding:12px 20px;border-top:1px solid #F1F5F9;background:#F8FAFC;display:flex;justify-content:space-between;align-items:center;gap:8px}
+.al-label{display:block;font-size:12.5px;font-weight:600;color:#334155;margin-bottom:6px}
+.al-label em{color:#DC2626;font-style:normal}
+.al-textarea{width:100%;box-sizing:border-box;border-radius:10px;padding:9px 12px;border:1px solid #E2E8F0;font:inherit;font-size:13px;resize:vertical}
+.al-textarea:focus{outline:none;border-color:#005F49;box-shadow:0 0 0 3px rgba(0,95,73,.1)}
+.al-box{border-radius:10px;padding:10px 12px;font-size:13px;line-height:1.5;border:1px solid #E2E8F0;background:#F8FAFC;color:#475569}
+.al-box.is-red{background:#FEF2F2;border-color:#FECACA;color:#7F1D1D}
+.al-box.is-orange{background:#FFF7ED;border-color:#FED7AA;color:#9A3412}
+.al-box.is-emerald{background:#F2FBF7;border-color:#D1FAE5;color:#064E3B}
+.al-box-k{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.03em;margin-bottom:4px;opacity:.85}
+
+/* ── 8. Chính sách lương (pc-*) ── */
+.pc-summary{display:grid;grid-template-columns:2fr 1fr;gap:14px;margin:14px 0}
+.pc-sum-card{background:#fff;border:1px solid #E2E8F0;border-radius:14px;padding:14px 16px;text-align:left;display:flex;flex-direction:column;gap:6px;cursor:default;font:inherit}
+button.pc-sum-card{cursor:pointer}button.pc-sum-card:hover{border-color:#005F49}
+.pc-sum-card.is-emerald{background:#ECFDF5;border-color:#A7F3D0}
+.pc-sum-k{font-size:12px;font-weight:600;color:#64748B;text-transform:uppercase;letter-spacing:.03em}
+.pc-sum-v{font-weight:600;color:#0F172A}
+.pc-code{font-family:ui-monospace,Consolas,monospace;font-size:13px;color:#0F172A;white-space:pre-wrap}
+.pc-two{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:14px}
+@media(max-width:1100px){.pc-two,.pc-summary{grid-template-columns:1fr}}
+.pc-scroll{max-height:380px;overflow:auto}
+.pc-tbl{width:100%;border-collapse:collapse;table-layout:fixed;font-size:13.5px}
+.pc-tbl th{position:sticky;top:0;background:#F8FAFC;color:#64748B;font-size:12px;font-weight:600;text-align:left;padding:10px 14px;border-bottom:1px solid #E2E8F0;z-index:1}
+.pc-tbl td{padding:10px 14px;border-bottom:1px solid #F1F5F9;vertical-align:middle;color:#0F172A}
+.pc-tbl tbody tr{cursor:pointer}.pc-tbl tbody tr:hover{background:#F8FAFC}
+.pc-tbl tr.is-drop{outline:2px dashed #005F49}
+.pc-tbl .r{text-align:right}
+.pc-clip{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pc-mono{display:block;font-family:ui-monospace,Consolas,monospace;font-size:11.5px;color:#94A3B8}
+.pc-val{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle}
+.pc-val.is-money,.pc-val.is-day{font-weight:700;font-variant-numeric:tabular-nums}
+.pc-val.is-code{font-family:ui-monospace,Consolas,monospace;font-size:12.5px;color:#334155;background:#F1F5F9;padding:2px 8px;border-radius:6px}
+.pc-val.is-missing{color:#C2410C;background:#FFF7ED;border:1px solid #FED7AA;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:600}
+.pc-type{display:inline-block;font-size:11.5px;font-weight:600;padding:2px 9px;border-radius:999px;background:#F1F5F9;color:#475569}
+.pc-type.is-fixed{background:#ECFDF5;color:#047857}.pc-type.is-formula{background:#EFF6FF;color:#1D4ED8}.pc-type.is-lookup{background:#F5F3FF;color:#6D28D9}
+.pc-act{text-align:right;white-space:nowrap}
+.pc-ic{border:1px solid #E2E8F0;background:#fff;border-radius:8px;width:28px;height:28px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;color:#475569;margin-left:4px}
+.pc-ic:hover:not(:disabled){border-color:#005F49;color:#005F49}.pc-ic:disabled{opacity:.35;cursor:default}
+.pc-ic.is-danger:hover:not(:disabled){border-color:#DC2626;color:#DC2626}
+.pc-order{display:flex;align-items:center;gap:2px}.pc-grip{color:#CBD5E1;cursor:grab;margin-right:4px}
+.pc-num{margin-left:6px;font-weight:700;color:#64748B;font-variant-numeric:tabular-nums}
+.pc-sub{font-size:12px;color:#64748B;margin-top:2px}
+.pc-form{padding:16px;display:flex;flex-direction:column;gap:14px}
+.pc-field{display:flex;justify-content:space-between;align-items:center;gap:16px}
+.pc-field b{display:block;color:#0F172A;font-size:13.5px}.pc-field small{color:#64748B;font-size:12px}
+.pc-input{border:1px solid #E2E8F0;border-radius:10px;padding:8px 12px;font:inherit;min-width:150px;background:#fff}
+.pc-input.is-wide{min-width:280px}.pc-input:focus{outline:none;border-color:#005F49;box-shadow:0 0 0 3px rgba(0,95,73,.12)}
+.pc-input.is-err{border-color:#DC2626}
+.pc-big{font-size:18px;font-weight:700;color:#005F49}
+.pc-steps{margin:0;padding-left:20px;color:#334155;font-size:13.5px;line-height:1.7}
+.pc-vars{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.pc-vars code{font-family:ui-monospace,Consolas,monospace;font-size:12px;background:#F1F5F9;padding:2px 8px;border-radius:6px}
+.pc-msg{font-size:13px;color:#047857;font-weight:600}.pc-msg.is-err{color:#DC2626}
+.pc-grp{display:inline-block;font-size:11.5px;font-weight:600;padding:2px 9px;border-radius:999px}
+.pc-grp.is-inc{background:#ECFDF5;color:#047857}.pc-grp.is-ded{background:#FEF2F2;color:#B91C1C}.pc-grp.is-sum{background:#0F172A;color:#fff}
+/* KPI: chế độ xem (chỉ hiển thị), sửa trong modal */
+.kpi-ro table{cursor:pointer}
+.kpi-ro table tbody tr:hover{background:#F0FDF4}
+.kpi-ro table input{border:none!important;background:transparent!important;box-shadow:none!important;pointer-events:none;font-weight:600;color:#0F172A;-moz-appearance:textfield;padding-right:0!important}
+.kpi-ro table input::-webkit-inner-spin-button,.kpi-ro table input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+
+/* 9. Attendance pages (shared Stitch Emerald helpers) */
+.pp-seg{display:inline-flex;background:#F1F5F9;padding:3px;border-radius:10px;gap:2px}
+.pp-seg button{font:inherit;border:none;border-radius:8px;padding:6px 12px;font-size:12.5px;font-weight:600;cursor:pointer;background:transparent;color:#64748B}
+.pp-seg button.active{background:#fff;color:#005F49;box-shadow:0 1px 3px rgba(15,23,42,.08)}
+.pp-tag{display:inline-block;padding:3px 9px;border-radius:8px;background:#F1F5F9;color:#475569;font-size:12px;font-weight:500}
+.pp-card .tbl th{background:#F8FAFC;color:#64748B;font-size:11.5px;text-transform:uppercase;letter-spacing:.03em}
+.pp-card .tbl tbody tr:hover{background:#F0FDF4}
+.pp-pager{display:flex;justify-content:space-between;align-items:center;padding:12px 18px;border-top:1px solid #F1F5F9;font-size:12.5px;color:#64748B}
+
+/* 10. Kỳ tính lương — bảng gọn như trang chấm công */
+.pp-grid th{white-space:nowrap;overflow-wrap:normal;text-transform:none;letter-spacing:.01em}
+.pp-grid td{overflow-wrap:normal;word-break:normal}
+.pp-grid td:not(:nth-child(2)){white-space:nowrap}
+.pp-grid td .pp-link{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;text-align:left;white-space:normal}
+.pp-grid td small{display:block;white-space:normal}
+.pp-grid tbody td{padding-top:10px;padding-bottom:10px}
+.pp-grid .pp-doc-col{text-align:center}

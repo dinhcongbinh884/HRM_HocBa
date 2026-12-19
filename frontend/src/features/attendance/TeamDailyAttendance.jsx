@@ -4,6 +4,8 @@ import { useState, useEffect, useMemo } from 'react';
 import { LoadingState, ErrorState, EmptyState } from '../../components/states';
 import { fetchAttendanceDay } from '../../api/attendance';
 import { fmtTime, attStatus } from './util';
+import '../payroll/Period.css';
+import Pager, { usePaged } from '../../components/Pager';
 
 const todayISO = () => new Date().toISOString().slice(0, 10);
 
@@ -21,7 +23,7 @@ export default function TeamDailyAttendance() {
   };
   useEffect(load, [date]);
 
-  const rows = data?.rows || [];
+  const rows = useMemo(() => [...(data?.rows || []), ...(data?.absentRows || [])], [data]);
   const classified = useMemo(() => rows.map((r) => {
     const hasIn = !!r.checkIn;
     const isLeave = r.statusKey === 'leave' || r.onLeave;
@@ -41,6 +43,7 @@ export default function TeamDailyAttendance() {
     if (stFilter === 'all') return classified;
     return classified.filter((r) => r.bucket === stFilter);
   }, [classified, stFilter]);
+  const pg = usePaged(filtered, JSON.stringify([date, stFilter]));
 
   const dateLabel = useMemo(() => {
     try {
@@ -52,63 +55,64 @@ export default function TeamDailyAttendance() {
   if (!data) return <LoadingState label="Đang tải chấm công ngày…" />;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-      {/* Top-right Date Picker + Refresh */}
-      <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 10 }}>
-        <input type="date" value={date} onChange={(e) => setDate(e.target.value)}
-          style={{ height: 36, padding: '0 12px', borderRadius: 8, border: '1px solid var(--st-border)', background: '#FFFFFF', fontSize: 13 }} />
-        <button type="button" className="st-btn st-btn-primary" onClick={load}>
-          Cập nhật ngay
+    <div className="pp">
+      <div className="pp-banner">
+        <div className="pp-banner-left">
+          <span className="pp-banner-icon is-ok">◷</span>
+          <div>
+            <div className="pp-banner-title">Chấm công ngày · <span className="pp-em">{dateLabel}</span></div>
+            <div className="pp-banner-sub">{data && data.isWorkday === false ? <span className="pp-warn-txt">Ngày nghỉ — không tính thiếu công.</span> : 'Theo dõi giờ vào/ra trong ngày: đúng giờ, đi muộn, nghỉ phép và chưa chấm công.'}</div>
+          </div>
+        </div>
+        <div className="pp-banner-actions">
+          <input type="date" value={date} onChange={(e) => setDate(e.target.value)}
+            style={{ font: 'inherit', fontWeight: 600, fontSize: 12.5, padding: '6px 10px', border: '1px solid #E2E8F0', borderRadius: 9, background: '#fff' }} />
+          <button type="button" className="pp-main" onClick={load}>↻ Cập nhật</button>
+        </div>
+      </div>
+
+      <div className="pp-kpi-grid">
+        <button type="button" className={'pp-kpi-card pp-kpi-top-emerald' + (stFilter === 'ontime' ? ' is-active' : '')} onClick={() => setStFilter(stFilter === 'ontime' ? 'all' : 'ontime')}>
+          <div className="pp-kpi-row"><span className="pp-kpi-label">Đúng giờ</span><span className="pp-kpi-ic is-emerald">✓</span></div>
+          <div className="pp-kpi-val-row"><strong>{stats.ontime}</strong><span className="pp-kpi-chip is-emerald">Check-in đúng giờ</span></div>
+        </button>
+        <button type="button" className={'pp-kpi-card pp-kpi-top-amber' + (stFilter === 'late' ? ' is-active' : '')} onClick={() => setStFilter(stFilter === 'late' ? 'all' : 'late')}>
+          <div className="pp-kpi-row"><span className="pp-kpi-label">Đi muộn</span><span className="pp-kpi-ic is-amber">⏱</span></div>
+          <div className="pp-kpi-val-row"><strong>{stats.late}</strong><span className="pp-kpi-chip is-amber">Cần giải trình</span></div>
+        </button>
+        <button type="button" className={'pp-kpi-card pp-kpi-top-teal' + (stFilter === 'leave' ? ' is-active' : '')} onClick={() => setStFilter(stFilter === 'leave' ? 'all' : 'leave')}>
+          <div className="pp-kpi-row"><span className="pp-kpi-label">Nghỉ phép</span><span className="pp-kpi-ic is-teal">☂</span></div>
+          <div className="pp-kpi-val-row"><strong>{stats.leave}</strong><span className="pp-kpi-chip is-teal">Đơn đã duyệt</span></div>
+        </button>
+        <button type="button" className={'pp-kpi-card pp-kpi-top-orange' + (stFilter === 'missing' ? ' is-active' : '')} onClick={() => setStFilter(stFilter === 'missing' ? 'all' : 'missing')}>
+          <div className="pp-kpi-row"><span className="pp-kpi-label">Chưa chấm công</span><span className="pp-kpi-ic is-orange">!</span></div>
+          <div className="pp-kpi-val-row"><strong>{stats.missing}</strong><span className="pp-kpi-chip is-orange">Chưa có lượt vào</span></div>
         </button>
       </div>
 
-      {/* 4 Pastel KPI Cards */}
-      <section className="st-kpi-grid">
-        <div className="st-kpi success">
-          <span className="st-kpi-label">Đúng giờ</span>
-          <span className="st-kpi-val">{stats.ontime} nhân sự</span>
-          <span className="st-kpi-sub">Check-in đúng khung giờ</span>
+      <div className="pp-filter-bar">
+        <div className="pp-pills">
+          {[
+            ['all', `Tất cả (${classified.length})`],
+            ['ontime', 'Đúng giờ'],
+            ['late', 'Đi muộn'],
+            ['leave', 'Nghỉ phép'],
+            ['missing', 'Chưa chấm công'],
+          ].map(([k, lbl]) => (
+            <button key={k} type="button" className={'pp-f-pill' + (stFilter === k ? ' active' : '')} onClick={() => setStFilter(k)}>{lbl}</button>
+          ))}
         </div>
-        <div className="st-kpi warning">
-          <span className="st-kpi-label">Đi muộn</span>
-          <span className="st-kpi-val">{stats.late} nhân sự</span>
-          <span className="st-kpi-sub">Cần theo dõi giải trình</span>
-        </div>
-        <div className="st-kpi primary">
-          <span className="st-kpi-label">Nghỉ phép</span>
-          <span className="st-kpi-val">{stats.leave} nhân sự</span>
-          <span className="st-kpi-sub">Đã có đơn duyệt hợp lệ</span>
-        </div>
-        <div className="st-kpi accent">
-          <span className="st-kpi-label">Chưa chấm công</span>
-          <span className="st-kpi-val">{stats.missing} nhân sự</span>
-          <span className="st-kpi-sub">Chưa ghi nhận lượt vào</span>
-        </div>
-      </section>
+      </div>
 
-      {/* Filter Bar + Table */}
-      <section className="st-card">
-        <div className="st-card-head">
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-            {[
-              ['all', `Tất cả (${classified.length})`],
-              ['ontime', 'Đúng giờ'],
-              ['late', 'Đi muộn'],
-              ['leave', 'Nghỉ phép'],
-              ['missing', 'Chưa chấm công'],
-            ].map(([k, lbl]) => (
-              <button key={k} type="button" onClick={() => setStFilter(k)}
-                className={'st-subnav-btn' + (stFilter === k ? ' active' : '')}
-                style={{ padding: '6px 12px', border: '1px solid var(--st-border)' }}>
-                {lbl}
-              </button>
-            ))}
+      <div className="pp-card">
+        <div className="pp-card-head">
+          <div style={{ display: 'flex', alignItems: 'baseline', gap: 10 }}>
+            <h3>Danh sách chấm công trong ngày</h3>
+            <span>{filtered.length} nhân sự</span>
           </div>
-          <span style={{ fontSize: 12.5, color: 'var(--st-ink-sub)' }}>{dateLabel}</span>
         </div>
-
         <div style={{ overflowX: 'auto' }}>
-          <table>
+          <table className="tbl hb-grid-tbl">
             <thead>
               <tr>
                 <th>Nhân sự</th>
@@ -119,7 +123,7 @@ export default function TeamDailyAttendance() {
               </tr>
             </thead>
             <tbody>
-              {filtered.map((r) => {
+              {pg.pageItems.map((r) => {
                 const [lbl, kind] = attStatus(r.statusKey);
                 const badgeCls = r.bucket === 'ontime' ? 'success' : r.bucket === 'late' ? 'warning' : r.bucket === 'leave' ? 'neutral' : kind === 'green' ? 'success' : 'error';
                 return (
@@ -137,15 +141,16 @@ export default function TeamDailyAttendance() {
                         {r.bucket === 'late' ? `Đi muộn ${r.lateMinutes}p` : lbl}
                       </span>
                     </td>
-                    <td style={{ fontSize: 13, color: 'var(--st-ink-sub)' }}>{r.note || (r.checkIn ? 'Đã ghi nhận chấm công' : 'Chưa ghi nhận lượt vào')}</td>
+                    <td style={{ fontSize: 13, color: 'var(--st-ink-sub)' }}>{r.note || r.notes || (r.checkIn ? 'Đã ghi nhận chấm công' : 'Chưa ghi nhận lượt vào')}</td>
                   </tr>
                 );
               })}
             </tbody>
           </table>
         </div>
+        <Pager {...pg} unit="bản ghi" />
         {filtered.length === 0 && <div style={{ padding: 24 }}><EmptyState>Không có bản ghi chấm công cho ngày này.</EmptyState></div>}
-      </section>
+      </div>
     </div>
   );
 }

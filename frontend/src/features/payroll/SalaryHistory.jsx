@@ -5,6 +5,7 @@ import Icon from '../../components/Icon';
 import Modal from '../../components/Modal';
 import { LoadingState, ErrorState, EmptyState } from '../../components/states';
 import { hbVND } from '../../utils/format';
+import Pager, { usePaged } from '../../components/Pager';
 import { downloadXlsx, sumFormula } from '../../utils/xlsx';
 import { monthOptions, yearOptions, currentMonth, currentYear } from './util';
 
@@ -327,8 +328,6 @@ export default function SalaryHistory({workMonth, setWorkMonth}) {
 
   const getW = useCallback((key, def) => colWidths[key] || def, [colWidths]);
 
-  if (err) return <ErrorState message={err} onRetry={load} />;
-
   const q = localSearch.toLowerCase();
   const emps = data ? data.employees.filter((e) => {
     if (!e.payslip_id) return false; // history only shows employees with payslips
@@ -338,6 +337,9 @@ export default function SalaryHistory({workMonth, setWorkMonth}) {
       || (e.department || '').toLowerCase().includes(q)
       || (e.job_title || '').toLowerCase().includes(q);
   }) : [];
+
+  const pg = usePaged(emps, JSON.stringify([q, workMonth]));
+  if (err) return <ErrorState message={err} onRetry={load} />;
 
   const total = emps.length;
 
@@ -497,7 +499,7 @@ export default function SalaryHistory({workMonth, setWorkMonth}) {
           <div style={{ padding: 40 }}><LoadingState label="Đang tải lịch sử lương..." /></div>
         ) : emps.length === 0 ? (
           <div style={{ padding: 40, textAlign: 'center' }}><EmptyState>Không có dữ liệu lương tháng {month}/{year}.</EmptyState></div>
-        ) : (
+        ) : (<>
           <div style={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
             <table style={{
               width: '100%', borderCollapse: 'separate', borderSpacing: 0,
@@ -536,7 +538,7 @@ export default function SalaryHistory({workMonth, setWorkMonth}) {
                 </tr>
               </thead>
               <tbody>
-                {emps.map((emp, idx) => (
+                {pg.pageItems.map((emp, i) => { const idx = pg.offset + i; return (
                   <tr key={emp.id}
                     style={{ background: '#fff' }}
                     onMouseEnter={(e) => { e.currentTarget.style.background = '#f8fafc'; }}
@@ -571,7 +573,7 @@ export default function SalaryHistory({workMonth, setWorkMonth}) {
                       );
                     })}
                   </tr>
-                ))}
+                ); })}
               </tbody>
               <tfoot>
                 <tr>
@@ -604,6 +606,7 @@ export default function SalaryHistory({workMonth, setWorkMonth}) {
               </tfoot>
             </table>
           </div>
+          <Pager {...pg} unit="nhân sự" /></>
         )}
       </div>
 

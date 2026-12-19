@@ -5,6 +5,8 @@ import { fmtDate } from '../../utils/format';
 import { fmtTime } from './util';
 import { fetchWeekShifts } from '../../api/attendance';
 import ShiftForm from './ShiftForm';
+import '../payroll/Period.css';
+import Pager, { usePaged } from '../../components/Pager';
 import ShiftDrawer from './ShiftDrawer';
 
 const STATE_STYLE = {
@@ -96,82 +98,69 @@ export default function ShiftCalendar({ canManage, me, onChanged }) {
     };
   }, [monthDays]);
 
+  const tableRows = useMemo(() => monthDays.flatMap((day) =>
+    (day.shifts || [])
+      .filter((s) => stateFilter === 'all' || s.state === stateFilter)
+      .map((s) => ({ day, s }))
+  ), [monthDays, stateFilter]);
+  const pg = usePaged(tableRows, JSON.stringify([ym, typeFilter, stateFilter, viewMode]));
+
   if (err) return <ErrorState message={err} onRetry={load} />;
   if (!days) return <LoadingState label={`Đang tải lịch ca ${monthLabel}…`} />;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      {/* 4 thẻ KPI pastel theo tháng đồng bộ Bảng chấm công tổng */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 14 }}>
-        <div style={{ background: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: 16, padding: '16px 20px', cursor: 'pointer' }}
-          onClick={() => setStateFilter('all')}>
-          <div style={{ fontSize: 13, fontWeight: 600, color: '#475569' }}>Tổng ca trong tháng</div>
-          <div style={{ fontSize: 30, fontWeight: 800, color: '#0F172A', margin: '6px 0 4px', lineHeight: 1.1 }}>{stats.total}</div>
-          <div style={{ fontSize: 12, color: '#64748B' }}>Kỳ {monthLabel}</div>
+    <div className="pp" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <div className="pp-banner">
+        <div className="pp-banner-left">
+          <div className={'pp-banner-icon ' + (stats.pending ? 'is-warn' : 'is-ok')}>🗓</div>
+          <div>
+            <div className="pp-banner-title">Lịch ca &amp; OT · <span className="pp-em">{monthLabel}</span></div>
+            <div className="pp-banner-sub">{stats.pending ? <span className="pp-warn-txt">{stats.pending} ca đang chờ duyệt</span> : 'Không có ca chờ duyệt'}</div>
+          </div>
         </div>
-
-        <div style={{ background: '#F0FDF4', border: '1px solid #BBF7D0', borderRadius: 16, padding: '16px 20px', cursor: 'pointer' }}
-          onClick={() => setStateFilter(stateFilter === 'approved' ? 'all' : 'approved')}>
-          <div style={{ fontSize: 13, fontWeight: 600, color: '#166534' }}>Ca đã duyệt</div>
-          <div style={{ fontSize: 30, fontWeight: 800, color: '#15803D', margin: '6px 0 4px', lineHeight: 1.1 }}>{stats.approved}</div>
-          <div style={{ fontSize: 12, color: '#15803D' }}>Đã được phê duyệt triển khai</div>
-        </div>
-
-        <div style={{ background: '#FFFBEB', border: '1px solid #FDE68A', borderRadius: 16, padding: '16px 20px', cursor: 'pointer' }}
-          onClick={() => setStateFilter(stateFilter === 'pending' ? 'all' : 'pending')}>
-          <div style={{ fontSize: 13, fontWeight: 600, color: '#92400E' }}>Đang chờ duyệt</div>
-          <div style={{ fontSize: 30, fontWeight: 800, color: '#D97706', margin: '6px 0 4px', lineHeight: 1.1 }}>{stats.pending}</div>
-          <div style={{ fontSize: 12, color: '#B45309' }}>Bấm để lọc các ca chờ duyệt →</div>
-        </div>
-
-        <div style={{ background: '#EFF6FF', border: '1px solid #BFDBFE', borderRadius: 16, padding: '16px 20px' }}>
-          <div style={{ fontSize: 13, fontWeight: 600, color: '#1E40AF' }}>Ca làm thêm (OT)</div>
-          <div style={{ fontSize: 30, fontWeight: 800, color: '#1D4ED8', margin: '6px 0 4px', lineHeight: 1.1 }}>{stats.ot}</div>
-          <div style={{ fontSize: 12, color: '#1D4ED8' }}>Làm thêm ngày thường &amp; cuối tuần</div>
+        <div className="pp-banner-actions">
+          <button type="button" className="pp-outline-btn" onClick={() => moveMonth(-1)}>‹</button>
+          <button type="button" className="pp-outline-btn" onClick={() => { const t = new Date(); setYm({ year: t.getFullYear(), month: t.getMonth() }); }}>Tháng này</button>
+          <button type="button" className="pp-outline-btn" onClick={() => moveMonth(1)}>›</button>
+          <button type="button" className="pp-main" onClick={() => setShowForm(true)}>{canManage ? '+ Đăng ký ca' : me.isOfficial ? 'Đăng ký làm thêm' : 'Đăng ký ca làm việc'}</button>
         </div>
       </div>
 
-      {/* Thanh điều khiển 1 hàng gọn gàng */}
-      <div className="card" style={{ padding: '12px 18px', borderRadius: 16, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <button type="button" className="btn btn-sm" onClick={() => moveMonth(-1)}>‹ Tháng trước</button>
-          <div style={{ fontWeight: 700, fontSize: 14, color: '#0F172A', padding: '0 8px', minWidth: 118, textAlign: 'center' }}>
-            {monthLabel}
+      <div className="pp-kpi-grid">
+        {[
+          ['all', 'Tổng ca trong tháng', stats.total, 'teal', 'Kỳ ' + monthLabel],
+          ['approved', 'Ca đã duyệt', stats.approved, 'emerald', 'Đã phê duyệt'],
+          ['pending', 'Đang chờ duyệt', stats.pending, 'amber', 'Bấm để lọc'],
+          [null, 'Ca làm thêm (OT)', stats.ot, 'orange', 'Ngày thường & cuối tuần'],
+        ].map(([k, lbl, val, c, sub]) => (
+          <div key={lbl} className={'pp-kpi-card pp-kpi-top-' + c + (k && k !== 'all' && stateFilter === k ? ' is-active' : '')}
+            style={{ cursor: k ? 'pointer' : 'default' }}
+            onClick={() => k && setStateFilter(k === 'all' || stateFilter === k ? 'all' : k)}>
+            <div className="pp-kpi-row"><span className="pp-kpi-label">{lbl}</span></div>
+            <div className="pp-kpi-val-row"><b style={{ fontSize: 28 }}>{val}</b><span className={'pp-kpi-chip is-' + c}>{sub}</span></div>
           </div>
-          <button type="button" className="btn btn-sm" onClick={() => moveMonth(1)}>Tháng sau ›</button>
-          <button type="button" className="btn btn-sm" style={{ background: '#F8FAFC' }}
-            onClick={() => { const t = new Date(); setYm({ year: t.getFullYear(), month: t.getMonth() }); }}>
-            Tháng này
-          </button>
-        </div>
+        ))}
+      </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <div style={{ display: 'inline-flex', background: '#F1F5F9', padding: 3, borderRadius: 10, gap: 2 }}>
-            {[['month', 'Lịch tháng'], ['table', 'Dạng bảng']].map(([k, lbl]) => (
-              <button key={k} type="button" onClick={() => setViewMode(k)} style={{
-                border: 'none', padding: '5px 12px', borderRadius: 8, fontSize: 12.5, fontWeight: 600, cursor: 'pointer',
-                background: viewMode === k ? '#FFFFFF' : 'transparent',
-                color: viewMode === k ? '#4F46E5' : '#475569',
-                boxShadow: viewMode === k ? '0 1px 2px rgba(15,23,42,.08)' : 'none',
-              }}>{lbl}</button>
-            ))}
-          </div>
+      <div className="pp-filter-bar">
+        <div className="pp-pills">
+          {[['all', 'Tất cả'], ['pending', 'Chờ duyệt'], ['approved', 'Đã duyệt'], ['rejected', 'Từ chối']].map(([k, lbl]) => (
+            <button key={k} type="button" className={'pp-f-pill' + (stateFilter === k ? ' active' : '')} onClick={() => setStateFilter(k)}>{lbl}</button>
+          ))}
+        </div>
+        <div className="pp-search-right" style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
           {canManage && (
-            <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}
-              style={{ width: 'auto', padding: '7px 14px', borderRadius: 10, border: '1px solid #E2E8F0', fontSize: 13, background: '#FFFFFF' }}>
+            <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)} style={{ width: 'auto' }}>
               <option value="">Loại ca: Tất cả</option>
               <option value="ot">Làm thêm (OT)</option>
               <option value="ctv">Ca CTV</option>
             </select>
           )}
-          <select value={stateFilter} onChange={(e) => setStateFilter(e.target.value)}
-            style={{ width: 'auto', padding: '7px 14px', borderRadius: 10, border: '1px solid #E2E8F0', fontSize: 13, background: '#FFFFFF' }}>
-            <option value="all">Trạng thái: Tất cả</option>
-            <option value="pending">Chờ duyệt</option>
-            <option value="approved">Đã duyệt</option>
-            <option value="rejected">Từ chối</option>
-          </select>
-          <button type="button" className="btn btn-primary btn-sm" onClick={() => setShowForm(true)}>{canManage ? '+ Đăng ký ca' : me.isOfficial ? 'Đăng ký làm thêm' : 'Đăng ký ca làm việc'}</button>
+          <div className="pp-seg">
+            {[['month', 'Lịch tháng'], ['table', 'Dạng bảng']].map(([k, lbl]) => (
+              <button key={k} type="button" className={viewMode === k ? 'active' : ''} onClick={() => setViewMode(k)}>{lbl}</button>
+            ))}
+          </div>
         </div>
       </div>
 
@@ -182,7 +171,7 @@ export default function ShiftCalendar({ canManage, me, onChanged }) {
       </div>
 
       {viewMode === 'table' ? (
-        <div className="card" style={{ borderRadius: 16, overflow: 'hidden' }}>
+        <div className="pp-card" style={{ overflow: 'hidden' }}>
           <div className="tbl-wrap">
             <table className="tbl hb-grid-tbl" style={{ tableLayout: 'auto' }}>
               <thead>
@@ -197,10 +186,7 @@ export default function ShiftCalendar({ canManage, me, onChanged }) {
                 </tr>
               </thead>
               <tbody>
-                {monthDays.flatMap((day) =>
-                  (day.shifts || [])
-                    .filter((s) => stateFilter === 'all' || s.state === stateFilter)
-                    .map((s) => {
+                {pg.pageItems.map(({ day, s }) => {
                       const st = STATE_STYLE[s.state] || STATE_STYLE.pending;
                       return (
                         <tr key={s.id}>
@@ -226,11 +212,11 @@ export default function ShiftCalendar({ canManage, me, onChanged }) {
                           </td>
                         </tr>
                       );
-                    })
-                )}
+                    })}
               </tbody>
             </table>
           </div>
+          <Pager {...pg} unit="ca" />
         </div>
       ) : (
         /* Lưới lịch tháng 7 cột T2 -> CN */

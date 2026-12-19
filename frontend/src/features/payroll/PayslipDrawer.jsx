@@ -8,6 +8,7 @@ import { EmptyState } from '../../components/states';
 import { hbVND } from '../../utils/format';
 import { slipState, CATEGORY_LABEL, HIGHLIGHT_CODES, MUTED_CATEGORIES } from './util';
 import TblWrap from '../../components/TblWrap';
+import { uiConfirm, uiPrompt } from '../../utils/dialog';
 
 export default function PayslipDrawer({ slip, onClose, onChanged }) {
   const [det, setDet] = useState(null);
@@ -48,12 +49,19 @@ export default function PayslipDrawer({ slip, onClose, onChanged }) {
   const handleConfirm = () => doAction(() => confirmPayslip(slip.id), 'Xác nhận');
   const handleReset = () => {
     if (!resetReason.trim()) return;
-    doAction(() => resetPayslip(slip.id, resetReason), 'Reset');
+    doAction(() => resetPayslip(slip.id, resetReason), 'Đưa phiếu về nháp');
     setShowReset(false);
     setResetReason('');
   };
-  const handleResendMail = () => doAction(() => sendPayslipMail([slip.id]), 'Gửi lại mail');
-  const handleResetConfirm = () => doAction(() => resetPayslipConfirm(slip.id), 'Reset xác nhận NV');
+  const handleResendMail = async () => {
+    if (!await uiConfirm('Gửi lại email phiếu lương cho nhân viên?')) return;
+    doAction(() => sendPayslipMail([slip.id]), 'Gửi lại email');
+  };
+  const handleResetConfirm = async () => {
+    const reason = (await uiPrompt('Lý do yêu cầu nhân viên xác nhận lại (số tiền giữ nguyên)'))?.trim();
+    if (!reason) return;
+    doAction(() => resetPayslipConfirm(slip.id, reason), 'Yêu cầu xác nhận lại');
+  };
 
   const [stLabel, stKind] = slipState((det || slip).state);
   const tabs = [
@@ -232,7 +240,7 @@ export default function PayslipDrawer({ slip, onClose, onChanged }) {
           messages === null ? (
             <EmptyState>Đang tải tin nhắn...</EmptyState>
           ) : messages.length === 0 ? (
-            <EmptyState>Chưa có tin nhắn. Tin nhắn sẽ xuất hiện sau khi gửi mail hoặc NV xác nhận.</EmptyState>
+            <EmptyState>Chưa có tin nhắn. Tin nhắn sẽ xuất hiện sau khi gửi email hoặc nhân viên xác nhận.</EmptyState>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               {messages.map((m) => (
@@ -264,7 +272,7 @@ export default function PayslipDrawer({ slip, onClose, onChanged }) {
         {showReset && (
           <div style={{ flex: '1 1 100%', display: 'flex', gap: 8, marginBottom: 6 }}>
             <input
-              placeholder="Lý do reset..."
+              placeholder="Lý do đưa phiếu về nháp..."
               value={resetReason}
               onChange={(e) => setResetReason(e.target.value)}
               style={{ flex: 1, padding: '7px 10px', borderRadius: 6, border: '1px solid var(--border)', fontSize: 13 }}
@@ -290,7 +298,7 @@ export default function PayslipDrawer({ slip, onClose, onChanged }) {
 
         {/* Nút Reset xác nhận NV */}
         {det && (det.employee_confirm === 'confirmed' || det.employee_confirm === 'rejected' || det.email_sent) && (
-          <button className="btn btn-ghost btn-sm" onClick={handleResetConfirm} disabled={busy} title="Reset trạng thái xác nhận của nhân viên về Chờ xác nhận để mở lại phản hồi">
+          <button className="btn btn-ghost btn-sm" onClick={handleResetConfirm} disabled={busy} title="Đưa trạng thái xác nhận của nhân viên về Chờ xác nhận để mở lại phản hồi">
             <Icon name="rotateCcw" size={14} />Reset xác nhận NV
           </button>
         )}

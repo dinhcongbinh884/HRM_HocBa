@@ -39,6 +39,8 @@ class HbAttendancePeriod(models.Model):
     locked_by = fields.Many2one('res.users', string='Người khóa', readonly=True)
     locked_at = fields.Datetime(string='Thời điểm khóa', readonly=True)
     unlock_reason = fields.Text(string='Lý do mở khóa gần nhất')
+    unlock_request_log = fields.Text(string='Nhật ký yêu cầu mở khóa', readonly=True)
+    unlock_requested = fields.Boolean(string='Đang chờ TPNS mở khóa', readonly=True)
     confirmation_ids = fields.One2many(
         'hb.attendance.confirmation', 'period_id', string='Danh sách xác nhận'
     )
@@ -117,6 +119,19 @@ class HbAttendancePeriod(models.Model):
                 'locked_at': fields.Datetime.now(),
             })
 
+    def action_request_unlock(self, reason):
+        """R07 — HCNS chỉ được gửi yêu cầu TPNS mở khóa (bắt buộc lý do, lưu log)."""
+        if not reason or not reason.strip():
+            raise UserError('Bắt buộc nhập lý do khi yêu cầu mở khóa bảng công.')
+        for rec in self:
+            if rec.state != 'locked':
+                raise UserError('Kỳ công chưa khóa.')
+            line = f'[{fields.Datetime.now()} - {self.env.user.name}] {reason.strip()}'
+            rec.sudo().write({
+                'unlock_requested': True,
+                'unlock_request_log': ((rec.unlock_request_log or '') + '\n' + line).strip(),
+            })
+
     def action_unlock(self, reason):
         """Mở khóa bảng công — bắt buộc nhập lý do."""
         if not reason or not reason.strip():
@@ -137,7 +152,7 @@ class HbAttendancePeriod(models.Model):
             rec.confirmation_ids.write({'state':'pending','sent_at':False,'reply_by':False,
                                         'confirmed_at':False,'delivery_error':False})
             rec.write({
-                'state': 'draft', 'deadline':False,
+                'state': 'draft', 'deadline':False, 'unlock_requested': False,
                 'unlock_reason': f'[{fields.Datetime.now()} - {self.env.user.name}] {reason.strip()}',
             })
 

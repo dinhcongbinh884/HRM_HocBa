@@ -31,7 +31,7 @@ export default function Payroll({ search, me, workMonth, setWorkMonth, onNavigat
 
   const mode = me?.workflow?.payroll || 'self';
   const available = periodTabs.filter(([id])=>mode==='transfer'?id==='bank':mode==='prepare'?id!=='bank':mode==='approve');
-  if(me?.workflow?.personal && mode!=='self') available.push(['mine','Phiếu của tôi']);
+  if(me?.workflow?.personal && mode!=='self') available.push(['mine','Phiếu lương của tôi']);
   const common = selected==='policy'?'rules':selected;
   const allowed=available.some(([id])=>id===common) || (mode==='prepare' && (common==='flexible'||policyTabs.some(([id])=>id===common)));
   const tab=allowed?common:available[0]?.[0];

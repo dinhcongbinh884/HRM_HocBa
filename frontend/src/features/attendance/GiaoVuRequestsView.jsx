@@ -2,6 +2,7 @@
    (n_t_gi_i_tr_nh_gi_ng_vi_n_gi_o_v_h_c_b_hrm/code.html) */
 import { useState, useMemo } from 'react';
 import { uiAlert, uiPrompt } from '../../utils/dialog';
+import Pager, { usePaged } from '../../components/Pager';
 
 const DEMO_REQS = [
   { id: 'gv-1', teacher: 'Trần Minh Khang', code: 'GV-024', type: 'Quên điểm danh', typeTone: 'error', session: '14/12 • HSK1-K58', reason: 'Mất mạng đầu giờ, có ảnh chụp màn hình lớp Zoom đủ 12 HV.', state: 'pending', note: '' },
@@ -40,6 +41,7 @@ export default function GiaoVuRequestsView({ rows: apiRows, onReload }) {
       return true;
     });
   }, [list, stFilter, typeFilter]);
+  const pg = usePaged(filtered, JSON.stringify([stFilter, typeFilter]));
 
   const stats = useMemo(() => ({
     pending: list.filter((r) => r.state === 'pending').length,
@@ -124,7 +126,7 @@ export default function GiaoVuRequestsView({ rows: apiRows, onReload }) {
               </tr>
             </thead>
             <tbody>
-              {filtered.map((r) => (
+              {pg.pageItems.map((r) => (
                 <tr key={r.id}>
                   <td>
                     <div style={{ fontWeight: 600, color: 'var(--st-ink)' }}>{r.teacher}</div>
@@ -153,6 +155,7 @@ export default function GiaoVuRequestsView({ rows: apiRows, onReload }) {
             </tbody>
           </table>
         </div>
+        <Pager {...pg} unit="đơn" />
       </section>
     </div>
   );

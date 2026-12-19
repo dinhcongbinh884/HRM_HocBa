@@ -2,6 +2,7 @@
    Giảng viên xem lịch dạy, trạng thái điểm danh đồng bộ từ CMS và gửi giải trình lên Giáo vụ nếu lệch. */
 import { useState, useMemo } from 'react';
 import { uiAlert } from '../../utils/dialog';
+import Pager, { usePaged } from '../../components/Pager';
 
 const DEMO_MY_CLASSES = [
   { id: 'tc1', date: '18/12/2026', time: '08:30–10:00', className: 'HSK3-K42 (Phòng 204)', level: 'HSK 3–4', lesson: 'Buổi 14/24', hours: 1.5, rate: 1.15, cmsStatus: 'attended', cmsLabel: 'Đã đồng bộ CMS (08:27)' },
@@ -19,6 +20,7 @@ export default function TeacherCmsView({ me, onGoRequests }) {
     if (filter === 'all') return DEMO_MY_CLASSES;
     return DEMO_MY_CLASSES.filter((c) => c.cmsStatus === filter);
   }, [filter]);
+  const pg = usePaged(filtered, filter);
 
   const stats = useMemo(() => {
     const attended = DEMO_MY_CLASSES.filter((c) => c.cmsStatus === 'attended');
@@ -102,7 +104,7 @@ export default function TeacherCmsView({ me, onGoRequests }) {
               </tr>
             </thead>
             <tbody>
-              {filtered.map((c) => {
+              {pg.pageItems.map((c) => {
                 const isMiss = c.cmsStatus === 'missing';
                 const bCls = c.cmsStatus === 'attended' ? 'success' : isMiss ? 'error' : 'neutral';
                 return (
@@ -130,6 +132,7 @@ export default function TeacherCmsView({ me, onGoRequests }) {
             </tbody>
           </table>
         </div>
+        <Pager {...pg} unit="buổi dạy" />
       </section>
     </div>
   );

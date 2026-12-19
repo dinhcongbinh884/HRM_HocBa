@@ -120,13 +120,6 @@ export default function SalaryRuleForm({ item, structureId, nextSequence = 10, o
         </div>
 
         <div style={{ marginBottom: 16 }}>
-          <label style={{ fontWeight: 600, fontSize: 13.5, marginBottom: 5, display: 'block' }}>Mã (tự sinh từ tên)</label>
-          <input type="text" style={{ ...inp, background: 'var(--gray-50)', color: 'var(--muted)' }}
-            value={form.code} readOnly />
-          <div style={hint}>Mã tự tạo từ tên khoản lương. Ví dụ: "Ăn ca" sẽ có mã "an_ca".</div>
-        </div>
-
-        <div style={{ marginBottom: 16 }}>
           <label style={{ fontWeight: 600, fontSize: 13.5, marginBottom: 5, display: 'block' }}>Loại tính</label>
           <select className="sel" style={{ width: '100%' }} value={form.amount_type} onChange={(e) => set('amount_type', e.target.value)}>
             {AMOUNT_TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}

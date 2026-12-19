@@ -26,6 +26,7 @@ export default function FlexibleSalaryConfig() {
   const [showAddModal, setShowAddModal] = useState(false);
   const [showAddRateModal, setShowAddRateModal] = useState(false);
   const [newRateForm, setNewRateForm] = useState({ courseLevel: 'hsk_0_2', teacherRole: 'main', payMode: 'class', rateAmount: 250000 });
+  const [rateEdit, setRateEdit] = useState(null);
   const [detailOverride, setDetailOverride] = useState(null);
   const [form, setForm] = useState({
     employeeId: '', effectiveDate: new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'}), structureMode: 'teacher_class',
@@ -54,7 +55,7 @@ export default function FlexibleSalaryConfig() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id: row.id, rateAmount: val }),
       });
-      setEditingRate((prev) => { const n = { ...prev }; delete n[row.id]; return n; });
+      setEditingRate({}); setRateEdit(null);
       flash(`Đã lưu đơn giá ${row.courseLabel}: ${val.toLocaleString('vi-VN')}đ`);
       loadAll();
     } catch (e) {
@@ -210,19 +211,10 @@ export default function FlexibleSalaryConfig() {
                       </td>
                       <td className="muted" style={{ fontSize: 13 }}>{r.payModeLabel}</td>
                       <td>
-                        <input type="number" step="10000"
-                          value={editingRate[r.id] !== undefined ? editingRate[r.id] : r.rateAmount}
-                          onChange={(e) => setEditingRate({ ...editingRate, [r.id]: e.target.value })}
-                          style={{
-                            width: 170, padding: '7px 11px', borderRadius: 10, fontSize: 13.5, fontWeight: 600,
-                            border: `1px solid ${isDirty ? '#6366F1' : '#E2E8F0'}`,
-                            background: isDirty ? '#F5F7FF' : '#FFFFFF',
-                          }} />
+                        <span style={{ fontWeight: 700, color: '#005F49' }}>{Number(r.rateAmount).toLocaleString('vi-VN')}đ</span>
                       </td>
                       <td style={{ textAlign: 'right' }}>
-                        <button type="button" className={`btn btn-sm ${isDirty ? 'btn-primary' : ''}`} onClick={() => saveRate(r)}>
-                          Lưu
-                        </button>
+                        <button type="button" className="btn btn-sm" onClick={() => { setRateEdit(r); setEditingRate({ [r.id]: r.rateAmount }); }}>✎ Sửa</button>
                       </td>
                     </tr>
                   );
@@ -286,6 +278,27 @@ export default function FlexibleSalaryConfig() {
             </table>
           </div>
           <PaginationBar page={ovPage} pageSize={PAGE_SIZE} total={visibleOverrides.length} onChange={setOvPage} unit="nhân sự" />
+        </div>
+      )}
+
+      {rateEdit && (
+        <div className="overlay" onClick={() => setRateEdit(null)}>
+          <div className="modal" style={{ maxWidth: 440 }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-head" style={{ padding: '16px 20px', borderBottom: '1px solid #F1F5F9' }}>
+              <h3 style={{ margin: 0 }}>Sửa đơn giá</h3>
+            </div>
+            <div className="modal-body" style={{ padding: 20, display: 'grid', gap: 10 }}>
+              <div><b>{rateEdit.courseLabel}</b> · {rateEdit.roleLabel} · {rateEdit.payModeLabel}</div>
+              <label style={{ fontSize: 13, fontWeight: 600 }}>Đơn giá chuẩn (VNĐ)</label>
+              <input className="sel" type="number" min="0" step="10000" autoFocus
+                value={editingRate[rateEdit.id] ?? ''}
+                onChange={(e) => setEditingRate({ [rateEdit.id]: e.target.value })} />
+            </div>
+            <div className="modal-foot" style={{ padding: '14px 20px', display: 'flex', justifyContent: 'flex-end', gap: 8, borderTop: '1px solid #F1F5F9' }}>
+              <button type="button" className="btn" onClick={() => { setRateEdit(null); setEditingRate({}); }}>Hủy</button>
+              <button type="button" className="btn btn-primary" onClick={() => saveRate(rateEdit)}>Lưu thay đổi</button>
+            </div>
+          </div>
         </div>
       )}
 
