@@ -730,6 +730,14 @@ class HrApplicantHocBaExt(models.Model):
             stage = self.env['hr.recruitment.stage'].browse(vals['stage_id'])
             if stage.hired_stage:
                 self._hb_auto_close_if_filled()
+            elif self._hb_is_onboard_stage(stage):
+                self._hb_auto_pause_publish_if_onboarded()
+        if vals.get('onboard_result') == 'arrived':
+            arrived_onb = self.filtered(
+                lambda a: not a.stage_id.hired_stage and a._hb_is_onboard_stage(a.stage_id)
+            )
+            if arrived_onb:
+                arrived_onb._hb_auto_pause_publish_if_onboarded()
         # ── Handoff chuông Lọc CV 2 lớp (PRD FR-REC-009, FR-REC-010) ─────────
         if vals.get('hr_screen_result') == 'pass':
             for a in self:
@@ -814,7 +822,71 @@ class HrApplicantHocBaExt(models.Model):
         hired = recs.filtered(lambda a: a.stage_id.hired_stage)
         if hired:
             hired._hb_auto_close_if_filled()
+        onboarded = recs.filtered(
+            lambda a: not a.stage_id.hired_stage and a._hb_is_onboard_stage(a.stage_id)
+        )
+        if onboarded:
+            onboarded._hb_auto_pause_publish_if_onboarded()
         return recs
+
+    def _hb_is_onboard_stage(self, stage):
+        """Stage thuộc nhóm đã nhận việc / đang thử việc (Mốc 1 PA 1)."""
+        if not stage:
+            return False
+        onb = self._hb_stage('hb_stage_onboarding')
+        prob = self._hb_stage('hb_stage_probation')
+        return stage.id in {s.id for s in (onb, prob) if s}
+
+    def _hb_auto_pause_publish_if_onboarded(self):
+        """Mốc 1 (PA 1): Đủ người nhận việc / đang thử việc → tự Tạm tắt tin web.
+
+        Tách khỏi Mốc 2 (_hb_auto_close_if_filled — Đóng phiếu khi lên Chính thức):
+        khi TẤT CẢ các phiếu đang mở (`recruiting`) của vị trí đã đủ người giữ ghế
+        (`_occupied_count() >= qty_expected`), hệ thống tạm tắt tin trên `/jobs`
+        để ngừng nhận CV thừa trong 2 tháng thử việc, nhưng VẪN GIỮ PHIẾU MỞ để
+        bảo hành thử việc (nếu rớt thử việc chỉ cần bấm Bật đăng tuyển lại ngay).
+        """
+        mode = self._hb_auto_close_mode()
+        if mode == 'off':
+            return
+        Request = self.env['hb.recruitment.request'].sudo()
+        for job in self.sudo().mapped('job_id'):
+            if not job:
+                continue
+            if job.recruitment_status == 'stopped' and not job.x_published:
+                continue
+            open_reqs = Request.search([
+                ('job_id', '=', job.id),
+                ('state', '=', 'recruiting'),
+            ])
+            if not open_reqs:
+                continue
+            unfilled = open_reqs.filtered(
+                lambda r: not r.qty_expected or r._occupied_count() < r.qty_expected
+            )
+            if unfilled:
+                continue
+            total_occupied = sum(r._occupied_count() for r in open_reqs)
+            total_qty = sum(r.qty_expected for r in open_reqs)
+            if mode == 'warn':
+                job.sudo().message_post(body=Markup(
+                    '<p>Đã đủ người đến nhận việc / đang thử việc (<b>%s/%s</b>). '
+                    'Tin vẫn đang đăng — cân nhắc <b>Tạm tắt tin</b> '
+                    '(chế độ tự đóng đang đặt "Chỉ cảnh báo").</p>'
+                ) % (total_occupied, total_qty))
+                continue
+            if job.sudo()._hb_stop_recruiting():
+                job.sudo().message_post(body=Markup(
+                    '<p>⚙ Đã đủ người đến nhận việc / đang thử việc (<b>%s/%s</b>) — hệ thống tự '
+                    '<b>Tạm tắt tin đăng tuyển</b> để ngừng nhận CV thừa trong thời gian thử việc. '
+                    'Phiếu yêu cầu vẫn giữ mở để theo dõi bảo hành thử việc.</p>'
+                ) % (total_occupied, total_qty))
+                for req in open_reqs:
+                    req.message_post(body=Markup(
+                        '<p>⚙ Đã đủ <b>%s/%s</b> người nhận việc / đang thử việc — hệ thống tự '
+                        '<b>Tạm tắt tin đăng web</b>. Phiếu vẫn giữ mở đến khi hoàn thành thử việc '
+                        '(nếu nhân sự rớt thử việc có thể bấm <b>Bật đăng tuyển</b> lại ngay).</p>'
+                    ) % (req._occupied_count(), req.qty_expected))
 
     def _hb_auto_close_if_filled(self):
         """Tuyển đủ → tự đóng phiếu (theo số của phiếu) + Ngừng đăng vị trí.

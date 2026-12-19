@@ -63,9 +63,9 @@ class HbRecruitmentRequest(models.Model):
 
     # ── Điều kiện ─────────────────────────────────────────────────────────────
     expected_start_date = fields.Date(string='Ngày cần onboard', tracking=True)
-    salary_range = fields.Char(string='Mức lương dự kiến', tracking=True)
-    salary_from = fields.Float(string='Lương từ (VNĐ)', digits=(15, 0))
-    salary_to = fields.Float(string='Lương đến (VNĐ)', digits=(15, 0))
+    salary_range = fields.Char(string='Mức lương dự kiến (cũ)', tracking=True)
+    salary_from = fields.Float(string='Lương tối thiểu (VNĐ)', digits=(15, 0))
+    salary_to = fields.Float(string='Lương tối đa (VNĐ)', digits=(15, 0))
     work_type = fields.Selection([
         ('onsite', 'Tại văn phòng'),
         ('remote', 'Remote / Từ xa'),
@@ -166,9 +166,32 @@ class HbRecruitmentRequest(models.Model):
             if (rec.qty_expected or 0) <= 0:
                 raise ValidationError('Số lượng cần tuyển phải lớn hơn 0.')
             if (rec.salary_from or 0) < 0 or (rec.salary_to or 0) < 0:
-                raise ValidationError('Mức lương dự kiến không được âm.')
+                raise ValidationError('Khung lương không được âm.')
             if (rec.salary_from or 0) > 0 and (rec.salary_to or 0) > 0 and rec.salary_from > rec.salary_to:
-                raise ValidationError('Lương từ không được lớn hơn Lương đến.')
+                raise ValidationError('Lương tối thiểu không được lớn hơn lương tối đa.')
+
+    def _format_salary_display(self, fallback_negotiable=False):
+        """Chuẩn hoá chuỗi hiển thị khung lương (Phương án 1 — SPEC v2.3).
+
+        Ưu tiên nguồn sự thật mới là cặp số `salary_from` / `salary_to`;
+        chỉ fallback sang `salary_range` cũ với phiếu lịch sử chưa nhập số.
+        """
+        self.ensure_one()
+
+        def money(v):
+            return '{:,.0f}'.format(v).replace(',', '.')
+
+        s_from = self.salary_from or 0
+        s_to = self.salary_to or 0
+        if s_from > 0 and s_to > 0:
+            return '%s – %s VNĐ' % (money(s_from), money(s_to))
+        if s_from > 0:
+            return 'Từ %s VNĐ' % money(s_from)
+        if s_to > 0:
+            return 'Đến %s VNĐ' % money(s_to)
+        if (self.salary_range or '').strip():
+            return self.salary_range.strip()
+        return 'Thoả thuận' if fallback_negotiable else ''
 
     # ── Thông báo chuông ──────────────────────────────────────────────────────
     # Mô hình 3 vai trò (PRD v3.0):
@@ -177,12 +200,15 @@ class HbRecruitmentRequest(models.Model):
     #   từ chối         → báo người tạo phiếu (TBP/Giáo vụ)
 
     def _hr_manager_users(self):
-        """Người có quyền duyệt Phiếu Order (HR Manager — bỏ sysadmin thuần)."""
+        """Người có quyền duyệt Phiếu Order (HR Manager + Admin hệ thống)."""
         Users = self.env['res.users'].sudo()
-        grp = self.env.ref('hr.group_hr_manager', raise_if_not_found=False)
-        if not grp:
+        gids = [g.id for g in (
+            self.env.ref('hr.group_hr_manager', raise_if_not_found=False),
+            self.env.ref('base.group_system', raise_if_not_found=False),
+        ) if g]
+        if not gids:
             return Users.browse()
-        return Users.search([('all_group_ids', 'in', [grp.id]),
+        return Users.search([('all_group_ids', 'in', gids),
                              ('active', '=', True)])
 
     def _hr_user_users(self):
@@ -263,6 +289,29 @@ class HbRecruitmentRequest(models.Model):
             active_test=False).search_count([
                 ('hb_request_id', '=', self.id),
                 ('stage_id.hired_stage', '=', True)])
+
+    def _occupied_count(self):
+        """Số ứng viên của phiếu đã đến nhận việc / đang thử việc / đã bàn giao (PA 1).
+
+        Dùng cho Mốc 1 (tự động Tạm tắt tin đăng web khi đủ người nhận việc):
+        tính ứng viên ở Onboarding, Đang thử việc hoặc Bàn giao nhân sự, loại
+        trừ người bùng nhận việc (`no_show`) hoặc đã rớt thử việc (`failed`).
+        """
+        self.ensure_one()
+        stage_ids = [s.id for s in (
+            self.env.ref('hocba_recruitments.hb_stage_onboarding', raise_if_not_found=False),
+            self.env.ref('hocba_recruitments.hb_stage_probation', raise_if_not_found=False),
+        ) if s]
+        stage_dom = (
+            ['|', ('stage_id.hired_stage', '=', True), ('stage_id', 'in', stage_ids)]
+            if stage_ids else [('stage_id.hired_stage', '=', True)]
+        )
+        return self.env['hr.applicant'].sudo().with_context(
+            active_test=False).search_count([
+                ('hb_request_id', '=', self.id),
+                ('onboard_result', '!=', 'no_show'),
+                ('probation_result', '!=', 'failed'),
+            ] + stage_dom)
 
     def _release_headcount(self):
         """Đóng phiếu ⇒ trả lại phần CHƯA tuyển vào chỉ tiêu của vị trí.

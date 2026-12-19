@@ -59,9 +59,9 @@ class HrEmployeeRecruitmentStage(models.Model):
                     recipients,
                     category='recruitment', kind='probation_failed',
                     level='danger', title='Nhân sự mới nghỉ / rớt thử việc',
-                    body='%s · %s · cần kiểm tra chỉ tiêu tuyển bù' % (
+                    body='%s · %s · phiếu vẫn đang mở — bấm Bật đăng tuyển nếu cần tuyển bù' % (
                         app.partner_name or app.display_name,
                         app.job_id.name or 'Chưa rõ vị trí'),
-                    target_view='recruitment', target_tab='jobs',
+                    target_view='recruitment', target_tab='requests',
                     target_ref=app.hb_request_id.id or app.id,
                     dedup_key='rec_prob_fail_%s' % app.id)

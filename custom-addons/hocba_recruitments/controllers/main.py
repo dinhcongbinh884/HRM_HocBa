@@ -1266,17 +1266,9 @@ class HocBaTuyenDung(http.Controller):
         if req and req.work_type:
             info.append(('Hình thức làm việc', sel_label(req, 'work_type')))
         if req:
-            # Mức lương: ưu tiên mô tả chữ, fallback khoảng số, trống → Thoả thuận
-            if req.salary_range:
-                info.append(('Mức lương', req.salary_range))
-            elif req.salary_from or req.salary_to:
-                if req.salary_from and req.salary_to:
-                    sal = '%s – %s VNĐ' % (money(req.salary_from), money(req.salary_to))
-                else:
-                    sal = 'Từ %s VNĐ' % money(req.salary_from or req.salary_to)
-                info.append(('Mức lương', sal))
-            else:
-                info.append(('Mức lương', 'Thoả thuận'))
+            # Khung lương thống nhất (SPEC v2.3): ưu tiên salary_from/salary_to,
+            # fallback salary_range cho phiếu cũ, trống hết → Thoả thuận.
+            info.append(('Mức lương', req._format_salary_display(fallback_negotiable=True)))
             if req.expected_start_date:
                 info.append(('Thời gian nhận việc dự kiến',
                              req.expected_start_date.strftime('%d/%m/%Y')))
@@ -1582,14 +1574,7 @@ class HocBaTuyenDung(http.Controller):
         labels = {f: self._sel_labels('hb.recruitment.request', f)
                   for f in ('level', 'state', 'education', 'work_type', 'reason')}
 
-        def money(v):
-            return '{:,.0f}'.format(v).replace(',', '.') if v else ''
-
-        salary = r.salary_range or ''
-        if not salary and (r.salary_from or r.salary_to):
-            salary = ('%s – %s VNĐ' % (money(r.salary_from), money(r.salary_to))
-                      if r.salary_from and r.salary_to
-                      else 'Từ %s VNĐ' % money(r.salary_from or r.salary_to))
+        salary = r._format_salary_display()
         return {
             'id': r.id,
             'code': r.name or '',
@@ -1697,6 +1682,7 @@ class HocBaTuyenDung(http.Controller):
             'level': r.level or '',
             'state': r.state or '',
             'salaryRange': r.salary_range or '',
+            'salaryDisplay': r._format_salary_display(),
             'salaryFrom': r.salary_from or 0,
             'salaryTo': r.salary_to or 0,
             'published': self._job_published(r.job_id),
