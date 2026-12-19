@@ -63,6 +63,20 @@ export default function Recruitment({ search, focus, onPendingCount }) {
 
   useEffect(() => {
     loadSummary();
+    let lastRefresh = Date.now();
+    const onReturn = () => {
+      if (document.visibilityState === 'hidden') return;
+      const now = Date.now();
+      if (now - lastRefresh < 5000) return;
+      lastRefresh = now;
+      loadSummary();
+    };
+    window.addEventListener('focus', onReturn);
+    document.addEventListener('visibilitychange', onReturn);
+    return () => {
+      window.removeEventListener('focus', onReturn);
+      document.removeEventListener('visibilitychange', onReturn);
+    };
   }, [loadSummary]);
 
   const select = (id) => {

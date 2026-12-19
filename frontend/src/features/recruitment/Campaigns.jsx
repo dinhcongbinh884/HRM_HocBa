@@ -173,7 +173,12 @@ export default function Campaigns({
       setData((p) => ({
         ...p,
         rows: p.rows.map((x) => (x.jobId === det.id
-          ? { ...x, published: det.published, jobStatus: det.status } : x)),
+          ? {
+            ...x,
+            published: det.published,
+            jobStatus: det.status,
+            websiteUrl: det.websiteUrl || x.websiteUrl || '',
+          } : x)),
       }));
       syncBadges();
     } catch (e) { uiAlert(e.message || 'Không đổi được trạng thái đăng tuyển.'); }
@@ -196,7 +201,14 @@ export default function Campaigns({
     if (ds === 'recruiting') {
       return <Badge kind="green" dot>{r.published ? 'Đang tuyển · Đã đăng web' : 'Đang tuyển'}</Badge>;
     }
-    if (ds === 'stopped') return <Badge kind="gray" dot>Tạm tắt tin</Badge>;
+    if (ds === 'stopped') {
+      const enoughOnboard = (r.qty || 0) > 0 && (r.onboard || 0) >= r.qty && (r.hired || 0) < r.qty;
+      return (
+        <Badge kind={enoughOnboard ? 'blue' : 'gray'} dot>
+          {enoughOnboard ? 'Tạm tắt tin · Đang thử việc' : 'Tạm tắt tin'}
+        </Badge>
+      );
+    }
     return <Badge kind={REQUEST_STATE_KIND[r.state] || 'gray'} dot>{stateLabels[r.state] || r.state}</Badge>;
   };
 
@@ -275,7 +287,7 @@ export default function Campaigns({
                           <div className="id">
                             <span className="mono">{r.name}</span>
                             {r.level && levelLabels[r.level] ? ` · ${levelLabels[r.level]}` : ''}
-                            {r.salaryRange ? ` · ${r.salaryRange}` : ''}
+                            {(r.salaryDisplay || r.salaryRange) ? ` · ${r.salaryDisplay || r.salaryRange}` : ''}
                           </div>
                         </div>
                       </div>
@@ -293,7 +305,10 @@ export default function Campaigns({
                           <div style={{ width: `${pct}%`, height: '100%', background: 'var(--green)' }} />
                         </div>
                       </div>
-                      <div className="id">{r.cvCount || 0} CV nộp vào</div>
+                      <div className="id">
+                        {r.cvCount || 0} CV nộp vào
+                        {(r.onboard || 0) > (r.hired || 0) ? ` · ${(r.onboard || 0) - (r.hired || 0)} đang thử việc` : ''}
+                      </div>
                     </td>
                     <td>
                       {r.deadline ? (
@@ -321,13 +336,14 @@ export default function Campaigns({
                         {r.state === 'recruiting' && canManageJd && r.jobId && (
                           <>
                             <button
-                              className="btn btn-ghost btn-sm"
+                              className={r.published ? 'btn btn-ghost btn-sm' : 'btn btn-primary btn-sm'}
+                              style={!r.published ? { background: 'var(--green)', borderColor: 'var(--green)' } : undefined}
                               disabled={busy}
                               onClick={() => togglePublish(r, !r.published)}
                             >
                               {r.published ? 'Tạm tắt tin' : 'Bật đăng tuyển'}
                             </button>
-                            {r.websiteUrl && <CopyLinkBtn path={r.websiteUrl} />}
+                            {r.published && r.websiteUrl && <CopyLinkBtn url={r.websiteUrl} />}
                           </>
                         )}
                         {hasFunnel && onOpenCandidates && (
@@ -410,6 +426,7 @@ export default function Campaigns({
           isRecruiter={canCreate}
           canApprove={canApprove}
           canClose={canCloseReq}
+          canPublish={canManageJd}
           onClose={() => setSel(null)}
           onChanged={(nd) => { applyRow(nd); load(); }}
         />

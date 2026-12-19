@@ -146,6 +146,23 @@ export default function App() {
     reloadAttendanceBadge();
     reloadIncompleteBadge();
     reloadRecruitBadge();
+
+    // Làm mới badge tuyển dụng khi chuyển lại tab/cửa sổ (debounce 5s) để HR Manager
+    // thấy ngay phiếu yêu cầu mới gửi từ Trưởng phòng mà không phải F5.
+    let lastRefresh = Date.now();
+    const refreshOnReturn = () => {
+      if (document.visibilityState === 'hidden') return;
+      const now = Date.now();
+      if (now - lastRefresh < 5000) return;
+      lastRefresh = now;
+      reloadRecruitBadge();
+    };
+    window.addEventListener('focus', refreshOnReturn);
+    document.addEventListener('visibilitychange', refreshOnReturn);
+    return () => {
+      window.removeEventListener('focus', refreshOnReturn);
+      document.removeEventListener('visibilitychange', refreshOnReturn);
+    };
   }, [me]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {

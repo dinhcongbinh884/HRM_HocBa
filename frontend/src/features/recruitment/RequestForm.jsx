@@ -36,7 +36,6 @@ function initForm(r) {
     dateRequest: r?.dateRequest || '', expectedStartDate: r?.expectedStartDate || '',
     education: r?.education || 'none', experienceYears: r?.experienceYears ?? '',
     skillDescription: r?.skillDescription || '', languageRequirement: r?.languageRequirement || '',
-    salaryRange: r?.salaryRange || '',
     salaryFrom: r?.salaryFrom || '',
     salaryTo: r?.salaryTo || '',
     workType: r?.workType || 'onsite',
@@ -83,7 +82,7 @@ export default function RequestForm({ req, meta, onClose, onSaved }) {
       return;
     }
     if (sFrom > 0 && sTo > 0 && sFrom > sTo) {
-      setErr('Lương tối thiểu không được lớn hơn trần lương tối đa.');
+      setErr('Lương tối thiểu không được lớn hơn lương tối đa.');
       return;
     }
     setBusy(true); setErr(null);
@@ -169,14 +168,12 @@ export default function RequestForm({ req, meta, onClose, onSaved }) {
           <Field label="Lương tối thiểu (VNĐ)">
             <input type="number" min="0" step="500000" style={inp} value={f.salaryFrom}
               onChange={set('salaryFrom')} placeholder="VD: 12000000" /></Field>
-          <Field label="Trần lương tối đa (VNĐ)">
+          <Field label="Lương tối đa (VNĐ)">
             <input type="number" min="0" step="500000" style={inp} value={f.salaryTo}
               onChange={set('salaryTo')} placeholder="VD: 18000000" />
             <span className="muted" style={{ fontSize: 11.5 }}>
-              Hệ thống đối chiếu trần này để tự kiểm tra vượt khung khi gửi Đề xuất Offer.
+              Hệ thống đối chiếu mức này để tự kiểm tra vượt khung khi gửi Đề xuất Offer.
             </span></Field>
-          <Field label="Mức lương dự kiến (mô tả)">
-            <input style={inp} value={f.salaryRange} onChange={set('salaryRange')} placeholder="VD: 12–18 triệu + phụ cấp" /></Field>
           <Field label="Hình thức làm việc">
             <select style={inp} value={f.workType} onChange={set('workType')}>
               {Object.entries(meta.workTypeLabels).map(([k, l]) => <option key={k} value={k}>{l}</option>)}

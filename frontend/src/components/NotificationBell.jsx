@@ -8,7 +8,7 @@ import {
   fetchNotifications, markNotificationRead, markAllNotificationsRead,
 } from '../api/notifications';
 
-const POLL_MS = 60000;
+const POLL_MS = 15000;
 
 /* Mức thông báo → màu chấm (level do BE quyết, không phụ thuộc kind).
    'lapsed' của timeoff dùng level='danger' (đỏ) — xem _KIND_LEVEL ở BE. */
@@ -33,12 +33,27 @@ export default function NotificationBell({ onOpenNotification }) {
   const [data, setData] = useState({ items: [], unread: 0 });
   const wrapRef = useRef(null);
 
-  // Poll badge (số chưa đọc) định kỳ; không cần realtime.
-  const refresh = () => fetchNotifications(20).then(setData).catch(() => {});
+  // Poll badge định kỳ (15s) + làm mới ngay khi quay lại tab/cửa sổ
+  // (tránh độ trễ khi test/vận hành chéo giữa TBP và HR Manager).
+  const lastFetchRef = useRef(0);
+  const refresh = (force = false) => {
+    const now = Date.now();
+    if (!force && now - lastFetchRef.current < 2500) return;
+    lastFetchRef.current = now;
+    fetchNotifications(20).then(setData).catch(() => {});
+  };
   useEffect(() => {
-    refresh();
-    const t = setInterval(refresh, POLL_MS);
-    return () => clearInterval(t);
+    refresh(true);
+    const t = setInterval(() => refresh(true), POLL_MS);
+    const onFocus = () => refresh(false);
+    const onVis = () => { if (document.visibilityState === 'visible') refresh(false); };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      clearInterval(t);
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVis);
+    };
   }, []);
 
   // Đóng dropdown khi bấm ra ngoài.
@@ -61,7 +76,7 @@ export default function NotificationBell({ onOpenNotification }) {
 
   return (
     <div ref={wrapRef} style={{ position: 'relative' }}>
-      <button className="icon-btn" title="Thông báo" onClick={() => { setOpen((o) => !o); if (!open) refresh(); }}
+      <button className="icon-btn" title="Thông báo" onClick={() => { setOpen((o) => !o); if (!open) refresh(true); }}
         style={{ position: 'relative' }}>
         <Icon name="bell" size={20} />
         {unread > 0 && (

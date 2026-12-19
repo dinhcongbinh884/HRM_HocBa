@@ -169,12 +169,12 @@ function InfoNote({ title, children }) {
   );
 }
 
-/* Giải thích chi tiết 4 chế độ tự đóng tuyển — cột "Hệ thống làm gì". */
+/* Giải thích chi tiết 4 chế độ tự đóng tuyển — cột "Hệ thống làm gì" (2 mốc PA 1). */
 const AUTO_CLOSE_EFFECT = {
-  full: 'Gỡ vị trí khỏi trang tuyển dụng công khai VÀ chuyển phiếu yêu cầu sang trạng thái đã đóng.',
-  stop: 'Chỉ gỡ vị trí khỏi trang công khai. Phiếu yêu cầu vẫn ở trạng thái đang tuyển để bộ phận theo dõi tiếp.',
-  warn: 'Không đổi gì cả, chỉ ghi một dòng cảnh báo vào lịch sử trao đổi của phiếu để người phụ trách tự quyết.',
-  off: 'Không làm gì. Vị trí vẫn đăng tuyển dù đã nhận đủ người — dùng khi muốn tuyển dự phòng.',
+  full: 'Mốc 1 (đủ người nhận việc / đang thử việc): tự Tạm tắt tin trên web, giữ phiếu mở để bảo hành thử việc. Mốc 2 (đủ người lên Chính thức / Bàn giao): tự Đóng phiếu yêu cầu.',
+  stop: 'Tự Tạm tắt tin trên web khi đủ người nhận việc (và khi đủ Chính thức). Phiếu yêu cầu luôn giữ ở trạng thái đang tuyển để bộ phận tự đóng.',
+  warn: 'Không tắt tin hay đóng phiếu, chỉ ghi cảnh báo vào lịch sử trao đổi khi đủ người nhận việc / đủ Chính thức để HR tự quyết.',
+  off: 'Không làm gì. Vị trí vẫn đăng tuyển dù đã đủ người nhận việc hoặc chính thức — dùng khi muốn tuyển dự phòng liên tục.',
 };
 
 const TABS = [
@@ -476,11 +476,15 @@ export default function RecruitmentConfig() {
 
       {activeTab === 'autoclose' && (
         <>
-          <InfoNote title="Chế độ này chạy khi nào?">
-            Khi một ứng viên được kéo vào bước có cờ <b>"Đã tuyển"</b>, hệ thống
-            đếm số người đã nhận việc cho vị trí đó. Đủ số lượng cần tuyển ghi
-            trên phiếu yêu cầu thì chế độ dưới đây kích hoạt. Ứng viên vào bước
-            này bằng đường nào cũng tính: kéo kanban, sửa trong Odoo, hay import.
+          <InfoNote title="Cơ chế tự đóng tuyển 2 mốc hoạt động thế nào?">
+            Hệ thống tách bạch <b>2 mốc</b> để không bị treo tin ảo trên web suốt 2 tháng thử việc:
+            <br />
+            • <b>Mốc 1 — Đủ người đến nhận việc / đang thử việc</b> (Onboarding &amp; Đang thử việc):
+            Khi toàn bộ phiếu đang mở của vị trí đã đủ người đi làm, hệ thống tự <b>Tạm tắt tin đăng web</b> để ngừng nhận CV thừa.
+            Phiếu yêu cầu <b>vẫn giữ mở</b> — nếu nhân sự rớt thử việc / nghỉ sớm, HR chỉ cần bấm 1 nút <b>Bật đăng tuyển</b> lại ngay.
+            <br />
+            • <b>Mốc 2 — Đủ người lên Chính thức / Bàn giao nhân sự</b> (bước có cờ <b>&quot;Đã tuyển&quot;</b>):
+            Hệ thống trừ chỉ tiêu chính thức và tự <b>Đóng phiếu yêu cầu</b> (ở chế độ Đóng toàn phần).
           </InfoNote>
           <ModeRadioGroup name="autoCloseMode" labels={data.autoCloseLabels}
             value={data.autoCloseMode} effects={AUTO_CLOSE_EFFECT}

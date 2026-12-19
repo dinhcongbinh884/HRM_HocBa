@@ -6,9 +6,10 @@ import Badge from '../../components/Badge';
 import Modal from '../../components/Modal';
 import { EmptyState } from '../../components/states';
 import { fmtDate } from '../../utils/format';
-import { fetchRequest, requestAction } from '../../api/recruitment';
-import { REQUEST_STATE_KIND } from './util';
+import { fetchRequest, requestAction, updateJob } from '../../api/recruitment';
+import { REQUEST_STATE_KIND, publicJobUrl } from './util';
 import RequestForm from './RequestForm';
+import CopyLinkBtn from './CopyLinkBtn';
 import { uiPrompt } from '../../utils/dialog';
 
 /* Action khả dụng theo state hiện tại.
@@ -30,7 +31,9 @@ const ACTIONS_BY_STATE = {
    - submit : Trưởng phòng / Giáo vụ / HR (isRecruiter) */
 const HR_MANAGER_ACTIONS = new Set(['approve', 'refuse', 'reset']);
 
-export default function RequestDrawer({ req, meta, isRecruiter, canApprove, canClose, onClose, onChanged }) {
+export default function RequestDrawer({
+  req, meta, isRecruiter, canApprove, canClose, canPublish, onClose, onChanged,
+}) {
   const [det, setDet] = useState(null);
   const [derr, setDerr] = useState(null);
   const [editing, setEditing] = useState(false);
@@ -57,6 +60,27 @@ export default function RequestDrawer({ req, meta, isRecruiter, canApprove, canC
     } catch (e) { setActErr(e.message); } finally { setBusy(false); }
   };
 
+  /* HR Manager / HR User bật hoặc tạm tắt tin đăng tuyển ngay trong drawer
+     sau khi duyệt phiếu — không phải đóng drawer ra bảng ngoài. */
+  const togglePublish = async () => {
+    if (!d.jobId) return;
+    setBusy(true); setActErr(null);
+    try {
+      const jdet = await updateJob(d.jobId, { published: !d.published });
+      const merged = {
+        ...d,
+        published: jdet.published,
+        jobStatus: jdet.status,
+        websiteUrl: jdet.websiteUrl || d.websiteUrl || '',
+      };
+      setDet(merged);
+      onChanged && onChanged(merged);
+    } catch (e) { setActErr(e.message || 'Không đổi được trạng thái đăng tuyển.'); }
+    finally { setBusy(false); }
+  };
+
+  const allowPublish = typeof canPublish === 'boolean' ? canPublish : !!(canClose || canApprove);
+
   const rows = det ? [
     ['Mã phiếu', d.name],
     ['Người tạo', d.requester || '—'],
@@ -70,10 +94,7 @@ export default function RequestDrawer({ req, meta, isRecruiter, canApprove, canC
     ['Kinh nghiệm tối thiểu', d.experienceYears ? `${d.experienceYears} năm` : '—'],
     ['Ngoại ngữ', d.languageRequirement || '—'],
     ['Ngày cần onboard', fmtDate(d.expectedStartDate)],
-    ['Khung lương kiểm soát (VNĐ)', (d.salaryFrom > 0 || d.salaryTo > 0)
-      ? `${d.salaryFrom > 0 ? Number(d.salaryFrom).toLocaleString('vi-VN') : '0'} – ${d.salaryTo > 0 ? Number(d.salaryTo).toLocaleString('vi-VN') : 'Chưa đặt trần'}đ`
-      : 'Chưa đặt trần lương'],
-    ['Mức lương dự kiến', d.salaryRange || '—'],
+    ['Khung lương (VNĐ)', d.salaryDisplay || d.salaryRange || 'Thoả thuận'],
     ['Hình thức làm việc', meta.workTypeLabels[d.workType] || '—'],
   ] : [];
 
@@ -92,7 +113,20 @@ export default function RequestDrawer({ req, meta, isRecruiter, canApprove, canC
         <div style={{ flex: 1 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
             <h2 style={{ margin: 0, fontSize: 21, fontWeight: 800, letterSpacing: '-.4px' }}>{d.name || 'Phiếu mới'}</h2>
-            <Badge kind={REQUEST_STATE_KIND[d.state] || 'gray'} dot>{meta.stateLabels[d.state] || '—'}</Badge>
+            <Badge
+              kind={d.state === 'recruiting' && d.jobStatus === 'stopped' && !d.published
+                ? ((d.qty || 0) > 0 && (d.onboard || 0) >= d.qty && (d.hired || 0) < d.qty ? 'blue' : 'gray')
+                : (REQUEST_STATE_KIND[d.state] || 'gray')}
+              dot
+            >
+              {d.state === 'recruiting' && d.published
+                ? 'Đang tuyển · Đã đăng web'
+                : d.state === 'recruiting' && d.jobStatus === 'stopped'
+                  ? ((d.qty || 0) > 0 && (d.onboard || 0) >= d.qty && (d.hired || 0) < d.qty
+                    ? 'Tạm tắt tin · Đang thử việc'
+                    : 'Tạm tắt tin')
+                  : (meta.stateLabels[d.state] || '—')}
+            </Badge>
           </div>
           <div className="muted" style={{ fontSize: 13.5, marginTop: 3 }}>{d.jobTitle} · {d.depName}</div>
         </div>
@@ -105,12 +139,31 @@ export default function RequestDrawer({ req, meta, isRecruiter, canApprove, canC
         </div>
       </div>
 
-      {actions.length > 0 && (
+      {(actions.length > 0 || (d.state === 'recruiting' && allowPublish)) && (
         <div style={{ display: 'flex', gap: 8, padding: '12px 24px', borderBottom: '1px solid var(--border)', flexWrap: 'wrap', alignItems: 'center' }}>
+          {d.state === 'recruiting' && allowPublish && d.jobId && (
+            <>
+              <button
+                className={'btn btn-sm ' + (d.published ? 'btn-ghost' : 'btn-primary')}
+                style={!d.published ? { background: 'var(--green)', borderColor: 'var(--green)' } : undefined}
+                disabled={busy}
+                onClick={togglePublish}
+              >
+                <Icon name={d.published ? 'x' : 'checkCircle'} size={14} />
+                {d.published ? 'Tạm tắt tin' : 'Bật đăng tuyển'}
+              </button>
+              {d.published && d.websiteUrl && <CopyLinkBtn url={d.websiteUrl} />}
+            </>
+          )}
+          {d.state === 'recruiting' && allowPublish && !d.jobId && (
+            <span className="muted" style={{ fontSize: 12 }}>
+              Phiếu chưa gắn JD trong kho nên chưa thể bật đăng tuyển.
+            </span>
+          )}
           {actions.map(([act, label, icon]) => (
-            <button key={act} className={'btn btn-sm ' + (act === 'refuse' ? 'btn-ghost' : 'btn-primary')}
+            <button key={act} className={'btn btn-sm ' + (act === 'refuse' || act === 'close' ? 'btn-ghost' : 'btn-primary')}
               disabled={busy}
-              style={act === 'approve' || act === 'close' ? { background: 'var(--green)', borderColor: 'var(--green)' } : undefined}
+              style={act === 'approve' ? { background: 'var(--green)', borderColor: 'var(--green)' } : undefined}
               onClick={() => runAction(act)}>
               <Icon name={icon} size={14} />{label}
             </button>
@@ -130,6 +183,22 @@ export default function RequestDrawer({ req, meta, isRecruiter, canApprove, canC
                 <div className="kv" key={i}><div className="k">{k}</div><div className="v">{(v === 0 || v) ? v : '—'}</div></div>
               ))}
             </div>
+            {d.published && d.websiteUrl && (
+              <div style={{
+                marginTop: 18, padding: '10px 13px',
+                background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 10,
+                display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap',
+              }}>
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <div className="k" style={{ marginBottom: 3, color: '#166534' }}>Link tuyển dụng công khai (đang đăng web)</div>
+                  <a href={publicJobUrl(d.websiteUrl)} target="_blank" rel="noreferrer"
+                    style={{ color: '#15803d', fontSize: 13, wordBreak: 'break-all' }}>
+                    {publicJobUrl(d.websiteUrl)}
+                  </a>
+                </div>
+                <CopyLinkBtn url={d.websiteUrl} />
+              </div>
+            )}
             {d.jdLink && (
               <div style={{ marginTop: 18 }}>
                 <div className="k" style={{ marginBottom: 4 }}>Link JD</div>
