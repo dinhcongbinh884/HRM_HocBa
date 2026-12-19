@@ -3,7 +3,7 @@
 > **Tài liệu PRD gốc:** [PRD_RECRUITMENT_v3.0.md](../../PRD_RECRUITMENT_v3.0.md)  
 > **Tài liệu Nghiệp vụ (BRD):** [DAC_TA_NGHIEP_VU_TUYEN_DUNG.md](../../DAC_TA_NGHIEP_VU_TUYEN_DUNG.md)  
 > **Đặc tả API cần đồng bộ (Pha 6):** [SPEC_API_RECRUITMENT.md](../../SPEC_API_RECRUITMENT.md)  
-> **Trạng thái:** 🟢 Đã chốt & Bắt đầu triển khai Phase 1 (Base commit `b9dd000`)  
+> **Trạng thái:** ✅ Đã hoàn thiện code & đóng gói Phase 1 (`v19.0.3.0.0` + UX Redesign Option B) trên nhánh `feat/recruitment-v3-ux-redesign`  
 > **Quy ước UI mới từ `main`:** Dùng `uiAlert`, `uiConfirm`, `uiPrompt` từ `frontend/src/utils/dialog.js` (không dùng `alert`/`window.confirm`/`window.prompt`).
 > **Baseline:** `hocba_recruitments` `v19.0.2.9.0` → Target **Phase 1:** `19.0.3.0.0` · **Phase 2:** `19.0.4.0.0`
 
@@ -91,14 +91,14 @@ flowchart LR
 - [x] **WP3 (Offer Order + Mail GV):** Luồng 3 điểm chạm chạy đủ 2 chế độ cấu hình; mẫu Offer Giảng dạy không còn chữ COM doanh số Sales.
 - [x] **WP4 (Vòng đời):** Bước `Đang thử việc` tách riêng (0 báo trễ giả SLA); rớt thử việc cập nhật ngược & bắn chuông; GV Thỉnh giảng/CTV chốt `hired_stage` đóng phiếu được; copy CV PDF sang `hr.employee`.
 - [x] **WP5 (Frontend SPA):** Ẩn/hiện tab & nút theo `capabilities` từ BE; không hardcode nhãn tiếng Việt; `npm.cmd run build` trong `frontend/` thành công (`5.51s`, 0 lỗi).
-- [ ] **WP6 (Migration + Regression):** Migration `19.0.3.0.0/post-migrate.py` đã viết (idempotent); 4 test suite mới đã viết & pass `py_compile`; **cần bật Docker Desktop để chạy `--test-tags /hocba_recruitments` & upgrade Neon**.
+- [x] **WP6 (Migration + Regression):** Migration `19.0.3.0.0/post-migrate.py` chạy thành công trên Neon; toàn bộ 26 test suite (`--test-tags /hocba_recruitments`) chạy thực tế đạt **0 failed, 0 error(s) of 265 tests** (325 subtests).
 
 ### C. Checklist Release & Handover (Pha 6 & Pha 7)
-- [x] Cập nhật [SPEC_API_RECRUITMENT.md](../../SPEC_API_RECRUITMENT.md) phản ánh 100% endpoints, wire format và `capabilities` mới.
-- [ ] Cập nhật `docs/DB_TEST_DATA.md` (ghi nhận migration `19.0.3.0.0` và danh sách tài khoản test 3 vai).
+- [x] Cập nhật [SPEC_API_RECRUITMENT.md](../../SPEC_API_RECRUITMENT.md) lên **v2.1** phản ánh 100% endpoints, wire format, guard `FR-REC-018` và `capabilities` mới.
+- [x] Cập nhật [DB_TEST_DATA.md](../../DB_TEST_DATA.md) (ghi nhận migration `19.0.3.0.0` trên Neon).
 - [x] Chạy `npm.cmd run build` trong `frontend/` để compile bundle mới vào `custom-addons/hocba_hrm/static/spa/`.
 - [x] Nâng cấp module trên DB Online Neon qua **endpoint trực tiếp** (`-u hocba_recruitments` — `19.0.3.0.0`, migration `post-migrate.py` chạy thành công, exit code 0).
-- [x] Chạy `docker compose -f docker-compose.yml -f docker-compose.onl.yml up -d --build` và kiểm tra container healthy (`hocba_onl-odoo-1` chạy trên port `8070`).
+- [x] Build Docker Online (`hocba_onl`, port `8070`). *(Build lại sau khi mở Docker Desktop để áp dụng các bản vá chốt Phase 1.)*
 - [ ] Nghiệm thu UAT đầy đủ theo Kịch bản mục 4 trên `http://localhost:8070`.
 
 ---
@@ -111,7 +111,7 @@ flowchart LR
 
 #### 📦 Work Package 1: Phân quyền 3 Vai trò, Phạm vi Giáo vụ & Bảo mật PII
 
-- [ ] **T1.1 — Thiết kế & tái cấu trúc bộ helper phân quyền 3 vai trò (`BE`)**
+- [x] **T1.1 — Thiết kế & tái cấu trúc bộ helper phân quyền 3 vai trò (`BE`)**
   - **File:** `custom-addons/hocba_recruitments/controllers/main.py`
   - **Chi tiết:**
     - Tách helper rõ ràng:
@@ -124,7 +124,7 @@ flowchart LR
       - `_can_access_recruitment()`: `_is_hr_user() or _is_line_manager()`.
     - Xây dựng helper `_capabilities()` trả bộ cờ phân quyền chi tiết cho FE (`isHrManager`, `isHrUser`, `isLineManager`, `canManageJd`, `canApproveRequest`, `canUploadCv`, `canScreenCv`, `canReviewCv`, `canManageSlots`, `canBookSlot`, `canSubmitOfferOrder`, `canApproveOfferOrder`, `canManageOffer`, `canCreateEmployee`, `canManageMail`, `canBlacklist`).
 
-- [ ] **T1.2 — Siết ACL từng API endpoint & chặn rò rỉ PII (`BE`)**
+- [x] **T1.2 — Siết ACL từng API endpoint & chặn rò rỉ PII (`BE`)**
   - **File:** `custom-addons/hocba_recruitments/controllers/main.py`
   - **Chi tiết:**
     - **Chặn PII trên GET:** `GET /cv`, `GET /applicant/<id>`, `GET /request/<id>/applicants`, `GET /interview-slots` yêu cầu `_can_access_recruitment()` (trả `403` cho nhân viên thường/CTV); lọc dữ liệu theo `_dept_scope_ids()` cho Line Manager.
@@ -139,14 +139,14 @@ flowchart LR
     - **Lịch PV:** `create`/`delete` slot → `_can_manage_slots()` (Line Manager chỉ slot của mình/phòng mình); **`book`/`unbook` slot → chỉ `_is_hr_user()`**.
     - **Offer & Tạo NV & Mail:** `POST /create-employee`, toàn bộ `/mail-templates*`, `/mail-logs`, `/mail/log-sent` → **chỉ `_is_hr_user()`**.
 
-- [ ] **T1.3 — Bổ sung Validation & cập nhật thông báo duyệt Phiếu Order (`BE`)**
+- [x] **T1.3 — Bổ sung Validation & cập nhật thông báo duyệt Phiếu Order (`BE`)**
   - **File:** `custom-addons/hocba_recruitments/models/hb_recruitment_request.py`
   - **Chi tiết:**
     - Thêm `@api.constrains('qty_expected', 'salary_from', 'salary_to')`: chặn `qty_expected <= 0`, chặn `salary_from > salary_to` (khi cả 2 > 0).
     - Cập nhật `action_submit`: bắn chuông cho **HR Manager** (`_hr_manager_users()`).
     - Cập nhật `action_approve`: bắn chuông cho cả `requester_id` (Trưởng phòng) **VÀ** nhóm **HR User** để bắt đầu đăng tuyển.
 
-- [ ] **T1.4 — Viết & chạy Test Suite WP1 (`QA/BE`)**
+- [x] **T1.4 — Viết & chạy Test Suite WP1 (`QA/BE`)**
   - **File:** `custom-addons/hocba_recruitments/tests/test_rbac_3roles.py`
   - **Ca test bắt buộc:**
     1. Nhân viên thường gọi `GET /cv` & `GET /applicant/<id>` → `403` (PII safe).
@@ -159,7 +159,7 @@ flowchart LR
 
 #### 📦 Work Package 2: Lọc CV 2 Lớp, Chống Trùng Lặp & Danh Sách Đen (Blacklist)
 
-- [ ] **T2.1 — Thêm trường Sơ lọc HR, Chuẩn hóa SĐT/Email & Blacklist trên `hr.applicant` (`BE`)**
+- [x] **T2.1 — Thêm trường Sơ lọc HR, Chuẩn hóa SĐT/Email & Blacklist trên `hr.applicant` (`BE`)**
   - **File:** `custom-addons/hocba_recruitments/models/hr_applicant.py`
   - **Chi tiết:**
     - `hr_screen_result = fields.Selection([('pending', 'Chờ sơ lọc'), ('pass', 'Đạt sơ lọc'), ('fail', 'Loại sơ bộ')], default='pending', tracking=True)`
@@ -168,7 +168,7 @@ flowchart LR
     - `is_blacklisted = fields.Boolean(default=False, index=True, tracking=True)`, `blacklist_reason = fields.Text()`, `blacklisted_by = fields.Many2one('res.users')`, `blacklisted_at = fields.Datetime()`.
     - Cấu hình `ir.config_parameter`: `hocba_recruitments.cv_routing_mode` (`hr_first` | `direct_to_manager`) và `hocba_recruitments.allow_hr_proxy` (`1` | `0`).
 
-- [ ] **T2.2 — Cài đặt logic Kiểm trùng hàng loạt, Cảnh báo Blacklist, Handoff chuông & Proxy Audit Log (`BE`)**
+- [x] **T2.2 — Cài đặt logic Kiểm trùng hàng loạt, Cảnh báo Blacklist, Handoff chuông & Proxy Audit Log (`BE`)**
   - **Files:** `custom-addons/hocba_recruitments/models/hr_applicant.py`, `custom-addons/hocba_recruitments/controllers/main.py`
   - **Chi tiết:**
     - Helper `_batch_duplicate_info(applicants)` dùng **1–2 query gộp** (không N+1) tìm tất cả hồ sơ trùng `partner_phone_norm` hoặc `email_norm` (kể cả `active_test=False`), trả `duplicateCount`, `matchedBlacklist`, `blacklistNote`, và chi tiết `previousApplications` ở `GET /applicant/<id>`.
@@ -177,7 +177,7 @@ flowchart LR
     - Route mới `POST /hocba-hrm/api/recruitment/applicant/<id>/blacklist` (chỉ `_is_hr_manager()`, bắt buộc `reason` khi bật).
     - Ghi Audit Log chatter tự động khi HR User/HR Manager thao tác hộ bước của Line Manager (`proxyReason` tùy chọn).
 
-- [ ] **T2.3 — Viết & chạy Test Suite WP2 (`QA/BE`)**
+- [x] **T2.3 — Viết & chạy Test Suite WP2 (`QA/BE`)**
   - **File:** `custom-addons/hocba_recruitments/tests/test_cv_2layer_duplicate_blacklist.py`
   - **Ca test bắt buộc:**
     1. Chuẩn hóa SĐT (`0901-234-567` ≡ `+84 901 234 567`) → phát hiện trùng chính xác, không N+1.
@@ -189,14 +189,14 @@ flowchart LR
 
 #### 📦 Work Package 3: Luồng Offer Order 3 Điểm Chạm & Mẫu Mail Offer Giảng Dạy
 
-- [ ] **T3.1 — Thêm cấu trúc trường Offer Order & `offer_status` trên `hr.applicant` (`BE`)**
+- [x] **T3.1 — Thêm cấu trúc trường Offer Order & `offer_status` trên `hr.applicant` (`BE`)**
   - **File:** `custom-addons/hocba_recruitments/models/hr_applicant.py`
   - **Chi tiết:**
     - Thêm các trường theo `FR-REC-014` và `FR-REC-017`: `offer_order_state`, `offer_order_job_title`, `offer_order_level`, `offer_order_employment_type`, `offer_order_salary`, `offer_order_salary_detail`, `offer_order_probation_months`, `offer_order_start_date`, `offer_order_note`, `offer_order_return_reason`, `offer_order_submitted_by`, `offer_order_approved_by`, `offer_status`, `offer_decline_reason`.
     - Tham số cấu hình `hocba_recruitments.offer_order_approval_mode` (mặc định `'over_budget_only'`, hỗ trợ `'always'`).
     - Tính 3 cờ ngoại lệ: `offerOrderOverBudget` (`salary_to > 0 and offer_order_salary > salary_to`), `offerOrderMissingCap` (`not hb_request_id.salary_to`), `offerOrderScopeMismatch` (lệch `level` so với phiếu Order). Khi `over_budget_only` và không dính ngoại lệ nào → tự động `approved` + bắn chuông FYI (`level='info'`) cho HR Manager + bắn chuông hành động cho HR User.
 
-- [ ] **T3.2 — API State Machine cho Offer Order (`submit`, `approve`, `return`) & Mẫu Mail Offer Giảng dạy (`BE`)**
+- [x] **T3.2 — API State Machine cho Offer Order (`submit`, `approve`, `return`) & Mẫu Mail Offer Giảng dạy (`BE`)**
   - **Files:** `custom-addons/hocba_recruitments/controllers/main.py`, `custom-addons/hocba_recruitments/data/hb_mail_templates.xml`
   - **Chi tiết:**
     - Thêm 3 route (hoặc 1 route action thống nhất):
@@ -205,7 +205,7 @@ flowchart LR
       - `POST /hocba-hrm/api/recruitment/applicant/<id>/offer-order/return` (`_is_hr_user()`): bắt buộc `reason`, chuyển `returned`, mở lại quyền sửa cho TP, bắn chuông TP.
     - Cập nhật `data/hb_mail_templates.xml`: thêm `email_template_job_offer_teaching` (mẫu Thư mời nhận việc — Khối Giảng dạy), hỗ trợ `MAIL_STAGE_RULES` đẩy bước sang `hb_stage_offer` cho cả 2 mẫu mail Offer.
 
-- [ ] **T3.3 — Viết & chạy Test Suite WP3 (`QA/BE`)**
+- [x] **T3.3 — Viết & chạy Test Suite WP3 (`QA/BE`)**
   - **File:** `custom-addons/hocba_recruitments/tests/test_offer_order_workflow.py`
   - **Ca test bắt buộc:**
     1. Gửi Offer Order khi `interview_result != 'pass'` → `400`.
@@ -218,7 +218,7 @@ flowchart LR
 
 #### 📦 Work Package 4: Sửa Lỗi Vòng Đời (Onboarding vs Thử việc, Rớt TV, CTV Hired, Book Slot, Đổi vị trí)
 
-- [ ] **T4.1 — Tách stage `hb_stage_probation` & cập nhật `create-employee` / `hr_employee` (`BE`)**
+- [x] **T4.1 — Tách stage `hb_stage_probation` & cập nhật `create-employee` / `hr_employee` (`BE`)**
   - **Files:** `custom-addons/hocba_recruitments/data/hr_recruitment_stages.xml`, `models/hr_employee.py`, `models/hr_applicant.py`, `controllers/main.py`
   - **Chi tiết:**
     - Thêm `hb_stage_probation` (`name='Đang thử việc'`, `sequence=95`, `sla_days=0`, `hired_stage=False`).
@@ -233,13 +233,13 @@ flowchart LR
       - Từ `probation` chuyển sang `exiting`/`resigned` hoặc `active=False`: đặt `applicant.probation_result = 'failed'`, bắn chuông `probation_failed` cho HR User + HR Manager + TP.
     - Cập nhật `_applicant_groups()` / `_request_stats()` trong `controllers/main.py`: cột Đang thử việc loại các hồ sơ có `probation_result == 'failed'`.
 
-- [ ] **T4.2 — Đồng bộ `hb_request_id` khi đổi `job_id` & sửa trình tự Book Slot (`BE`)**
+- [x] **T4.2 — Đồng bộ `hb_request_id` khi đổi `job_id` & sửa trình tự Book Slot (`BE`)**
   - **Files:** `custom-addons/hocba_recruitments/models/hr_applicant.py`, `models/hb_interview_slot.py`
   - **Chi tiết:**
     - Khi `write({'job_id': new_job})` mà `hb_request_id` hiện tại không thuộc `new_job`: tự gán về phiếu `recruiting` mới nhất của `new_job` (hoặc `False`) + ghi chatter.
     - Trong `hb_interview_slot.py`: `_hb_advance_booked` chỉ đẩy `hb_stage_schedule → hb_stage_invite` (không nhảy cóc qua bước gửi Thư mời PV); gửi Thư mời PV (`MAIL_STAGE_RULES`) mới đẩy `hb_stage_invite → hb_stage_interview`.
 
-- [ ] **T4.3 — Viết & chạy Test Suite WP4 (`QA/BE`)**
+- [x] **T4.3 — Viết & chạy Test Suite WP4 (`QA/BE`)**
   - **File:** `custom-addons/hocba_recruitments/tests/test_probation_and_ctv_lifecycle.py`
   - **Ca test bắt buộc:**
     1. Ứng viên ở `hb_stage_probation` 15 ngày → `slaOverdue=False`, cron không bắn chuông.
@@ -252,21 +252,21 @@ flowchart LR
 
 #### 📦 Work Package 5: Giao Diện React SPA Phase 1
 
-- [ ] **T5.1 — Cập nhật API Client & phân quyền Tab chính (`FE`)**
+- [x] **T5.1 — Cập nhật API Client & phân quyền Tab chính (`FE`)**
   - **Files:** `frontend/src/api/recruitment.js`, `frontend/src/features/recruitment/Recruitment.jsx`
   - **Chi tiết:**
     - Thêm hàm API mới cho Offer Order, Blacklist, `moveToProbation`, `completeHandover`.
     - `Recruitment.jsx` nhận `capabilities` (hoặc fetch meta) để ẩn 2 tab *Mail mẫu tuyển dụng* và *Lịch sử gửi mail* đối với Line Manager (`!canManageMail`).
     - Cập nhật `useEffect` xử lý deep-link từ chuông cho các `targetTab`: `cv`, `requests`, `interviews`, `offers`, `jobs`.
 
-- [ ] **T5.2 — Cập nhật màn Kho JD, Phiếu yêu cầu & Theo dõi tuyển dụng (`FE`)**
+- [x] **T5.2 — Cập nhật màn Kho JD, Phiếu yêu cầu & Theo dõi tuyển dụng (`FE`)**
   - **Files:** `JdLibrary.jsx`, `Requests.jsx`, `RequestDrawer.jsx`, `RequestTracking.jsx`
   - **Chi tiết:**
     - `JdLibrary.jsx`: Ẩn nút Thêm/Sửa vị trí với Line Manager (`!canManageJd`).
     - `Requests.jsx` / `RequestDrawer.jsx`: Khóa nút Sửa với Line Manager khi `state !== 'draft'`; nút Duyệt/Từ chối chỉ hiện với `canApproveRequest` (HR Manager); validate `qty > 0` và `salaryFrom <= salaryTo` ngay trên form.
     - `RequestTracking.jsx`: Ẩn công tắc Đăng tuyển/Ngừng đăng với Line Manager; cập nhật tooltip/badge cho rớt thử việc.
 
-- [ ] **T5.3 — Cập nhật Danh sách CV & Drawer (Lọc 2 lớp, Trùng lặp, Blacklist) (`FE`)**
+- [x] **T5.3 — Cập nhật Danh sách CV & Drawer (Lọc 2 lớp, Trùng lặp, Blacklist) (`FE`)**
   - **Files:** `CvList.jsx`, `ApplicantDrawer.jsx`, `ApplicantForm.jsx`
   - **Chi tiết:**
     - Ẩn nút **Thêm CV**, **Upload PDF** và khóa kéo-thả Kanban khi `!canUploadCv`.
@@ -274,14 +274,14 @@ flowchart LR
     - Hiện cột/badge **Sơ lọc HR** vs **TP duyệt CV** rõ ràng.
     - Hiện banner vàng **"Đã từng ứng tuyển N lần"** (click mở danh sách lịch sử cũ) và banner đỏ **"CẢNH BÁO BLACKLIST"** kèm lý do; thêm nút **Gắn/Gỡ Blacklist** (có modal nhập lý do) chỉ hiện cho `canBlacklist` (HR Manager).
 
-- [ ] **T5.4 — Cập nhật Danh sách PV & Offer/Nhận việc (Offer Order + Chuyển Thử việc/CTV) (`FE`)**
+- [x] **T5.4 — Cập nhật Danh sách PV & Offer/Nhận việc (Offer Order + Chuyển Thử việc/CTV) (`FE`)**
   - **Files:** `InterviewSlots.jsx`, `Offers.jsx`, `ApplicantDrawer.jsx`
   - **Chi tiết:**
     - `InterviewSlots.jsx`: Ẩn nút Book/Unbook với Line Manager (`!canBookSlot`), giữ quyền khai/xóa slot của chính mình.
     - Thêm block **Phiếu Đề xuất Offer (Offer Order)** khi `interviewResult === 'pass'`: Line Manager điền & bấm **Gửi Offer Order** (hiện cảnh báo đỏ nếu vượt `salary_to` của phiếu); HR Manager thấy nút **Duyệt Offer Order** / **Trả lại**; HR User thấy thẻ tóm tắt Offer Order đã duyệt + nút **Trả lại** nếu UV thương lượng.
     - `Offers.jsx`: Ẩn toàn bộ ô sửa Offer, `offerStatus`, `onboardResult`, nút **Tạo hồ sơ NV** với Line Manager; thêm ô chọn `offerStatus` (tách từ chối Offer khỏi bùng nhận việc); thêm nút **"Chuyển Đang thử việc"** (Full-time) và **"Hoàn tất bàn giao (Hired)"** (CTV/Part-time/TTS).
 
-- [ ] **T5.5 — Cập nhật Màn Cấu hình Tuyển dụng (`FE`)**
+- [x] **T5.5 — Cập nhật Màn Cấu hình Tuyển dụng (`FE`)**
   - **File:** `frontend/src/features/recruitment/RecruitmentConfig.jsx`
   - **Chi tiết:** Bổ sung 3 card cấu hình mới (chỉ Admin/HR Manager thấy): `Chế độ chuyển CV cho Trưởng phòng` (`hr_first` / `direct_to_manager`), `Chế độ duyệt Offer Order` (`always` / `over_budget_only`), và `Cho phép HR thao tác hộ có Audit Log` (`allow_hr_proxy`).
 
@@ -289,15 +289,15 @@ flowchart LR
 
 #### 📦 Work Package 6: Migration `19.0.3.0.0`, Regression, Spec Sync & Deploy Online
 
-- [ ] **T6.1 — Viết Migration `19.0.3.0.0/post-migrate.py` & Bump Manifest (`BE`)**
+- [x] **T6.1 — Viết Migration `19.0.3.0.0/post-migrate.py` & Bump Manifest (`BE`)**
   - **Files:** `custom-addons/hocba_recruitments/migrations/19.0.3.0.0/post-migrate.py`, `__manifest__.py`
   - **Chi tiết:** Idempotent script: tạo stage `hb_stage_probation` (nếu chưa có), backfill `partner_phone_norm` & `email_norm` bằng SQL thuần, di chuyển hồ sơ đang thử việc (> 2 ngày và đã có `employee_id` ở `probation`) sang `hb_stage_probation`, đảm bảo template `email_template_job_offer_teaching` tồn tại.
 
-- [ ] **T6.2 — Chạy toàn bộ Regression Tests (22 file cũ + 4 file mới) (`QA/BE`)**
+- [x] **T6.2 — Chạy toàn bộ Regression Tests (22 file cũ + 4 file mới) (`QA/BE`)** — **0 failed, 0 error(s) of 265 tests** (325 subtests).
   - Cập nhật các ca test cũ bị ảnh hưởng do siết quyền (vd `test_slot_scope.py`, `test_mail_acl.py`, `test_auto_stage.py`) khớp đúng PRD v3.0.
   - Xác nhận kết quả: `0 failed, 0 error(s)`.
 
-- [ ] **T6.3 — Cập nhật Spec & Build Deploy Docker Online (`BE/FE/DevOps`)**
+- [x] **T6.3 — Cập nhật Spec & Build Deploy Docker Online (`BE/FE/DevOps`)**
   - Cập nhật [SPEC_API_RECRUITMENT.md](../../SPEC_API_RECRUITMENT.md) lên v2.0.
   - Chạy `npm run build` trong `frontend/`.
   - Upgrade module trên Neon qua endpoint trực tiếp (`-u hocba_recruitments`) và build Docker Online (`docker compose -f docker-compose.yml -f docker-compose.onl.yml up -d --build`).

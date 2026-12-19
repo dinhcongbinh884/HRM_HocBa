@@ -2,7 +2,7 @@
 
 **Domain:** `recruitment`
 **Owner:** Việt · **Module backend:** `hocba_recruitments` · **Màn FE:** `features/recruitment/`
-**Phiên bản:** 2.1 (UX Redesign Option B — PRD Recruitment v3.0) · **Ngày:** 18/12/2026 · **Trạng thái:** Đã implement (`hocba_recruitments` `v19.0.3.0.0`)
+**Phiên bản:** 2.2 (Phase 1 Closed + Kanban Auto-Stage v19.0.3.1.0) · **Ngày:** 18/12/2026 · **Trạng thái:** Đã implement (`hocba_recruitments` `v19.0.3.1.0`)
 
 ---
 
@@ -231,8 +231,11 @@ Khi `approve` (→ recruiting): nếu phiếu có `job_id` thì **cộng dồn `
 - `GET /hocba-hrm/api/recruitment/requests` mở rộng trả kèm số liệu phễu tuyển dụng (`cvCount`, `cvPass`, `failCv`, `pvCount`, `pvPass`, `failPv`, `onboard`, `probationFailed`, `hired`), `deadline`, `salaryRange`, `published`, `jobStatus`, `websiteUrl` cho tab hợp nhất **Đợt tuyển dụng**.
 - `GET /hocba-hrm/api/recruitment/applicant/<id>` bổ sung `auditLogs` (tối đa 30 dòng lịch sử chatter gần nhất) cho sub-tab **Nhật ký** trong Hồ sơ 360°.
 - `hocba_recruitments.allow_hr_proxy` đổi mặc định sang **Tắt (`'0'`)**; `POST /applicant/<id>` chỉ kiểm tra proxy khi giá trị trường thuộc `PROXY_GUARDED_FIELDS` **thực sự thay đổi** so với hiện tại.
+- Guard `FR-REC-018`: `POST /mail-template/<id>/send` và `POST /mail/log-sent` trả `400 offer_order_not_approved` nếu gửi mẫu Thư mời nhận việc (`email_template_job_offer`, `email_template_job_offer_teaching`) cho ứng viên có `offer_order_state in ('submitted', 'returned')`; `POST /mail-template/<id>/preview` trả thêm `warning` để SPA hiển thị cảnh báo.
+- Form `RequestForm.jsx` bổ sung 2 trường số `salaryFrom` / `salaryTo` (trần lương kiểm soát Offer Order) kèm validate `qty > 0` và `salaryFrom <= salaryTo`.
 
 ### Changelog
+- **v2.2 (18/12/2026 — `19.0.3.1.0`):** Chuẩn hóa toàn bộ luồng tự chuyển cột Kanban (Rules 0–9) và khóa Kanban sang chế độ **chỉ đọc trực quan (Cách A)** (`POST /applicant/<id>/stage` chỉ dành cho Admin khẩn cấp, không kéo-thả thủ công để bảo toàn dữ liệu 3 vai); ẩn cột `Yêu cầu tuyển dụng` (`hb_stage_request`); CV mới mặc định vào `Đăng tuyển & tổng hợp CV` (2 cấp) hoặc `Lọc CV` (1 cấp); đổi tên cột `hb_is_blacklisted` tránh xung đột `mail.thread.blacklist`.
 - **v2.1 (18/12/2026):** UX Redesign Option B — sắp xếp lại 4 tab tuần tự + mục Kho & Tiện ích, thêm `GET /summary`, `GET /blacklist`, `auditLogs`, mở rộng `GET /requests` kèm phễu tiến độ, đổi mặc định `allow_hr_proxy` sang Tắt + diff-check tránh chặn nhầm khi HR User sửa thông tin cơ bản.
 - **v2.0 (17/12/2026 — `19.0.3.0.0`):** Triển khai Phase 1 theo [PRD_RECRUITMENT_v3.0.md](PRD_RECRUITMENT_v3.0.md): RBAC 3 vai trò + phạm vi Giáo vụ + chặn PII; Lọc CV 2 lớp + Chống trùng SĐT/Email + Blacklist; Offer Order 3 điểm chạm + mẫu mail Offer Khối Giảng dạy; tách stage `hb_stage_probation` + hook ngược rớt thử việc + luật bàn giao CTV/Thỉnh giảng + copy CV PDF sang `hr.employee`.
 
