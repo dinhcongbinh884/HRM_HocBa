@@ -62,6 +62,8 @@ export default function ApplicantForm({ app, meta, onClose, onSaved }) {
     setBusy(true); setErr(null);
     try {
       const payload = { ...f };
+      // Bước quy trình tự chuyển theo thao tác nghiệp vụ (Cách A — không đổi tay stageId)
+      delete payload.stageId;
       // Không gửi trường thuộc quyền Trưởng phòng nếu user không có quyền duyệt/chấm
       if (!canReviewCv) delete payload.cvResult;
       if (!canEval) delete payload.interviewResult;
@@ -121,11 +123,12 @@ export default function ApplicantForm({ app, meta, onClose, onSaved }) {
                 ))}
             </select>
           </Field>
-          <Field label="Bước (stage)">
-            <select style={inp} value={f.stageId} onChange={set('stageId')}>
-              <option value="">— Chọn —</option>
-              {(meta.stages || []).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-            </select>
+          <Field label="Bước quy trình (tự động)">
+            <input
+              style={{ ...inp, background: 'var(--surface-2)', color: 'var(--muted)' }}
+              disabled
+              value={isEdit ? (app?.stage || '—') : 'Tự động gán theo chế độ duyệt CV'}
+            />
           </Field>
           <Field label="Ngày nhận CV">
             <input type="date" style={inp} value={f.dateReceived || ''} onChange={set('dateReceived')} />

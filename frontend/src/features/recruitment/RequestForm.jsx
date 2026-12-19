@@ -36,7 +36,10 @@ function initForm(r) {
     dateRequest: r?.dateRequest || '', expectedStartDate: r?.expectedStartDate || '',
     education: r?.education || 'none', experienceYears: r?.experienceYears ?? '',
     skillDescription: r?.skillDescription || '', languageRequirement: r?.languageRequirement || '',
-    salaryRange: r?.salaryRange || '', workType: r?.workType || 'onsite',
+    salaryRange: r?.salaryRange || '',
+    salaryFrom: r?.salaryFrom || '',
+    salaryTo: r?.salaryTo || '',
+    workType: r?.workType || 'onsite',
   };
 }
 
@@ -68,9 +71,30 @@ export default function RequestForm({ req, meta, onClose, onSaved }) {
   const submit = async () => {
     if (!f.depId) { setErr('Vui lòng chọn phòng ban.'); return; }
     if (!f.jobTitle.trim()) { setErr('Vui lòng nhập tên vị trí.'); return; }
+    const qtyNum = Number(f.qty);
+    if (!Number.isFinite(qtyNum) || qtyNum <= 0) {
+      setErr('Số lượng cần tuyển phải lớn hơn 0.');
+      return;
+    }
+    const sFrom = f.salaryFrom === '' ? 0 : Number(f.salaryFrom);
+    const sTo = f.salaryTo === '' ? 0 : Number(f.salaryTo);
+    if ((sFrom < 0) || (sTo < 0)) {
+      setErr('Khung lương không được âm.');
+      return;
+    }
+    if (sFrom > 0 && sTo > 0 && sFrom > sTo) {
+      setErr('Lương tối thiểu không được lớn hơn trần lương tối đa.');
+      return;
+    }
     setBusy(true); setErr(null);
     try {
-      const det = isEdit ? await updateRequest(req.id, f) : await createRequest(f);
+      const payload = {
+        ...f,
+        qty: qtyNum,
+        salaryFrom: sFrom,
+        salaryTo: sTo,
+      };
+      const det = isEdit ? await updateRequest(req.id, payload) : await createRequest(payload);
       onSaved(det);
     } catch (e) { setErr(e.message || 'Lưu thất bại.'); } finally { setBusy(false); }
   };
@@ -109,8 +133,8 @@ export default function RequestForm({ req, meta, onClose, onSaved }) {
               tự điền tên vị trí và link JD.</span></Field>
           <Field label="Tên vị trí *">
             <input style={inp} value={f.jobTitle} onChange={set('jobTitle')} placeholder="VD: Giáo viên Tiếng Trung" /></Field>
-          <Field label="Số lượng cần tuyển">
-            <input type="number" style={inp} value={f.qty} onChange={set('qty')} /></Field>
+          <Field label="Số lượng cần tuyển *">
+            <input type="number" min="1" style={inp} value={f.qty} onChange={set('qty')} /></Field>
           <Field label="Lý do tuyển">
             <select style={inp} value={f.reason} onChange={set('reason')}>
               {Object.entries(meta.reasonLabels).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
@@ -142,8 +166,17 @@ export default function RequestForm({ req, meta, onClose, onSaved }) {
             <input type="date" style={inp} value={f.dateRequest || ''} onChange={set('dateRequest')} /></Field>
           <Field label="Ngày cần onboard">
             <input type="date" style={inp} value={f.expectedStartDate || ''} onChange={set('expectedStartDate')} /></Field>
-          <Field label="Mức lương dự kiến">
-            <input style={inp} value={f.salaryRange} onChange={set('salaryRange')} placeholder="VD: 10–15 triệu" /></Field>
+          <Field label="Lương tối thiểu (VNĐ)">
+            <input type="number" min="0" step="500000" style={inp} value={f.salaryFrom}
+              onChange={set('salaryFrom')} placeholder="VD: 12000000" /></Field>
+          <Field label="Trần lương tối đa (VNĐ)">
+            <input type="number" min="0" step="500000" style={inp} value={f.salaryTo}
+              onChange={set('salaryTo')} placeholder="VD: 18000000" />
+            <span className="muted" style={{ fontSize: 11.5 }}>
+              Hệ thống đối chiếu trần này để tự kiểm tra vượt khung khi gửi Đề xuất Offer.
+            </span></Field>
+          <Field label="Mức lương dự kiến (mô tả)">
+            <input style={inp} value={f.salaryRange} onChange={set('salaryRange')} placeholder="VD: 12–18 triệu + phụ cấp" /></Field>
           <Field label="Hình thức làm việc">
             <select style={inp} value={f.workType} onChange={set('workType')}>
               {Object.entries(meta.workTypeLabels).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
