@@ -48,11 +48,12 @@ class TestRequestNotify(TransactionCase):
 
     # ── Gửi duyệt → HR ───────────────────────────────────────────────────────
 
-    def test_01_submit_notifies_hr(self):
+    def test_01_submit_notifies_hr_manager(self):
+        """PRD v3.0: gửi duyệt phiếu bắn chuông cho HR Manager (người duyệt)."""
         r = self._request()
         self.assertFalse(self._notifs(r, 'submitted'), 'Chưa gửi duyệt thì chưa báo')
         r.with_user(self.user_tbp).sudo().action_submit()
-        n = self._notifs(r, 'submitted', self.user_hr)
+        n = self._notifs(r, 'submitted', self.user_hrm)
         self.assertEqual(len(n), 1)
         self.assertEqual(n.kind, 'request_submitted')
         self.assertEqual(n.category, 'recruitment')
@@ -60,29 +61,27 @@ class TestRequestNotify(TransactionCase):
         self.assertEqual(n.target_ref, r.id)
         self.assertIn(r.name, n.body)
 
-    def test_01b_submit_also_notifies_hr_manager(self):
-        """HR Manager duyệt được phiếu nên cũng phải được báo, dù không thuộc
-        nhóm Tuyển dụng — trước đây bị bỏ sót."""
+    def test_01b_approve_notifies_requester_and_hr_user(self):
+        """PRD v3.0: HR Manager duyệt phiếu bắn chuông cho cả TBP (requester) và HR User."""
         r = self._request()
         r.with_user(self.user_tbp).sudo().action_submit()
-        self.assertEqual(len(self._notifs(r, 'submitted', self.user_hrm)), 1)
+        r.with_user(self.user_hrm).sudo().action_approve()
+        self.assertEqual(len(self._notifs(r, 'approved', self.user_tbp)), 1)
+        self.assertEqual(len(self._notifs(r, 'approved', self.user_hr)), 1)
 
     def test_02_submitter_not_notified_of_own_request(self):
-        """HR tự order tự gửi duyệt thì không tự rung chuông mình."""
-        r = self._request(user=self.user_hr)
-        r.with_user(self.user_hr).sudo().action_submit()
-        self.assertFalse(self._notifs(r, 'submitted', self.user_hr))
+        """HR Manager tự order tự gửi duyệt thì không tự rung chuông mình."""
+        r = self._request(user=self.user_hrm)
+        r.with_user(self.user_hrm).sudo().action_submit()
+        self.assertFalse(self._notifs(r, 'submitted', self.user_hrm))
 
     def test_03_dedup_until_read(self):
-        # Đường quay lại Nháp hợp lệ duy nhất: bị từ chối rồi HR mở lại
-        # (action_reset_draft chỉ nhận trạng thái Từ chối — xem
-        # test_request_headcount.TestRequestHeadcount.test_11).
         r = self._request()
         r.with_user(self.user_tbp).sudo().action_submit()
-        r.with_user(self.user_hr).sudo().action_refuse()
+        r.with_user(self.user_hrm).sudo().action_refuse()
         r.action_reset_draft()
         r.with_user(self.user_tbp).sudo().action_submit()
-        self.assertEqual(len(self._notifs(r, 'submitted', self.user_hr)), 1)
+        self.assertEqual(len(self._notifs(r, 'submitted', self.user_hrm)), 1)
 
     # ── Duyệt / từ chối → người tạo phiếu ────────────────────────────────────
 

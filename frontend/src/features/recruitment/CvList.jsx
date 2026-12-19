@@ -8,7 +8,7 @@ import Icon from '../../components/Icon';
 import Badge from '../../components/Badge';
 import { LoadingState, ErrorState, EmptyState } from '../../components/states';
 import Pagination, { usePaged } from '../../components/Pagination';
-import { fetchCvList, changeStage, updateApplicant } from '../../api/recruitment';
+import { fetchCvList, updateApplicant } from '../../api/recruitment';
 import { CV_RESULT_KIND } from './util';
 import ApplicantDrawer from './ApplicantDrawer';
 import ApplicantForm from './ApplicantForm';
@@ -88,7 +88,6 @@ export default function CvList({ search, focus, presetFilter, onSummaryRefresh, 
     onboardResultLabels, probationResultLabels, capabilities,
   };
   const canUploadCv = 'canUploadCv' in capabilities ? !!capabilities.canUploadCv : !!isRecruiter;
-  const canChangeStage = 'canChangeStage' in capabilities ? !!capabilities.canChangeStage : !!isRecruiter;
 
   const applyRow = (det) => {
     setData((p) => {
@@ -172,10 +171,7 @@ export default function CvList({ search, focus, presetFilter, onSummaryRefresh, 
         <KanbanView
           rows={filtered}
           stages={stages}
-          isRecruiter={canChangeStage}
           onOpen={setSel}
-          onMoved={applyRow}
-          onError={load}
         />
       )}
 
@@ -337,42 +333,21 @@ function TableView({ rows, resetKey, meta, isRecruiter, caps = {}, onOpen, onSav
   );
 }
 
-function KanbanView({ rows, stages, isRecruiter, onOpen, onMoved, onError }) {
-  const [dragId, setDragId] = useState(null);
-  const [overStage, setOverStage] = useState(null);
-
-  const drop = async (stageId) => {
-    setOverStage(null);
-    const id = dragId; setDragId(null);
-    if (!id) return;
-    const row = rows.find((r) => r.id === id);
-    if (!row || row.stageId === stageId) return;
-    const stage = stages.find((s) => s.id === stageId);
-    onMoved({ ...row, stageId, stage: stage ? stage.name : row.stage });
-    try {
-      const det = await changeStage(id, stageId);
-      onMoved(det);
-    } catch (e) {
-      uiAlert(e.message || 'Không chuyển được bước cho ứng viên này.');
-      onError();
-    }
-  };
-
+function KanbanView({ rows, stages, onOpen }) {
   return (
     <>
+      <div className="muted" style={{ fontSize: 12.5, marginBottom: 10 }}>
+        Kanban tự động cập nhật theo thao tác từng vai trò (Sơ lọc → Duyệt CV → Xếp lịch → Gửi mail → Chấm PV → Offer → Onboard). Bấm vào thẻ để mở <b>Hồ sơ 360°</b>.
+      </div>
       <div style={{ display: 'flex', gap: 12, overflowX: 'auto', paddingBottom: 8 }}>
         {stages.map((s) => {
           const col = rows.filter((r) => r.stageId === s.id);
-          const isOver = overStage === s.id;
           return (
             <div key={s.id}
-              onDragOver={isRecruiter ? (e) => { e.preventDefault(); setOverStage(s.id); } : undefined}
-              onDragLeave={() => setOverStage((p) => (p === s.id ? null : p))}
-              onDrop={isRecruiter ? () => drop(s.id) : undefined}
               style={{
                 minWidth: 248, width: 248, flexShrink: 0, background: 'var(--surface-2)',
-                border: '1px solid ' + (isOver ? 'var(--red-600)' : 'var(--border)'),
-                borderRadius: 12, padding: 10, transition: 'border-color .12s',
+                border: '1px solid var(--border)',
+                borderRadius: 12, padding: 10,
               }}>
               <div className="between" style={{ marginBottom: 8, padding: '2px 4px' }}>
                 <span style={{ fontWeight: 700, fontSize: 12.5 }}>{s.name}</span>
@@ -384,14 +359,10 @@ function KanbanView({ rows, stages, isRecruiter, onOpen, onMoved, onError }) {
                   const showSla = r.slaOverdue && r.interviewResult !== 'fail';
                   return (
                     <div key={r.id}
-                      draggable={isRecruiter}
-                      onDragStart={() => setDragId(r.id)}
-                      onDragEnd={() => setDragId(null)}
                       onClick={() => onOpen(r)}
                       className="card"
                       style={{
-                        padding: 11, cursor: isRecruiter ? 'grab' : 'pointer',
-                        opacity: dragId === r.id ? 0.5 : 1,
+                        padding: 11, cursor: 'pointer',
                         background: tone.bg, borderLeft: '3px solid ' + tone.bd,
                       }}>
                       <div style={{ fontWeight: 700, fontSize: 13 }}>{r.name || '—'}</div>

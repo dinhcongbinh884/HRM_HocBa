@@ -70,6 +70,9 @@ export default function RequestDrawer({ req, meta, isRecruiter, canApprove, canC
     ['Kinh nghiệm tối thiểu', d.experienceYears ? `${d.experienceYears} năm` : '—'],
     ['Ngoại ngữ', d.languageRequirement || '—'],
     ['Ngày cần onboard', fmtDate(d.expectedStartDate)],
+    ['Khung lương kiểm soát (VNĐ)', (d.salaryFrom > 0 || d.salaryTo > 0)
+      ? `${d.salaryFrom > 0 ? Number(d.salaryFrom).toLocaleString('vi-VN') : '0'} – ${d.salaryTo > 0 ? Number(d.salaryTo).toLocaleString('vi-VN') : 'Chưa đặt trần'}đ`
+      : 'Chưa đặt trần lương'],
     ['Mức lương dự kiến', d.salaryRange || '—'],
     ['Hình thức làm việc', meta.workTypeLabels[d.workType] || '—'],
   ] : [];

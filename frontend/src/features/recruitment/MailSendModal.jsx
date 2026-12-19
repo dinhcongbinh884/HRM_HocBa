@@ -18,6 +18,12 @@ export default function MailSendModal({ applicant, templates, onClose, onSent })
   const [subject, setSubject] = useState('');
   const bodyRef = useRef(null);
   const hasEmail = !!applicant.email;
+  const selectedTmpl = templates.find((t) => String(t.id) === String(tmplId));
+  const localOfferBlock = (
+    (applicant.offerOrderState === 'submitted' || applicant.offerOrderState === 'returned')
+    && selectedTmpl && /nhận việc|offer/i.test(selectedTmpl.name || '')
+  ) ? `Đề xuất Offer đang ở trạng thái ${applicant.offerOrderState === 'submitted' ? 'chờ HR Manager duyệt' : 'bị trả lại chỉnh sửa'} — cần duyệt xong trước khi gửi Thư mời nhận việc.` : '';
+  const offerBlockedMsg = (preview && preview.warning) || localOfferBlock;
 
   const onPickTmpl = (v) => { setTmplId(v); setPreview(null); };
 
@@ -145,6 +151,11 @@ export default function MailSendModal({ applicant, templates, onClose, onSent })
             <div className="muted" style={{ fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
               <Icon name="check" size={14} />Bấm "Xem trước" để kiểm tra &amp; chỉnh sửa, rồi "Mở Gmail" để gửi bằng Gmail của bạn.
             </div>
+            {offerBlockedMsg && (
+              <div style={{ padding: '10px 13px', background: 'var(--red-50)', border: '1px solid #fecaca', borderRadius: 10, color: 'var(--red-700)', fontSize: 12.5, fontWeight: 600 }}>
+                ⚠ {offerBlockedMsg}
+              </div>
+            )}
 
             {preview && (
               <div style={{ border: '1px solid var(--border)', borderRadius: 10, overflow: 'hidden' }}>
@@ -174,7 +185,7 @@ export default function MailSendModal({ applicant, templates, onClose, onSent })
             <button className="btn btn-ghost" onClick={onClose} disabled={busy}>Huỷ</button>
             <button className="btn btn-soft" onClick={doPreview} disabled={previewing || busy || !tmplId}>
               <Icon name="search" size={16} />{previewing ? 'Đang tạo…' : 'Xem trước'}</button>
-            <button className="btn btn-primary" onClick={openGmail} disabled={busy || !tmplId || !hasEmail}>
+            <button className="btn btn-primary" onClick={openGmail} disabled={busy || !tmplId || !hasEmail || !!offerBlockedMsg}>
               <Icon name="mail" size={16} />{busy ? 'Đang mở…' : 'Mở Gmail'}</button>
           </div>
         </>

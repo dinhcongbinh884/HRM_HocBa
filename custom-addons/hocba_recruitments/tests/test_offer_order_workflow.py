@@ -133,8 +133,32 @@ class TestOfferOrderWorkflow(HttpCase):
                          {'reason': 'Điều chỉnh về 15tr'}, 'test_oo_hrm')
         self.assertEqual(res.status_code, 200)
         self.assertEqual(res.json()['offerOrderState'], 'returned')
-        # Preview mẫu mail Offer Giảng dạy không chứa COM doanh số Sales
+        # Preview mẫu mail Offer Giảng dạy không chứa COM doanh số Sales và trả warning khi returned
         tmpl = self.env.ref('hocba_recruitments.email_template_job_offer_teaching')
         prev = self._post('mail-template/%s/preview' % tmpl.id, {'applicantId': a.id}, 'test_oo_hru')
         self.assertEqual(prev.status_code, 200)
         self.assertNotIn('COM thử việc: 1% doanh thu', prev.json()['bodyHtml'])
+        self.assertTrue(prev.json().get('warning'))
+
+    def test_06_block_offer_mail_while_offer_order_not_approved(self):
+        """PRD FR-REC-018: chặn gửi / log-sent Thư mời nhận việc khi Offer Order đang submitted/returned."""
+        a = self._app('UV cho duyet offer')
+        a.email_from = 'uv_offer@example.com'
+        self._post('applicant/%s/offer-order/submit' % a.id, {'offerOrderSalary': 20000000}, 'test_oo_tp')
+        tmpl = self.env.ref('hocba_recruitments.email_template_job_offer')
+        # Chặn ở /send
+        res_send = self._post('mail-template/%s/send' % tmpl.id, {'applicantIds': [a.id]}, 'test_oo_hru')
+        self.assertEqual(res_send.status_code, 400)
+        # Chặn ở /mail/log-sent
+        res_log = self._post('mail/log-sent', {
+            'logs': [{'applicantId': a.id, 'subject': 'Offer', 'templateId': tmpl.id}],
+        }, 'test_oo_hru')
+        self.assertEqual(res_log.status_code, 400)
+        # HR Manager duyệt xong → gửi được (200)
+        self.assertEqual(
+            self._post('applicant/%s/offer-order/approve' % a.id, {}, 'test_oo_hrm').status_code,
+            200)
+        res_ok = self._post('mail/log-sent', {
+            'logs': [{'applicantId': a.id, 'subject': 'Offer', 'templateId': tmpl.id}],
+        }, 'test_oo_hru')
+        self.assertEqual(res_ok.status_code, 200)

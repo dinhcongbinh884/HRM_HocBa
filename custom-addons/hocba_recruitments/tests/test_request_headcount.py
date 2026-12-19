@@ -165,10 +165,9 @@ class TestResetPermission(HttpCase):
         Users = cls.env['res.users']
         cls.dept = cls.env['hr.department'].create({'name': 'Phòng (test reset acl)'})
         cls.user_hr = Users.create({
-            'name': 'HR (test reset acl)',
+            'name': 'HR Manager (test reset acl)',
             'login': 'test_resetacl_hr', 'password': PWD,
-            'group_ids': [(4, cls.env.ref(
-                'hr_recruitment.group_hr_recruitment_user').id)],
+            'group_ids': [(4, cls.env.ref('hr.group_hr_manager').id)],
         })
         cls.user_mgr = Users.create({
             'name': 'TBP (test reset acl)',

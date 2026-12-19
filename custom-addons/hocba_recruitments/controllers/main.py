@@ -204,6 +204,34 @@ class HocBaTuyenDung(http.Controller):
             'Do đã gửi thư mời nhận việc (Khối Giảng dạy).'),
     }
 
+    OFFER_MAIL_XMLIDS = (
+        'email_template_job_offer',
+        'email_template_job_offer_teaching',
+    )
+
+    def _is_offer_mail_template(self, tmpl):
+        if not tmpl:
+            return False
+        for xmlid in self.OFFER_MAIL_XMLIDS:
+            ref = request.env.ref(f'hocba_recruitments.{xmlid}', raise_if_not_found=False)
+            if ref and ref.id == tmpl.id:
+                return True
+        return False
+
+    def _offer_mail_blocked_reason(self, tmpl, applicant):
+        """PRD FR-REC-018: chặn gửi Thư mời nhận việc khi Đề xuất Offer đang chờ duyệt / bị trả lại."""
+        if not self._is_offer_mail_template(tmpl) or not applicant:
+            return ''
+        st = applicant.offer_order_state or 'none'
+        if st in ('submitted', 'returned'):
+            label = 'chờ HR Manager phê duyệt' if st == 'submitted' else 'bị trả lại chỉnh sửa'
+            return (
+                'Đề xuất Offer của ứng viên "%s" đang ở trạng thái %s — '
+                'cần được HR Manager duyệt trước khi gửi Thư mời nhận việc.'
+                % (applicant.partner_name or applicant.display_name, label)
+            )
+        return ''
+
     def _apply_mail_stage_rule(self, tmpl, applicants):
         """Đẩy bước cho các ứng viên vừa nhận `tmpl` (nếu mẫu có luật).
 
@@ -329,7 +357,7 @@ class HocBaTuyenDung(http.Controller):
             'canApproveRequest': is_hrm,
             'canCloseRequest': is_hru,
             'canUploadCv': is_hru,
-            'canChangeStage': is_hru,
+            'canChangeStage': False,
             'canScreenCv': is_hru,
             'canReviewCv': is_lm or is_hrm or (is_hru and allow_proxy),
             'canBlacklist': is_hrm,
@@ -408,7 +436,7 @@ class HocBaTuyenDung(http.Controller):
             'hrScreenResult': a.hr_screen_result or 'pending',
             'cvResult': a.cv_filter_result or '',
             'cvNote': a.cv_note or '',
-            'isBlacklisted': bool(a.is_blacklisted),
+            'isBlacklisted': bool(a.hb_is_blacklisted),
             'blacklistReason': a.blacklist_reason or '',
             'blacklistedBy': a.blacklisted_by.name or '',
             'blacklistedAt': self._fmt_dt(a.blacklisted_at),
@@ -599,6 +627,13 @@ class HocBaTuyenDung(http.Controller):
         except UserError as ex:
             return request.make_json_response(
                 {'error': 'bad_request', 'message': str(ex)}, status=400)
+        # Cách A (Kanban Read-Only): không cho đổi stage_id thủ công qua form sửa CV (trừ Admin).
+        if 'stage_id' in vals and not self._is_admin():
+            if vals['stage_id'] == (a.stage_id.id or False):
+                vals.pop('stage_id', None)
+            else:
+                return self._forbidden(
+                    'Bước quy trình tự động chuyển theo thao tác nghiệp vụ — không tự đổi bước thủ công.')
         if self._is_line_manager():
             disallowed = set(vals.keys()) - LINE_MANAGER_APP_FIELDS
             if disallowed:
@@ -689,9 +724,12 @@ class HocBaTuyenDung(http.Controller):
     @http.route('/hocba-hrm/api/recruitment/applicant/<int:app_id>/stage',
                 auth='user', type='http', methods=['POST'], csrf=False)
     def api_recruitment_applicant_stage(self, app_id, **kw):
-        """Đổi stage (kéo-thả kanban) — chỉ HR User / HR Manager (PRD FR-REC-002)."""
-        if not self._is_hr_user():
-            return self._forbidden('Trưởng phòng / Giáo vụ không kéo-thả trực tiếp stage; bước tự chuyển khi duyệt CV / chấm PV.')
+        """Đổi stage thủ công — khóa với người dùng thường/HR (Cách A: Kanban Read-Only,
+        bước tự chuyển 100% theo thao tác nghiệp vụ; chỉ Admin được ghi đè khẩn cấp)."""
+        if not self._is_admin():
+            return self._forbidden(
+                'Kanban chỉ hiển thị theo dõi trực quan — bước tự động chuyển theo thao tác nghiệp vụ '
+                '(Sơ lọc → Duyệt CV → Xếp lịch → Gửi mail → Chấm PV → Offer → Onboard).')
         a = request.env['hr.applicant'].sudo().browse(app_id)
         if not a.exists():
             return request.make_json_response({'error': 'not_found'}, status=404)
@@ -723,7 +761,7 @@ class HocBaTuyenDung(http.Controller):
                 {'error': 'bad_request', 'message': 'Vui lòng nhập lý do gắn Danh sách đen.'},
                 status=400)
         vals = {
-            'is_blacklisted': flag,
+            'hb_is_blacklisted': flag,
             'blacklist_reason': reason if flag else False,
             'blacklisted_by': request.env.uid if flag else False,
             'blacklisted_at': fields.Datetime.now() if flag else False,
@@ -806,7 +844,7 @@ class HocBaTuyenDung(http.Controller):
         wait_send_offer = 0
         sla_overdue = 0
         for a in apps:
-            if not a.is_blacklisted:
+            if not a.hb_is_blacklisted:
                 if (a.hr_screen_result or 'pending') == 'pending':
                     wait_screen += 1
                 elif a.hr_screen_result == 'pass' and not a.cv_filter_result:
@@ -830,7 +868,7 @@ class HocBaTuyenDung(http.Controller):
 
         bl_count = 0
         if self._is_hr_user():
-            bl_count = self._applicant_env().search_count([('is_blacklisted', '=', True)])
+            bl_count = self._applicant_env().search_count([('hb_is_blacklisted', '=', True)])
 
         return request.make_json_response({
             'capabilities': self._capabilities(),
@@ -857,7 +895,7 @@ class HocBaTuyenDung(http.Controller):
         if not self._is_hr_user():
             return self._forbidden('Chỉ bộ phận Nhân sự mới được tra cứu Danh sách đen.')
         apps = self._applicant_env().search(
-            [('is_blacklisted', '=', True)], order='blacklisted_at desc, id desc')
+            [('hb_is_blacklisted', '=', True)], order='blacklisted_at desc, id desc')
         rows = [{
             'id': a.id,
             'name': a.partner_name or '',
@@ -980,7 +1018,8 @@ class HocBaTuyenDung(http.Controller):
                 status=400)
         a.write({'probation_result': 'passed'})
         a._hb_advance_stage(
-            ['hb_stage_onboarding', 'hb_stage_probation'], 'hb_stage_hired',
+            ['hb_stage_result', 'hb_stage_offer', 'hb_stage_onboarding', 'hb_stage_probation'],
+            'hb_stage_hired',
             'Hoàn tất bàn giao nhân sự (nhóm CTV / Thỉnh giảng / Part-time / TTS).')
         return request.make_json_response(self._cv_row(a, detail=True))
 
@@ -1092,7 +1131,7 @@ class HocBaTuyenDung(http.Controller):
             return request.make_json_response(
                 {'error': 'rejected', 'message': str(ex)}, status=400)
         a._hb_advance_stage(
-            ['hb_stage_result', 'hb_stage_offer'], 'hb_stage_onboarding',
+            ['hb_stage_interview', 'hb_stage_result', 'hb_stage_offer'], 'hb_stage_onboarding',
             'Do đã tạo hồ sơ nhân viên (Onboard).')
         self._notify_profile_incomplete(emp)
         return request.make_json_response({
@@ -2000,6 +2039,16 @@ class HocBaTuyenDung(http.Controller):
         ovr_subject = payload.get('subject')
         ovr_body = payload.get('bodyHtml')
         Applicant = request.env['hr.applicant'].sudo()
+        # PRD FR-REC-018: chặn gửi Thư mời nhận việc nếu Đề xuất Offer đang chờ duyệt hoặc bị trả lại
+        if self._is_offer_mail_template(t):
+            for aid in ids:
+                a_chk = Applicant.browse(aid)
+                if a_chk.exists():
+                    reason = self._offer_mail_blocked_reason(t, a_chk)
+                    if reason:
+                        return request.make_json_response(
+                            {'error': 'offer_order_not_approved', 'message': reason},
+                            status=400)
         sent, skipped = 0, 0
         sent_ids = []
         for aid in ids:
@@ -2055,6 +2104,7 @@ class HocBaTuyenDung(http.Controller):
             'subject': rendered['subject'],
             'bodyHtml': rendered['body_html'],
             'emailTo': rendered['email_to'] or (a.email_from or ''),
+            'warning': self._offer_mail_blocked_reason(t, a),
         })
 
     def _render_tmpl(self, t, aid):
@@ -2129,6 +2179,20 @@ class HocBaTuyenDung(http.Controller):
             return self._forbidden('Chỉ bộ phận HCNS (HR User / HR Manager) mới được gửi và ghi lịch sử mail.')
         logs = (request.get_json_data() or {}).get('logs') or []
         Applicant = request.env['hr.applicant'].sudo()
+        Template = request.env['mail.template'].sudo()
+        # PRD FR-REC-018: kiểm tra trước khi ghi nhận gửi Thư mời nhận việc qua Gmail
+        for item in logs:
+            aid = item.get('applicantId')
+            tid = item.get('templateId')
+            if aid and tid:
+                a_chk = Applicant.browse(int(aid))
+                t_chk = Template.browse(int(tid))
+                if a_chk.exists() and t_chk.exists():
+                    reason = self._offer_mail_blocked_reason(t_chk, a_chk)
+                    if reason:
+                        return request.make_json_response(
+                            {'error': 'offer_order_not_approved', 'message': reason},
+                            status=400)
         logged = 0
         by_tmpl = {}        # template_id -> ids ứng viên đã ghi nhận gửi
         for item in logs:

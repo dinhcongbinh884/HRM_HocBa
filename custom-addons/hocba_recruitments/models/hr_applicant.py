@@ -64,7 +64,7 @@ class HrApplicantHocBaExt(models.Model):
     email_norm = fields.Char(
         string='Email chuẩn hóa', compute='_compute_contact_norm',
         store=True, index=True)
-    is_blacklisted = fields.Boolean(
+    hb_is_blacklisted = fields.Boolean(
         string='Danh sách đen (Blacklist)', default=False, index=True, tracking=True)
     blacklist_reason = fields.Text(string='Lý do Blacklist', tracking=True)
     blacklisted_by = fields.Many2one('res.users', string='Người gắn Blacklist', readonly=True)
@@ -199,7 +199,7 @@ class HrApplicantHocBaExt(models.Model):
         phones = {a.partner_phone_norm for a in applicants if a.partner_phone_norm}
         emails = {a.email_norm for a in applicants if a.email_norm}
         if not phones and not emails:
-            return {a.id: {'duplicateCount': 0, 'matchedBlacklist': bool(a.is_blacklisted),
+            return {a.id: {'duplicateCount': 0, 'matchedBlacklist': bool(a.hb_is_blacklisted),
                            'blacklistReason': a.blacklist_reason or ''}
                     for a in applicants}
         dom = []
@@ -213,7 +213,7 @@ class HrApplicantHocBaExt(models.Model):
 
         matches = self.sudo().with_context(active_test=False).search_read(
             dom, ['id', 'partner_phone_norm', 'email_norm',
-                  'is_blacklisted', 'blacklist_reason'])
+                  'hb_is_blacklisted', 'blacklist_reason'])
         by_phone, by_email = {}, {}
         for m in matches:
             if m['partner_phone_norm']:
@@ -232,11 +232,11 @@ class HrApplicantHocBaExt(models.Model):
                 for m in by_email.get(a.email_norm, ()):
                     if m['id'] != a.id:
                         seen[m['id']] = m
-            bl = bool(a.is_blacklisted)
+            bl = bool(a.hb_is_blacklisted)
             bl_reason = a.blacklist_reason or ''
             if not bl:
                 for m in seen.values():
-                    if m['is_blacklisted']:
+                    if m['hb_is_blacklisted']:
                         bl = True
                         bl_reason = m['blacklist_reason'] or ''
                         break
@@ -273,7 +273,7 @@ class HrApplicantHocBaExt(models.Model):
             'stage': o.stage_id.name or '',
             'cvResult': o.cv_filter_result or '',
             'interviewResult': o.interview_result or '',
-            'isBlacklisted': bool(o.is_blacklisted),
+            'isBlacklisted': bool(o.hb_is_blacklisted),
             'blacklistReason': o.blacklist_reason or '',
         } for o in others]
 
@@ -757,29 +757,48 @@ class HrApplicantHocBaExt(models.Model):
                         target_tab='cv', dedup_suffix='cv_reviewed')
         # ── Tự chuyển bước theo kết quả HR/Quản lý vừa nhập ──────────────────
         # Đều chỉ xét khi GÁN giá trị; xoá trắng không kéo ngược bước.
+        if vals.get('hr_screen_result') == 'pass':
+            self._hb_advance_stage(
+                ['hb_stage_request', 'hb_stage_sourcing'], 'hb_stage_screening',
+                'Do đã đạt sơ lọc HR — chuyển Trưởng phòng duyệt CV.')
         if vals.get('cv_filter_result') == 'pass':
             self._hb_advance_stage(
-                'hb_stage_screening', 'hb_stage_schedule',
+                ['hb_stage_request', 'hb_stage_sourcing', 'hb_stage_screening'],
+                'hb_stage_schedule',
                 'Do kết quả duyệt CV là Pass.')
         if vals.get('interview_date'):
             self._hb_advance_stage(
                 'hb_stage_schedule', 'hb_stage_invite',
                 'Do đã đặt Ngày hẹn phỏng vấn.')
         # Có kết quả PV (Pass / Fail / Tiềm năng) = phỏng vấn đã xong ⇒ về bước
-        # "Kết quả phỏng vấn" để chốt bước kế. KHÔNG tự nhảy tiếp sang Gửi Offer.
+        # "Kết quả phỏng vấn" (hỗ trợ cả trường hợp hẹn PV qua Zalo vẫn đang ở hb_stage_invite).
         if vals.get('interview_result'):
             labels = dict(self._fields['interview_result'].selection)
             self._hb_advance_stage(
-                'hb_stage_interview', 'hb_stage_result',
+                ['hb_stage_invite', 'hb_stage_interview'], 'hb_stage_result',
                 'Do đã có Kết quả phỏng vấn: %s.'
                 % labels.get(vals['interview_result'], vals['interview_result']))
+        # Cập nhật trạng thái Offer (khi trao đổi qua Zalo/điện thoại ngoài hệ thống) → Gửi Offer.
+        if vals.get('offer_status') in ('sent', 'negotiating', 'accepted'):
+            offer_labels = dict(self._fields['offer_status'].selection)
+            self._hb_advance_stage(
+                ['hb_stage_interview', 'hb_stage_result'], 'hb_stage_offer',
+                'Do đã cập nhật trạng thái Offer: %s.'
+                % offer_labels.get(vals['offer_status'], vals['offer_status']))
         return res
 
     @api.model_create_multi
     def create(self, vals_list):
         direct = self._hb_cv_routing_mode() == 'direct_to_manager'
-        if direct:
-            for vals in vals_list:
+        default_stage = (
+            (self._hb_stage('hb_stage_screening') or self._hb_stage('hb_stage_sourcing'))
+            if direct
+            else (self._hb_stage('hb_stage_sourcing') or self._hb_stage('hb_stage_screening'))
+        )
+        for vals in vals_list:
+            if not vals.get('stage_id') and default_stage:
+                vals['stage_id'] = default_stage.id
+            if direct:
                 vals.setdefault('hr_screen_result', 'pass')
         recs = super().create(vals_list)
         recs._hb_fill_request()

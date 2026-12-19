@@ -102,11 +102,13 @@ class TestSlotScope(HttpCase):
 
     # ── Đặt ứng viên vào slot ────────────────────────────────────────────────
 
-    def test_01_tbp_dat_ung_vien_phong_minh(self):
+    def test_01_tbp_khong_dat_duoc_ung_vien_vao_slot(self):
+        """PRD v3.0 FR-REC-002: book slot chỉ dành cho HR User / HR Manager."""
         slot = self._slot(self.user_mgr_a)
-        self._post('interview-slot/%s/book' % slot.id,
-                   {'applicantId': self.app_a.id}, 'test_slotscope_mgr_a', 200)
-        self.assertIn(self.app_a, slot.applicant_ids)
+        body = self._post('interview-slot/%s/book' % slot.id,
+                          {'applicantId': self.app_a.id}, 'test_slotscope_mgr_a', 403)
+        self.assertEqual(body['error'], 'forbidden')
+        self.assertNotIn(self.app_a, slot.applicant_ids)
 
     def test_02_tbp_khong_dat_duoc_ung_vien_phong_khac(self):
         slot = self._slot(self.user_mgr_a)
@@ -139,10 +141,15 @@ class TestSlotScope(HttpCase):
                    'test_slotscope_mgr_a', 403)
         self.assertIn(self.app_b, slot.applicant_ids)
 
-    def test_06_tbp_go_sach_slot_toan_ung_vien_phong_minh(self):
+    def test_06_tbp_khong_go_duoc_ung_vien_khoi_slot(self):
+        """PRD v3.0 FR-REC-002: unbook slot chỉ dành cho HR User / HR Manager."""
         slot = self._slot(self.user_mgr_a, applicants=self.app_a)
         self._post('interview-slot/%s/unbook' % slot.id, {},
-                   'test_slotscope_mgr_a', 200)
+                   'test_slotscope_mgr_a', 403)
+        self.assertIn(self.app_a, slot.applicant_ids)
+        # HR User gỡ được
+        self._post('interview-slot/%s/unbook' % slot.id, {},
+                   'test_slotscope_hr', 200)
         self.assertFalse(slot.applicant_ids)
 
     # ── Xoá slot ─────────────────────────────────────────────────────────────
@@ -174,22 +181,14 @@ class TestSlotScope(HttpCase):
         self.assertEqual(res.status_code, expect, res.text[:400])
         return res.json()
 
-    def test_10_nhan_vien_thuong_khong_thay_lich_ai(self):
-        """User không thuộc nhóm nào: payload kèm HỌ TÊN ứng viên nên phải rỗng.
-
-        Trước đây endpoint này không lọc gì — mọi user đăng nhập đọc được toàn bộ
-        lịch PV kèm tên ứng viên, tên vị trí, và danh sách mọi NV có tài khoản.
-        Tab Mail mẫu đã bị siết vì đúng lý do này.
-        """
+    def test_10_nhan_vien_thuong_bi_chan_403(self):
+        """PRD v3.0 FR-REC-005: User ngoài phạm vi tuyển dụng bị chặn 403 (chống lộ PII)."""
         Users = self.env['res.users']
         Users.create({'name': 'NV thường (test slot scope)',
                       'login': 'test_slotscope_nv', 'password': PWD})
         self._slot(self.user_itv_b, applicants=self.app_b)
-        body = self._get_slots('test_slotscope_nv')
-        self.assertEqual(body['rows'], [])
-        self.assertFalse(body['canManage'])
-        self.assertEqual(body['interviewers'], [],
-                         'Không được liệt kê danh bạ nhân viên cho user thường')
+        body = self._get_slots('test_slotscope_nv', expect=403)
+        self.assertEqual(body['error'], 'forbidden')
 
     def test_11_tbp_chi_thay_lich_phong_minh(self):
         slot_a = self._slot(self.user_mgr_a, applicants=self.app_a)
