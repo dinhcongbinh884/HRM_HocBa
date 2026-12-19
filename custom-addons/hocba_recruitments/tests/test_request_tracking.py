@@ -186,13 +186,14 @@ class TestRequestTracking(HttpCase):
         self.assertFalse(a.hb_request_id,
                          'không được gắn bừa vào đợt đã chốt')
 
-    def test_07_manual_choice_not_overwritten(self):
-        """HR gán tay rồi đổi vị trí → máy không đạp lên lựa chọn của người."""
+    def test_07_cross_job_transfer_resyncs_request(self):
+        """PRD v3.0 FR-REC-024: chuyển ứng viên sang vị trí khác (job_id mới)
+        → tự đồng bộ hb_request_id sang phiếu đang mở của vị trí mới để không lệch sổ 2 đợt."""
         a = self.env['hr.applicant'].create({
             'partner_name': 'UV gán tay', 'job_id': self.job_b.id,
             'hb_request_id': self.req_b.id})
         a.write({'job_id': self.job_a.id})
-        self.assertEqual(a.hb_request_id, self.req_b)
+        self.assertEqual(a.hb_request_id, self.req_a)
 
     def test_08_two_batches_same_job_have_separate_books(self):
         """Hai đợt tuyển cùng một vị trí KHÔNG dùng chung số (lỗi gốc của bản cũ).

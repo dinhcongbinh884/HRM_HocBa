@@ -194,24 +194,24 @@ class TestAutoStage(TransactionCase):
             'applicant_ids': [(6, 0, applicants.ids)] if applicants else False,
         })
 
-    def test_20_booking_moves_invite_to_interview(self):
-        a = self._applicant(self.st_invite)
-        self._slot().write({'applicant_ids': [(4, a.id)]})
-        self.assertEqual(a.stage_id, self.st_interview)
-
-    def test_21_booking_at_create_also_moves(self):
-        """Slot tạo sẵn kèm ứng viên (import lịch tuần) cũng phải đẩy bước."""
-        a = self._applicant(self.st_invite)
-        self._slot(applicants=a)
-        self.assertEqual(a.stage_id, self.st_interview)
-
-    def test_22_booking_from_schedule_stage_stays(self):
-        """Còn ở "Lên lịch phỏng vấn" thì xếp slot KHÔNG nhảy cóc vào Phỏng vấn
-        — khâu gửi thư mời vẫn phải chạy (controller ghi interview_date sau đó
-        mới đẩy sang "Hẹn & mời phỏng vấn")."""
+    def test_20_booking_moves_schedule_to_invite_not_interview(self):
+        """PRD v3.0 FR-REC-025: book slot đẩy Lên lịch PV → Hẹn & mời PV,
+        không nhảy cóc sang Phỏng vấn trước khi gửi Thư mời PV."""
         a = self._applicant(self.st_sched)
         self._slot().write({'applicant_ids': [(4, a.id)]})
-        self.assertEqual(a.stage_id, self.st_sched)
+        self.assertEqual(a.stage_id, self.st_invite)
+
+    def test_21_booking_at_create_also_moves(self):
+        """Slot tạo sẵn kèm ứng viên (import lịch tuần) cũng phải đẩy sang Hẹn & mời PV."""
+        a = self._applicant(self.st_sched)
+        self._slot(applicants=a)
+        self.assertEqual(a.stage_id, self.st_invite)
+
+    def test_22_booking_at_invite_waits_for_mail(self):
+        """Đã ở Hẹn & mời PV thì book slot không nhảy cóc sang Phỏng vấn — chờ gửi Thư mời PV."""
+        a = self._applicant(self.st_invite)
+        self._slot().write({'applicant_ids': [(4, a.id)]})
+        self.assertEqual(a.stage_id, self.st_invite)
 
     def test_23_booking_does_not_pull_back(self):
         a = self._applicant(self.st_result)
@@ -219,23 +219,23 @@ class TestAutoStage(TransactionCase):
         self.assertEqual(a.stage_id, self.st_result)
 
     def test_24_unbooking_does_not_move(self):
-        a = self._applicant(self.st_invite)
+        a = self._applicant(self.st_sched)
         slot = self._slot()
         slot.write({'applicant_ids': [(4, a.id)]})
         slot.write({'applicant_ids': [(3, a.id)]})
-        self.assertEqual(a.stage_id, self.st_interview,
+        self.assertEqual(a.stage_id, self.st_invite,
                          'Gỡ khỏi slot không kéo ngược bước đã đi')
 
     def test_25_editing_slot_time_does_not_move_others(self):
         """Sửa giờ slot không được đụng bước của ứng viên đang ngồi trong slot."""
-        a = self._applicant(self.st_invite)
+        a = self._applicant(self.st_sched)
         slot = self._slot(applicants=a)
         a.write({'stage_id': self.st_sched.id})     # HR kéo tay về bước trước
         slot.write({'notes': 'đổi ghi chú'})
         self.assertEqual(a.stage_id, self.st_sched)
 
     def test_26_booking_posts_chatter_note(self):
-        a = self._applicant(self.st_invite)
+        a = self._applicant(self.st_sched)
         before = len(a.message_ids)
         self._slot().write({'applicant_ids': [(4, a.id)]})
         self.assertGreater(len(a.message_ids), before)
@@ -258,6 +258,45 @@ class TestAutoStage(TransactionCase):
             hasattr(self.env['hb.interview.slot'],
                     '_cron_advance_past_interviews'),
             'Method của cron phải xoá theo, đừng để lại code chết')
+
+    # ── Chuẩn hoá luồng Kanban v19.0.3.1.0 (Rules 0, 1, 2, 5, 6 & ẩn bước Yêu cầu TD) ──
+
+    def test_50_request_stage_hidden_and_new_cv_default_stage(self):
+        st_req = self.env.ref('hocba_recruitments.hb_stage_request')
+        st_src = self.env.ref('hocba_recruitments.hb_stage_sourcing')
+        self.assertFalse(st_req.active, 'Cột Yêu cầu tuyển dụng phải ẩn khỏi Kanban CV')
+        ICP = self.env['ir.config_parameter'].sudo()
+        ICP.set_param('hocba_recruitments.cv_routing_mode', 'hr_first')
+        a1 = self.env['hr.applicant'].create({'partner_name': 'UV 2 cap', 'job_id': self.job.id})
+        self.assertEqual(a1.stage_id, st_src)
+        ICP.set_param('hocba_recruitments.cv_routing_mode', 'direct_to_manager')
+        a2 = self.env['hr.applicant'].create({'partner_name': 'UV 1 cap', 'job_id': self.job.id})
+        self.assertEqual(a2.stage_id, self.st_screen)
+        ICP.set_param('hocba_recruitments.cv_routing_mode', 'hr_first')
+
+    def test_51_hr_screen_pass_advances_to_screening(self):
+        st_src = self.env.ref('hocba_recruitments.hb_stage_sourcing')
+        a = self._applicant(st_src, 'UV so loc dat')
+        a.write({'hr_screen_result': 'pass'})
+        self.assertEqual(a.stage_id, self.st_screen)
+
+    def test_52_cv_pass_from_sourcing_advances_to_schedule(self):
+        st_src = self.env.ref('hocba_recruitments.hb_stage_sourcing')
+        a = self._applicant(st_src, 'UV duyet thang tu sourcing')
+        a.write({'cv_filter_result': 'pass'})
+        self.assertEqual(a.stage_id, self.st_sched)
+
+    def test_53_interview_result_from_invite_advances_to_result(self):
+        """HR hẹn PV qua Zalo (đang ở Hẹn & mời PV) → TP chấm PV vẫn đẩy sang Kết quả PV."""
+        a = self._applicant(self.st_invite, 'UV zalo pv')
+        a.write({'interview_result': 'pass'})
+        self.assertEqual(a.stage_id, self.st_result)
+
+    def test_54_offer_status_advances_result_to_offer(self):
+        """HR trao đổi Offer trực tiếp/Zalo và cập nhật offer_status → đẩy sang Gửi Offer."""
+        a = self._applicant(self.st_result, 'UV zalo offer')
+        a.write({'offer_status': 'sent'})
+        self.assertEqual(a.stage_id, self.st_offer)
 
 
 @tagged('post_install', '-at_install')

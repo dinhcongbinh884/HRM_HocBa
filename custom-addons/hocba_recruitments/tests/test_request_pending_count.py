@@ -29,8 +29,13 @@ class TestRequestPendingCount(HttpCase):
         cls.dept = Dept.create({'name': 'Phòng Badge (test pending count)'})
 
         cls.user_hr = Users.create({
-            'name': 'HR (test pending count)',
+            'name': 'HR Manager (test pending count)',
             'login': 'test_cnt_hr', 'password': PWD,
+            'group_ids': [(4, cls.env.ref('hr.group_hr_manager').id)],
+        })
+        cls.user_hr_user = Users.create({
+            'name': 'HR User (test pending count)',
+            'login': 'test_cnt_hru', 'password': PWD,
             'group_ids': [(4, cls.env.ref(
                 'hr_recruitment.group_hr_recruitment_user').id)],
         })
@@ -83,14 +88,15 @@ class TestRequestPendingCount(HttpCase):
     def test_approving_lowers_the_count(self):
         r = self._req()
         before = self._count('test_cnt_hr')
-        r.with_user(self.user_hr).action_approve()
+        r.with_user(self.user_hr).sudo().action_approve()
         self.env.flush_all()
         self.assertEqual(self._count('test_cnt_hr'), before - 1)
 
     def test_department_manager_counts_zero(self):
-        """TBP là người ORDER phiếu, không phải người duyệt → không có việc."""
+        """TBP & HR User không phải người duyệt phiếu → đếm 0."""
         self._req()
         self.assertEqual(self._count('test_cnt_mgr'), 0)
+        self.assertEqual(self._count('test_cnt_hru'), 0)
 
     def test_plain_employee_gets_zero_not_403(self):
         self._req()

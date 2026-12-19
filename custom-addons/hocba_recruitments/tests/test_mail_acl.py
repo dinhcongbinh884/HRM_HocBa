@@ -133,17 +133,14 @@ class TestMailAcl(HttpCase):
         self.assertTrue(data['canEdit'])
         self.assertTrue(data['canSend'])
 
-    def test_06b_manager_can_send_but_not_edit(self):
-        """Trưởng phòng: KHÔNG quản mẫu (cấu hình chung toàn hệ thống) nhưng
-        VẪN gửi được mail cho ứng viên phòng mình — khớp /mail/log-sent vốn
-        gate bằng _is_recruiter(). Gộp 2 quyền vào 1 cờ là sinh ra bug C1 #5."""
+    def test_06b_manager_blocked_from_mail_templates(self):
+        """PRD v3.0 FR-REC-002: toàn bộ Mail mẫu & gửi mail chỉ dành cho bộ phận HR."""
         self.authenticate('test_macl_mgr', PWD)
-        data = self._get('%s/mail-templates' % BASE).json()
-        self.assertFalse(data['canEdit'])
-        self.assertTrue(data['canSend'])
+        self.assertEqual(self._get('%s/mail-templates' % BASE).status_code, 403)
+        self.assertEqual(self._get('%s/mail-template/%s' % (BASE, self.tmpl.id)).status_code, 403)
+        self.assertEqual(self._get('%s/mail-logs' % BASE).status_code, 403)
 
     def test_06c_manager_still_blocked_from_editing_templates(self):
-        """Cờ canSend=True không được nới quyền ghi ở backend."""
         self.authenticate('test_macl_mgr', PWD)
         res = self._post_json('%s/mail-templates' % BASE, {'name': 'Mau moi (test)'})
         self.assertEqual(res.status_code, 403)
@@ -151,18 +148,9 @@ class TestMailAcl(HttpCase):
             '%s/mail-template/%s/delete' % (BASE, self.tmpl.id), {})
         self.assertEqual(res.status_code, 403)
 
-    def test_06_manager_recipients_limited_to_own_department(self):
+    def test_07_manager_cannot_preview_mail(self):
         self.authenticate('test_macl_mgr', PWD)
-        res = self._get('%s/mail-templates' % BASE)
-        self.assertEqual(res.status_code, 200)
-        emails = {r['email'] for r in res.json()['recipients']}
-        self.assertIn('uv_a@example.com', emails)
-        self.assertNotIn('uv_b@example.com', emails,
-                         'Trưởng phòng A không được thấy ứng viên phòng B')
-
-    def test_07_manager_can_preview_own_department(self):
-        self.authenticate('test_macl_mgr', PWD)
-        self.assertEqual(self._preview(self.app_a).status_code, 200)
+        self.assertEqual(self._preview(self.app_a).status_code, 403)
 
     def test_08_manager_cannot_preview_other_department(self):
         self.authenticate('test_macl_mgr', PWD)

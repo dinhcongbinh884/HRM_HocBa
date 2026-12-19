@@ -66,6 +66,8 @@ class TestMailStage(HttpCase):
             headers={'Content-Type': 'application/json'})
 
     def _onboard(self, applicant):
+        if applicant.onboard_result != 'arrived':
+            applicant.write({'onboard_result': 'arrived'})
         return self.url_open(
             '%s/applicant/%s/create-employee' % (BASE, applicant.id),
             data='{}', headers={'Content-Type': 'application/json'})

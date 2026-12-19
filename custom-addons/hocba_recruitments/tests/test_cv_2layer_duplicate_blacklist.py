@@ -119,3 +119,22 @@ class TestCv2LayerDuplicateBlacklist(HttpCase):
             self._post('applicant/%s' % a.id, {'cvResult': 'pass', 'proxyReason': 'TP đi công tác'}, 'test_2l_hru').status_code,
             200)
         self.assertGreater(len(a.message_ids), before_msg)
+
+    def test_04_summary_and_blacklist_endpoints(self):
+        a = self.env['hr.applicant'].create({
+            'partner_name': 'UV Blacklist Archived', 'partner_phone': '0911222333',
+            'job_id': self.job.id, 'hb_is_blacklisted': True, 'blacklist_reason': 'Vi phạm nghiêm trọng',
+            'active': False,
+        })
+        # TP không được xem danh sách đen
+        self.assertEqual(self._get('blacklist', 'test_2l_tp').status_code, 403)
+        # HR User xem được kể cả hồ sơ đã lưu trữ
+        res_bl = self._get('blacklist', 'test_2l_hru')
+        self.assertEqual(res_bl.status_code, 200)
+        ids = [r['id'] for r in res_bl.json()['rows']]
+        self.assertIn(a.id, ids)
+        # Summary KPI trả về counts & capabilities
+        res_sum = self._get('summary', 'test_2l_hru')
+        self.assertEqual(res_sum.status_code, 200)
+        self.assertIn('counts', res_sum.json())
+        self.assertIn('capabilities', res_sum.json())

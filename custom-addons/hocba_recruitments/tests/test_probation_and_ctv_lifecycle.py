@@ -84,6 +84,7 @@ class TestProbationAndCtvLifecycle(HttpCase):
         a = self.env['hr.applicant'].create({
             'partner_name': 'Cô Minh (Thỉnh giảng)', 'job_id': self.job_gv.id,
             'department_id': self.dept.id, 'hb_request_id': req.id,
+            'stage_id': self.env.ref('hocba_recruitments.hb_stage_offer').id,
             'offer_order_employment_type': 'teacher_parttime',
             'onboard_result': 'arrived',
         })

@@ -99,10 +99,13 @@ class TestRbac3Roles(HttpCase):
         self.assertEqual(
             self._post('cv', {'name': 'CV TP tao', 'jobId': self.job_sale.id}, 'test_rbac3_tp').status_code,
             403)
-        # Kéo thả stage
+        # Kéo thả stage (Cách A: Kanban Read-Only — chặn cả TP lẫn HR User)
         st = self.env.ref('hocba_recruitments.hb_stage_offer')
         self.assertEqual(
             self._post('applicant/%s/stage' % self.app_sale.id, {'stageId': st.id}, 'test_rbac3_tp').status_code,
+            403)
+        self.assertEqual(
+            self._post('applicant/%s/stage' % self.app_sale.id, {'stageId': st.id}, 'test_rbac3_hru').status_code,
             403)
         # Sửa Offer chính thức
         self.assertEqual(
@@ -117,7 +120,7 @@ class TestRbac3Roles(HttpCase):
         self.assertEqual(self._get('mail-logs', 'test_rbac3_tp').status_code, 403)
 
     def test_03_request_approval_only_hr_manager_and_no_edit_after_submit(self):
-        req = self.env['hb.recruitment.request'].sudo().with_user(self.u_tp).create({
+        req = self.env['hb.recruitment.request'].with_user(self.u_tp).sudo().create({
             'department_id': self.dept_sale.id, 'job_id': self.job_sale.id,
             'job_title': 'NV Sale', 'qty_expected': 2,
             'salary_from': 8000000, 'salary_to': 15000000,
