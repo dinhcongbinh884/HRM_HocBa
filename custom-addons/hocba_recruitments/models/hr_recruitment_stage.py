@@ -1,4 +1,4 @@
-﻿from odoo import api, fields, models
+from odoo import api, fields, models
 from odoo.exceptions import UserError, ValidationError
 
 _ODOO_DEFAULT_STAGE_NAMES = [
@@ -97,7 +97,7 @@ class HrRecruitmentStageHocBaExt(models.Model):
             return
 
         fallback = self.env.ref(
-            'hocba_recruitments.hb_stage_request', raise_if_not_found=False
+            'hocba_recruitments.hb_stage_sourcing', raise_if_not_found=False
         )
         if not fallback:
             fallback = self.search(

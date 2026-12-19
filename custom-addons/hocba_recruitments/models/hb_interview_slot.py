@@ -207,8 +207,10 @@ class HbInterviewSlot(models.Model):
 
     def write(self, vals):
         # Chỉ ứng viên MỚI được thêm mới bị đẩy bước — gỡ ứng viên (unbook) hay
-        # sửa giờ slot thì không đụng tới bước của ai.
-        before = {rec.id: rec.applicant_ids for rec in self} if 'applicant_ids' in vals else {}
+        # sửa giờ/ghi chú slot thì không đụng tới bước của ai.
+        if 'applicant_ids' not in vals:
+            return super().write(vals)
+        before = {rec.id: rec.applicant_ids for rec in self}
         res = super().write(vals)
         for rec in self:
             added = rec.applicant_ids - before.get(rec.id, rec.applicant_ids.browse())

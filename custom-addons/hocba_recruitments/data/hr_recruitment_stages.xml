@@ -8,10 +8,11 @@
         set lại cờ noupdate + seed sla_days.
     -->
 
-    <!-- ── Bước 1: Yêu cầu tuyển dụng ── -->
+    <!-- ── Bước 1: Yêu cầu tuyển dụng (ẩn khỏi Kanban CV vì đã có tab Đợt tuyển dụng riêng) ── -->
     <record id="hb_stage_request" model="hr.recruitment.stage">
         <field name="name">Yêu cầu tuyển dụng</field>
         <field name="sequence">10</field>
+        <field name="active" eval="False"/>
         <field name="support_person">BP tuyển dụng</field>
         <field name="requirements">TBP gửi yêu cầu tuyển dụng (order vị trí cần tuyển, kèm JD nếu có) cho BP tuyển dụng. Thời gian: Khi phát sinh nhu cầu.</field>
         <field name="success_criteria">Yêu cầu rõ ràng, JD đầy đủ, có chỉ tiêu số lượng và thời gian cần tuyển</field>
