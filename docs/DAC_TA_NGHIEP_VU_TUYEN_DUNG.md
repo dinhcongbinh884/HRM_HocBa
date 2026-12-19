@@ -316,10 +316,12 @@ Khi Trưởng phòng / Giáo vụ chấm **`interview_result = Pass`**, điền 
 - **Chiều Tuyển dụng → Nhân sự (Khi bấm Tạo hồ sơ NV):**
   - Tự động ánh xạ sang `hr.employee`: Họ tên, Vị trí (`job_id`, `job_title`), Phòng ban (`department_id`), Email, SĐT, Trạng thái ban đầu (`x_employment_status = 'probation'` với NV Full-time hoặc loại tương ứng với CTV/Part-time), Ngày bắt đầu thử việc (`x_probation_start = start_date`), liên kết 2 chiều `applicant ↔ employee`, và đính kèm file CV PDF.
   - Bắn chuông thông báo cho **HR Manager** và **HR User** tạo hồ sơ để kịp thời thu thập CCCD, MST, BHXH (tránh bị chặn bởi quy tắc `BR-010` khi lên chính thức).
-- **Chiều Nhân sự → Tuyển dụng (Đóng vòng đời tuyển dụng):**
-  - **Với Nhân viên Full-time / GV Cơ hữu:** Khi nhân viên đạt thử việc (được Trưởng phòng/HR Manager đánh giá bên `hocba_employees`) và chuyển `x_employment_status = 'official'` → hệ thống tự động đẩy hồ sơ ứng viên sang **`Bàn giao nhân sự` (`hired_stage`)**.
-  - **Với Giảng viên Thỉnh giảng / CTV / Part-time:** Vì không qua thử việc 60 ngày để lên `official`, hệ thống cho phép hoàn tất tuyển dụng (`hired_stage`) ngay khi hoàn tất ký HĐ CTV & Onboarding nhận lớp.
-  - Khi đủ số lượng theo Phiếu Order và/hoặc hết chỉ tiêu vị trí → tự động thực thi theo chế độ `auto_close_mode` đã cấu hình.
+- **Chiều Nhân sự → Tuyển dụng (Cơ chế 2 mốc tách biệt — Tắt tin khi Nhận việc, Đóng phiếu khi Chính thức):**
+  - **Mốc 1 — Tự động Tạm tắt tin đăng web (`/jobs`) khi đủ người đến nhận việc:** Khi số lượng ứng viên đang giữ ghế (đã sang `Onboarding`, `Đang thử việc` hoặc `Bàn giao nhân sự`, loại trừ `no_show` và `probation_result = 'failed'`) của **toàn bộ các Phiếu Order đang mở** thuộc vị trí đã đạt đủ chỉ tiêu (`>= qty_expected`), hệ thống tự động **Tạm tắt tin đăng tuyển trên web** (`x_published = False`, `is_published = False`, `recruitment_status = 'stopped'`) để ngừng nhận CV thừa trong suốt 2 tháng thử việc *(áp dụng khi `auto_close_mode` là `full` hoặc `stop`; chế độ `warn` chỉ ghi chatter nhắc; `off` không làm gì)*. **Phiếu yêu cầu vẫn giữ trạng thái `Đang tuyển` (hiển thị badge *Tạm tắt tin · Đang thử việc*)** để bảo hành thử việc.
+  - **Mốc 2 — Chốt KPI & Tự động Đóng phiếu khi hoàn thành thử việc (`hired_stage`):**
+    - **Với Nhân viên Full-time / GV Cơ hữu:** Khi nhân viên đạt thử việc (được Trưởng phòng/HR Manager đánh giá bên `hocba_employees`) và chuyển `x_employment_status = 'official'` → hệ thống tự động đẩy hồ sơ ứng viên sang **`Bàn giao nhân sự` (`hired_stage`)**.
+    - **Với Giảng viên Thỉnh giảng / CTV / Part-time:** Vì không qua thử việc 60 ngày để lên `official`, hệ thống cho phép hoàn tất tuyển dụng (`hired_stage`) ngay khi hoàn tất ký HĐ CTV & Onboarding nhận lớp.
+    - Khi đủ số lượng `hired_stage` theo Phiếu Order (`>= qty_expected`) → trừ chỉ tiêu chính thức và tự động **Đóng phiếu yêu cầu (`closed`)** theo chế độ `auto_close_mode = 'full'`.
 
 ---
 
@@ -350,7 +352,7 @@ Khi Trưởng phòng / Giáo vụ chấm **`interview_result = Pass`**, điền 
 - **Tình huống:** Ứng viên đã đến nhận việc, đã tạo hồ sơ nhân viên (`probation`), nhưng nghỉ việc sau 1 tuần hoặc không đạt đánh giá thử việc cổng tuần-2 / tháng-2 bên phân hệ `hocba_employees`.
 - **Quy tắc xử lý:**
   - Khi hồ sơ `hr.employee` chuyển trạng thái nghỉ việc/chấm dứt từ `probation` → hệ thống cập nhật trạng thái ứng viên tương ứng (không để hồ sơ treo vĩnh viễn ở bước *Onboarding / Đang thử việc*), loại khỏi cột *Đang thử việc* trên màn Theo dõi tuyển dụng.
-  - Tự động 🔔 bắn chuông báo cho **HR User**, **HR Manager** và **Trưởng phòng** biết vị trí bị hụt người trong thử việc; giữ nguyên chỉ tiêu còn thiếu trên Phiếu Order (nếu phiếu còn mở) hoặc gợi ý tạo nhanh Phiếu Order thay thế.
+  - Tự động 🔔 bắn chuông báo cho **HR User**, **HR Manager** và **Trưởng phòng** biết vị trí bị hụt người trong thử việc; vì **Phiếu Order vẫn đang giữ mở** (ở trạng thái *Tạm tắt tin*), HR chỉ cần bấm 1 nút **"Bật đăng tuyển"** lại ngay trên phiếu đó để tuyển bù mà không phải tạo & duyệt lại phiếu mới.
 
 ### 6.5 Tuyển Giảng viên Thỉnh giảng / CTV / Part-time (Không qua thử việc 60 ngày)
 - **Tình huống:** Trung tâm tuyển Giảng viên Thỉnh giảng hoặc CTV văn phòng — nhóm này ký HĐ CTV/Part-time chứ không bao giờ chuyển sang trạng thái `official` (Chính thức 60 ngày).
